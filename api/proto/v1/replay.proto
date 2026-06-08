@@ -1,0 +1,123 @@
+syntax = "proto3";
+import "google/protobuf/empty.proto";
+
+package replay.v1;
+
+option go_package = "internal/pb/replay/v1";
+
+service ReplayService {
+  // Begin a new replay session
+  rpc Start(StartRequest) returns (StartResponse);
+
+  // Cancel the replay session
+  rpc Cancel(CancelRequest) returns (google.protobuf.Empty);
+
+  // End the session. Will fail if the session is not done yet.
+  rpc End(EndRequest) returns (google.protobuf.Empty);
+
+  /**
+   * Replay a conversation (a sequence of flows, which are sequences of
+   * chunks). The process is bi-directional. Multiple conversations can be
+   * replayed concurrently. However, if chunks are sent or requested out of
+   * order, they will be delayed until their expected in-order turn.
+   *
+   * The first message must always be HeadersCommand, which specifies the
+   * session ID.
+   *
+   * Next, the client must specify what the first flow in the conversation is:
+   * 1) if the conversation starts with a send-flow, the client should send a
+   *  SendFlowCommand;
+   * 2) if the conversation starts with a receive0flow, the client should send
+   *  a ReceiveFlowCommand.
+   *
+   * Any time the server expects the client to send input data, it will send a
+   * ReplayResponse message with expecting_send=true. The client should respond
+   * by sending a stream of SendFlowChunkCommand messages.
+   *
+   * Conversation ID is matched automatically on the server side based on the
+   * first flow. This may require buffering of the client's input until it the
+   * buffered contents are sufficient to uniquely identify a specific
+   * conversation (this happens when the first flow is a send-flow). If the
+   * client sends unexpected input chunks that are not part of the matched
+   * conversation or no matching conversation is found, an error is returned.
+   *
+   * Response replay is sent as a stream of ReplayResponse messages. Each
+   * message either contains a chunk of data or notifies the client that the
+   * server is waiting for client to send data chunks (when expecting_send is
+   * set).
+   */
+  rpc ReplayConversation(stream ReplayCommand) returns (stream ReplayResponse);
+}
+
+message StartRequest {
+  // Session's name. Must be a valid filename.
+  string session_name = 1;
+}
+
+message StartResponse {
+  // ID of the started replay session
+  int64 session_id = 1;
+}
+
+message CancelRequest {
+  // ID of the replay session that needs to be canceled
+  int64 session_id = 1;
+}
+
+message EndRequest {
+  // ID of the replay session that needs to be terminated
+  int64 session_id = 1;
+}
+
+message ReplayCommand {
+  oneof command {
+    HeadersCommand headers = 1;
+    SendFlowCommand send_flow = 2;
+    ReceiveFlowCommand receive_flow = 3;
+    SendFlowChunkCommand send_chunk = 4;
+  }
+}
+
+// Command to initiate a conversation replay
+message HeadersCommand {
+  // Session ID that contains the conversation
+  int64 session_id = 1;
+
+  // Client's role in the conversation
+  string client_role = 2;
+
+  // Server's role in the conversation
+  string server_role = 3;
+}
+
+// Command to initiate a send-flow: client is expected to send chunks of data
+message SendFlowCommand {}
+
+// Command to initiate a receive-flow: client is expecting a response from the
+// server
+message ReceiveFlowCommand {}
+
+// Command to send a chunk of data within the current flow
+message SendFlowChunkCommand {
+  // Chunk data, can be empty.
+  // Empty chunks have no effect on the replay state, except for the eof flag.
+  bytes chunk = 1;
+
+  // If true, this is the final chunk of data in the current flow.
+  bool eof = 2;
+}
+
+// Command to end current send-flow
+message EndFlowCommand {}
+
+message ReplayResponse {
+  // Replayed data chunk
+  bytes chunk = 1;
+
+  // If true, this is the final chunk (end of file)
+  bool eof = 2;
+
+  // If true, the server is waiting for the client to send data chunks.
+  // In that case, chunk and eof are never set.
+  bool expecting_send = 3;
+}

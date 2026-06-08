@@ -1,0 +1,417 @@
+// database_test.go
+package database
+
+import (
+	"context"
+	"errors"
+	"testing"
+)
+
+func mustOpenDB(t *testing.T) (*ChunkDatabase, *ChunkDatabaseTx) {
+	t.Helper()
+
+	testChunkSize := 4
+	db, err := OpenChunkDatabase(context.Background(), ":memory:", testChunkSize)
+	if err != nil {
+		t.Fatalf("OpenChunkDatabase(): %v", err)
+	}
+
+	tx, err := db.Begin(context.Background())
+	if err != nil {
+		t.Fatalf("ChunkDatabase.Begin(): %v", err)
+	}
+
+	if err := tx.Create(context.Background()); err != nil {
+		t.Fatalf("ChunkDatabaseTx.Create(): %v", err)
+	}
+
+	t.Cleanup(func() {
+		err := tx.Commit()
+		if err != nil {
+			t.Errorf("ChunkDatabase.Close(): %v", err)
+		}
+
+		err = db.Close()
+		if err != nil {
+			t.Fatalf("ChunkDatabase.Close(): %v", err)
+		}
+	})
+
+	return db, tx
+}
+
+func TestChunkDatabase(t *testing.T) {
+	t.Run("Add and then get chunk", func(t *testing.T) {
+		_, tx := mustOpenDB(t)
+		expectedChunk := Chunk{
+			SequenceNumber:      1,
+			ConversationID:      1,
+			FlowID:              1,
+			ChunkNumber:         0,
+			Sender:              "client",
+			Receiver:            "server",
+			Data:                []byte("1234"),
+			HashSoFar:           []byte("0000000000000000"),
+			Final:               true,
+			StartOfConversation: true,
+			EndOfConversation:   false,
+		}
+
+		err := tx.AddChunk(context.Background(), expectedChunk)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		chunk, err := tx.GetChunk(context.Background(), 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if chunk == nil {
+			t.Fatal("Chunk was not found")
+		}
+
+		if !chunk.Equal(expectedChunk) {
+			t.Error("Retrieved chunk is not the same as added")
+		}
+
+		chunkCount, err := tx.GetChunkCount(context.Background())
+		if err != nil {
+			t.Errorf("ChunkDatabase.GetChunkCount(): %v", err)
+		}
+
+		if chunkCount != 1 {
+			t.Errorf("Unexpected chunk count: %d", chunkCount)
+		}
+	})
+
+	t.Run("Get non-existent chunk", func(t *testing.T) {
+		_, tx := mustOpenDB(t)
+		chunk, err := tx.GetChunk(context.Background(), 123)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if chunk != nil {
+			t.Error("Chunk with sequence number 123 should not exist")
+		}
+	})
+
+	t.Run("End conversation", func(t *testing.T) {
+		_, tx := mustOpenDB(t)
+		chunks := []Chunk{
+			{
+				SequenceNumber:      1,
+				ConversationID:      1,
+				FlowID:              1,
+				ChunkNumber:         0,
+				Sender:              "client",
+				Receiver:            "server",
+				Data:                []byte("1234"),
+				HashSoFar:           []byte("0000000000000000"),
+				Final:               true,
+				StartOfConversation: true,
+				EndOfConversation:   false,
+			},
+			{
+				SequenceNumber:      2,
+				ConversationID:      1,
+				FlowID:              2,
+				ChunkNumber:         0,
+				Sender:              "server",
+				Receiver:            "client",
+				Data:                []byte("5678"),
+				HashSoFar:           []byte("0000000000000001"),
+				Final:               true,
+				StartOfConversation: false,
+				EndOfConversation:   false,
+			},
+			{
+				SequenceNumber:      3,
+				ConversationID:      2,
+				FlowID:              3,
+				ChunkNumber:         0,
+				Sender:              "client",
+				Receiver:            "server",
+				Data:                []byte("1234"),
+				HashSoFar:           []byte("0000000000000000"),
+				Final:               true,
+				StartOfConversation: true,
+				EndOfConversation:   false,
+			},
+			{
+				SequenceNumber:      4,
+				ConversationID:      2,
+				FlowID:              4,
+				ChunkNumber:         0,
+				Sender:              "server",
+				Receiver:            "client",
+				Data:                []byte("5678"),
+				HashSoFar:           []byte("0000000000000001"),
+				Final:               true,
+				StartOfConversation: false,
+				EndOfConversation:   false,
+			},
+		}
+
+		for _, chunk := range chunks {
+			err := tx.AddChunk(context.Background(), chunk)
+			if err != nil {
+				t.Fatalf("tx.AddChunk(): %v", err)
+			}
+		}
+
+		err := tx.EndConversation(context.Background(), 2)
+		if err != nil {
+			t.Fatalf("tx.EndConversation(): %v", err)
+		}
+
+		chunk, err := tx.GetChunk(context.Background(), 4)
+		if err != nil {
+			t.Fatalf("tx.GetChunk(): %v", err)
+		}
+
+		if !chunk.EndOfConversation {
+			t.Fatalf("EndOfConversation was not set")
+		}
+
+		for seqnum := int64(1); seqnum < 4; seqnum++ {
+			chunk, err := tx.GetChunk(context.Background(), seqnum)
+			if err != nil {
+				t.Fatalf("tx.GetChunk(): %v", err)
+			}
+
+			if chunk.EndOfConversation {
+				t.Fatalf("EndOfConversation was unexpectedly set")
+			}
+		}
+	})
+
+	t.Run("Identify flow", func(t *testing.T) {
+		_, tx := mustOpenDB(t)
+
+		chunks := []Chunk{
+			{
+				SequenceNumber:      1,
+				ConversationID:      1,
+				FlowID:              1,
+				ChunkNumber:         0,
+				Sender:              "client",
+				Receiver:            "server",
+				Data:                []byte("1234"),
+				HashSoFar:           []byte("0000000000000000"),
+				Final:               false,
+				StartOfConversation: true,
+				EndOfConversation:   false,
+			},
+			{
+				SequenceNumber:      2,
+				ConversationID:      1,
+				FlowID:              1,
+				ChunkNumber:         1,
+				Sender:              "client",
+				Receiver:            "server",
+				Data:                []byte("5678"),
+				HashSoFar:           []byte("0000000000000001"),
+				Final:               true,
+				StartOfConversation: true,
+				EndOfConversation:   false,
+			},
+			{
+				SequenceNumber:      3,
+				ConversationID:      2,
+				FlowID:              2,
+				ChunkNumber:         0,
+				Sender:              "client",
+				Receiver:            "server",
+				Data:                []byte("1234"),
+				HashSoFar:           []byte("0000000000000000"),
+				Final:               false,
+				StartOfConversation: true,
+				EndOfConversation:   false,
+			},
+			{
+				SequenceNumber:      4,
+				ConversationID:      1,
+				FlowID:              3,
+				ChunkNumber:         0,
+				Sender:              "server",
+				Receiver:            "client",
+				Data:                []byte("resp"),
+				HashSoFar:           []byte("0000000000000004"),
+				Final:               true,
+				StartOfConversation: false,
+				EndOfConversation:   true,
+			},
+			{
+				SequenceNumber:      5,
+				ConversationID:      2,
+				FlowID:              2,
+				ChunkNumber:         1,
+				Sender:              "client",
+				Receiver:            "server",
+				Data:                []byte("6789"),
+				HashSoFar:           []byte("0000000000000002"),
+				Final:               true,
+				StartOfConversation: true,
+				EndOfConversation:   false,
+			},
+			{
+				SequenceNumber:      6,
+				ConversationID:      2,
+				FlowID:              4,
+				ChunkNumber:         0,
+				Sender:              "server",
+				Receiver:            "client",
+				Data:                []byte("9876"),
+				HashSoFar:           []byte("0000000000000005"),
+				Final:               true,
+				StartOfConversation: false,
+				EndOfConversation:   true,
+			},
+		}
+
+		for _, chunk := range chunks {
+			err := tx.AddChunk(context.Background(), chunk)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		tests := []struct {
+			name                   string
+			sendSignature          *SendFlowSignature
+			recvSignature          *RecvFlowSignature
+			expectedFlowID         int64
+			expectedSequenceNumber int64
+			expectedError          error
+		}{
+			{
+				name: "Ambiguous flow",
+				sendSignature: &SendFlowSignature{
+					MinSequenceNumber: 1,
+					ChunkNumber:       0,
+					Sender:            "client",
+					Receiver:          "server",
+					HashSoFar:         []byte("0000000000000000"),
+					Final:             false,
+				},
+				expectedFlowID:         0,
+				expectedSequenceNumber: 0,
+				expectedError:          ErrAmbiguousFlow,
+			},
+			{
+				name: "Flow 1",
+				sendSignature: &SendFlowSignature{
+					MinSequenceNumber: 1,
+					ChunkNumber:       1,
+					Sender:            "client",
+					Receiver:          "server",
+					HashSoFar:         []byte("0000000000000001"),
+					Final:             true,
+				},
+				expectedFlowID:         1,
+				expectedSequenceNumber: 2,
+				expectedError:          nil,
+			},
+			{
+				name: "Flow 2",
+				sendSignature: &SendFlowSignature{
+					MinSequenceNumber: 1,
+					ChunkNumber:       1,
+					Sender:            "client",
+					Receiver:          "server",
+					HashSoFar:         []byte("0000000000000002"),
+					Final:             true,
+				},
+				expectedFlowID:         2,
+				expectedSequenceNumber: 5,
+				expectedError:          nil,
+			},
+			{
+				name: "Non-existent send-flow",
+				sendSignature: &SendFlowSignature{
+					MinSequenceNumber: 1,
+					ChunkNumber:       0,
+					Sender:            "client",
+					Receiver:          "server",
+					HashSoFar:         []byte("9999999999999999"),
+					Final:             false,
+				},
+				expectedFlowID:         0,
+				expectedSequenceNumber: 0,
+				expectedError:          nil,
+			},
+			{
+				name: "Receive-flow 1",
+				recvSignature: &RecvFlowSignature{
+					MinSequenceNumber: 1,
+					Sender:            "client",
+					Receiver:          "server",
+				},
+				expectedFlowID:         1,
+				expectedSequenceNumber: 1,
+				expectedError:          nil,
+			},
+			{
+				name: "Receive-flow 2",
+				recvSignature: &RecvFlowSignature{
+					MinSequenceNumber: 2,
+					Sender:            "client",
+					Receiver:          "server",
+				},
+				expectedFlowID:         2,
+				expectedSequenceNumber: 3,
+				expectedError:          nil,
+			},
+			{
+				name: "Non-existent receive-flow",
+				recvSignature: &RecvFlowSignature{
+					MinSequenceNumber: 1,
+					Sender:            "1234",
+					Receiver:          "5678",
+				},
+				expectedFlowID:         0,
+				expectedSequenceNumber: 0,
+				expectedError:          nil,
+			},
+		}
+
+		for _, test := range tests {
+			t.Run(test.name, func(t *testing.T) {
+				var chunk *Chunk
+				var err error
+
+				if test.sendSignature != nil {
+					chunk, err = tx.MatchConversationBySendSig(context.Background(), *test.sendSignature)
+				} else if test.recvSignature != nil {
+					chunk, err = tx.MatchConversationByRecvSig(context.Background(), *test.recvSignature)
+				} else {
+					t.Fatal("Broken test")
+				}
+
+				if !errors.Is(err, test.expectedError) {
+					t.Errorf("Got %v instead of %v", err, test.expectedError)
+				}
+
+				var sequenceNumber int64
+				var flowID int64
+				if chunk != nil {
+					sequenceNumber = chunk.SequenceNumber
+					flowID = chunk.FlowID
+				}
+
+				if sequenceNumber != test.expectedSequenceNumber {
+					t.Errorf(
+						"Unexpected SequenceNumber %d instead of %d",
+						sequenceNumber,
+						test.expectedSequenceNumber,
+					)
+				}
+
+				if flowID != test.expectedFlowID {
+					t.Errorf("Unexpected FlowID %d instead of %d", flowID, test.expectedFlowID)
+				}
+			})
+		}
+	})
+}

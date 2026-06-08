@@ -1,0 +1,5 @@
+.*.sw[a-z]
+build/
+output/
+.vim/
+.tool-versions

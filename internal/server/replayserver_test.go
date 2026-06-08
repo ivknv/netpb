@@ -1,0 +1,159 @@
+package server
+
+import (
+	"context"
+	"io"
+	"os"
+	"path/filepath"
+	"testing"
+
+	replaypb "github.com/ivknv/netpb/internal/pb/replay/v1"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/local"
+)
+
+func setupReplayClient(t *testing.T, addr string) replaypb.ReplayServiceClient {
+	t.Helper()
+
+	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(local.NewCredentials()))
+	if err != nil {
+		t.Fatalf("grpc.NewClient(): %v", err)
+	}
+
+	t.Cleanup(func() {
+		_ = conn.Close()
+	})
+
+	return replaypb.NewReplayServiceClient(conn)
+}
+
+func copyTestSessionDB(t *testing.T, dstDir string) {
+	t.Helper()
+
+	src := "test-session.db"
+	dst := filepath.Join(dstDir, src)
+
+	data, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatalf("os.ReadFile(%q): %v", src, err)
+	}
+	if err := os.WriteFile(dst, data, 0644); err != nil {
+		t.Fatalf("os.WriteFile(%q): %v", dst, err)
+	}
+}
+
+func TestReplayServerReplay(t *testing.T) {
+	conversations := []convData{
+		{
+			flows: []flowData{
+				{sender: "client", receiver: "server", start: true, data: "some example data over here\nsome more data"},
+				{sender: "server", receiver: "client", start: false, data: "atad erom emos\nereh revo atad elpmaxe emos"},
+			},
+		},
+		{
+			flows: []flowData{
+				{sender: "client", receiver: "server", start: true, data: "some example data, except it's different this time"},
+				{sender: "server", receiver: "client", start: false, data: "emit siht tnereffid s'ti tpecxe ,atad elpmaxe emos"},
+			},
+		},
+		{
+			flows: []flowData{
+				{sender: "client", receiver: "server", start: true, data: "reverse this string"},
+				{sender: "server", receiver: "client", start: false, data: "gnirts siht esrever"},
+			},
+		},
+	}
+
+	tmpDir := t.TempDir()
+	copyTestSessionDB(t, tmpDir)
+
+	addr := setupTestServer(t, tmpDir)
+	client := setupReplayClient(t, addr)
+
+	ctx := context.Background()
+
+	startResp, err := client.Start(ctx, &replaypb.StartRequest{
+		SessionName: "test-session.db",
+	})
+	if err != nil {
+		t.Fatalf("Start(): %v", err)
+	}
+
+	t.Cleanup(func() {
+		_, eErr := client.End(ctx, &replaypb.EndRequest{SessionId: startResp.SessionId})
+		if eErr != nil {
+			_, _ = client.Cancel(ctx, &replaypb.CancelRequest{SessionId: startResp.SessionId})
+		}
+	})
+
+	for ci, conv := range conversations {
+		stream, err := client.ReplayConversation(ctx)
+		if err != nil {
+			t.Fatalf("conversation %d: ReplayConversation(): %v", ci+1, err)
+		}
+
+		err = stream.Send(&replaypb.ReplayCommand{
+			Command: &replaypb.ReplayCommand_Headers{
+				Headers: &replaypb.HeadersCommand{
+					SessionId:  startResp.SessionId,
+					ClientRole: "client",
+					ServerRole: "server",
+				},
+			},
+		})
+		if err != nil {
+			t.Fatalf("conversation %d: send headers: %v", ci+1, err)
+		}
+
+		err = stream.Send(&replaypb.ReplayCommand{
+			Command: &replaypb.ReplayCommand_SendFlow{
+				SendFlow: &replaypb.SendFlowCommand{},
+			},
+		})
+		if err != nil {
+			t.Fatalf("conversation %d: send send-flow: %v", ci+1, err)
+		}
+
+		resp, err := stream.Recv()
+		if err != nil {
+			t.Fatalf("conversation %d: recv expecting_send: %v", ci+1, err)
+		}
+		if !resp.ExpectingSend {
+			t.Errorf("conversation %d: expected expecting_send=true", ci+1)
+		}
+
+		err = stream.Send(&replaypb.ReplayCommand{
+			Command: &replaypb.ReplayCommand_SendChunk{
+				SendChunk: &replaypb.SendFlowChunkCommand{
+					Chunk: []byte(conv.flows[0].data),
+					Eof:   true,
+				},
+			},
+		})
+		if err != nil {
+			t.Fatalf("conversation %d: send data: %v", ci+1, err)
+		}
+
+		var recvData []byte
+		for {
+			resp, err := stream.Recv()
+			if err == io.EOF {
+				break
+			}
+
+			if err != nil {
+				t.Fatalf("conversation %d: recv response: %v", ci+1, err)
+			}
+
+			if resp.ExpectingSend {
+				t.Errorf("conversation %d: expected expecting_send=false", ci+1)
+			}
+
+			recvData = append(recvData, resp.Chunk...)
+		}
+
+		if string(recvData) != conv.flows[1].data {
+			t.Errorf("conversation %d: response data mismatch: %s vs %s", ci+1, string(recvData), conv.flows[1].data)
+		}
+	}
+}
