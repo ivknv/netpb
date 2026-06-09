@@ -1,5 +1,6 @@
 syntax = "proto3";
 import "google/protobuf/empty.proto";
+import "google/protobuf/duration.proto";
 
 package replay.v1;
 
@@ -52,6 +53,12 @@ service ReplayService {
 message StartRequest {
   // Session's name. Must be a valid filename.
   string session_name = 1;
+
+  // Stall timeout. If there is no progress during a conversation replay after
+  // this amount of time, the replay session will fail. This is useful for
+  // detecting deadlocks. If timeout is set to 0, it will be disabled, no
+  // stalling will be detected.
+  optional google.protobuf.Duration stall_timeout = 2;
 }
 
 message StartResponse {

@@ -9,6 +9,7 @@ package v1
 import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	durationpb "google.golang.org/protobuf/types/known/durationpb"
 	emptypb "google.golang.org/protobuf/types/known/emptypb"
 	reflect "reflect"
 	sync "sync"
@@ -25,7 +26,11 @@ const (
 type StartRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Session's name. Must be a valid filename.
-	SessionName   string `protobuf:"bytes,1,opt,name=session_name,json=sessionName,proto3" json:"session_name,omitempty"`
+	SessionName string `protobuf:"bytes,1,opt,name=session_name,json=sessionName,proto3" json:"session_name,omitempty"`
+	// Stall timeout. If there is no progress during a conversation replay after
+	// this amount of time, the replay session will fail. This is useful for
+	// detecting deadlocks.
+	StallTimeout  *durationpb.Duration `protobuf:"bytes,2,opt,name=stall_timeout,json=stallTimeout,proto3" json:"stall_timeout,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -65,6 +70,13 @@ func (x *StartRequest) GetSessionName() string {
 		return x.SessionName
 	}
 	return ""
+}
+
+func (x *StartRequest) GetStallTimeout() *durationpb.Duration {
+	if x != nil {
+		return x.StallTimeout
+	}
+	return nil
 }
 
 type StartResponse struct {
@@ -616,9 +628,10 @@ var File_api_proto_v1_replay_proto protoreflect.FileDescriptor
 
 const file_api_proto_v1_replay_proto_rawDesc = "" +
 	"\n" +
-	"\x19api/proto/v1/replay.proto\x12\treplay.v1\x1a\x1bgoogle/protobuf/empty.proto\"1\n" +
+	"\x19api/proto/v1/replay.proto\x12\treplay.v1\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1egoogle/protobuf/duration.proto\"q\n" +
 	"\fStartRequest\x12!\n" +
-	"\fsession_name\x18\x01 \x01(\tR\vsessionName\".\n" +
+	"\fsession_name\x18\x01 \x01(\tR\vsessionName\x12>\n" +
+	"\rstall_timeout\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\fstallTimeout\".\n" +
 	"\rStartResponse\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\x03R\tsessionId\".\n" +
@@ -684,26 +697,28 @@ var file_api_proto_v1_replay_proto_goTypes = []any{
 	(*SendFlowChunkCommand)(nil), // 8: replay.v1.SendFlowChunkCommand
 	(*EndFlowCommand)(nil),       // 9: replay.v1.EndFlowCommand
 	(*ReplayResponse)(nil),       // 10: replay.v1.ReplayResponse
-	(*emptypb.Empty)(nil),        // 11: google.protobuf.Empty
+	(*durationpb.Duration)(nil),  // 11: google.protobuf.Duration
+	(*emptypb.Empty)(nil),        // 12: google.protobuf.Empty
 }
 var file_api_proto_v1_replay_proto_depIdxs = []int32{
-	5,  // 0: replay.v1.ReplayCommand.headers:type_name -> replay.v1.HeadersCommand
-	6,  // 1: replay.v1.ReplayCommand.send_flow:type_name -> replay.v1.SendFlowCommand
-	7,  // 2: replay.v1.ReplayCommand.receive_flow:type_name -> replay.v1.ReceiveFlowCommand
-	8,  // 3: replay.v1.ReplayCommand.send_chunk:type_name -> replay.v1.SendFlowChunkCommand
-	0,  // 4: replay.v1.ReplayService.Start:input_type -> replay.v1.StartRequest
-	2,  // 5: replay.v1.ReplayService.Cancel:input_type -> replay.v1.CancelRequest
-	3,  // 6: replay.v1.ReplayService.End:input_type -> replay.v1.EndRequest
-	4,  // 7: replay.v1.ReplayService.ReplayConversation:input_type -> replay.v1.ReplayCommand
-	1,  // 8: replay.v1.ReplayService.Start:output_type -> replay.v1.StartResponse
-	11, // 9: replay.v1.ReplayService.Cancel:output_type -> google.protobuf.Empty
-	11, // 10: replay.v1.ReplayService.End:output_type -> google.protobuf.Empty
-	10, // 11: replay.v1.ReplayService.ReplayConversation:output_type -> replay.v1.ReplayResponse
-	8,  // [8:12] is the sub-list for method output_type
-	4,  // [4:8] is the sub-list for method input_type
-	4,  // [4:4] is the sub-list for extension type_name
-	4,  // [4:4] is the sub-list for extension extendee
-	0,  // [0:4] is the sub-list for field type_name
+	11, // 0: replay.v1.StartRequest.stall_timeout:type_name -> google.protobuf.Duration
+	5,  // 1: replay.v1.ReplayCommand.headers:type_name -> replay.v1.HeadersCommand
+	6,  // 2: replay.v1.ReplayCommand.send_flow:type_name -> replay.v1.SendFlowCommand
+	7,  // 3: replay.v1.ReplayCommand.receive_flow:type_name -> replay.v1.ReceiveFlowCommand
+	8,  // 4: replay.v1.ReplayCommand.send_chunk:type_name -> replay.v1.SendFlowChunkCommand
+	0,  // 5: replay.v1.ReplayService.Start:input_type -> replay.v1.StartRequest
+	2,  // 6: replay.v1.ReplayService.Cancel:input_type -> replay.v1.CancelRequest
+	3,  // 7: replay.v1.ReplayService.End:input_type -> replay.v1.EndRequest
+	4,  // 8: replay.v1.ReplayService.ReplayConversation:input_type -> replay.v1.ReplayCommand
+	1,  // 9: replay.v1.ReplayService.Start:output_type -> replay.v1.StartResponse
+	12, // 10: replay.v1.ReplayService.Cancel:output_type -> google.protobuf.Empty
+	12, // 11: replay.v1.ReplayService.End:output_type -> google.protobuf.Empty
+	10, // 12: replay.v1.ReplayService.ReplayConversation:output_type -> replay.v1.ReplayResponse
+	9,  // [9:13] is the sub-list for method output_type
+	5,  // [5:9] is the sub-list for method input_type
+	5,  // [5:5] is the sub-list for extension type_name
+	5,  // [5:5] is the sub-list for extension extendee
+	0,  // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_api_proto_v1_replay_proto_init() }

@@ -47,7 +47,7 @@ func OpenRecordSession(ctx context.Context, dbPath string, chunkSize int) (*Reco
 		return nil, err
 	}
 
-	tx, err := db.Begin(ctx)
+	tx, err := db.Begin()
 	if err != nil {
 		db.Close()
 		return nil, err

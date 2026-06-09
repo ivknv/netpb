@@ -3,6 +3,7 @@ package replay
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/ivknv/netpb/internal/database"
 )
@@ -57,19 +58,28 @@ func (s *conversationReplayChunkStream) SetInUse() {
 
 
 type ReplaySession struct {
-	ctx            context.Context
-	cancel         context.CancelCauseFunc
-	chunkdb        *database.ChunkDatabase
-	tx             *database.ChunkDatabaseTx
-	mutex          sync.Mutex
-	chunkCh        chan database.ChunkOrError
-	sequenceNumber int64
-	wg             sync.WaitGroup
-	done           bool
-	conversations  map[int64]*conversationReplayChunkStream
+	ctx             context.Context
+	cancel          context.CancelCauseFunc
+	chunkdb         *database.ChunkDatabase
+	tx              *database.ChunkDatabaseTx
+	mutex           sync.Mutex
+	chunkCh         chan database.ChunkOrError
+	sequenceNumber  int64
+	wg              sync.WaitGroup
+	done            bool
+	conversations   map[int64]*conversationReplayChunkStream
+	stallDeadline   *StallDeadline
 }
 
-func OpenReplaySession(parentCtx context.Context, dbPath string) (*ReplaySession, error) {
+type ReplaySessionConfig struct {
+	StallTimeout time.Duration
+}
+
+func OpenReplaySession(
+	parentCtx context.Context,
+	dbPath string,
+	config ReplaySessionConfig,
+) (*ReplaySession, error) {
 	ctx, cancel := context.WithCancelCause(parentCtx)
 
 	defaultChunkSize := database.DefaultChunkSize
@@ -79,7 +89,7 @@ func OpenReplaySession(parentCtx context.Context, dbPath string) (*ReplaySession
 		return nil, err
 	}
 
-	tx, err := db.Begin(ctx)
+	tx, err := db.Begin()
 	if err != nil {
 		db.Close()
 		cancel(err)
@@ -87,16 +97,18 @@ func OpenReplaySession(parentCtx context.Context, dbPath string) (*ReplaySession
 	}
 
 	session := ReplaySession{
-		ctx:            ctx,
-		cancel:         cancel,
-		chunkdb:        db,
-		tx:             tx,
-		chunkCh:        make(chan database.ChunkOrError),
-		conversations:  make(map[int64]*conversationReplayChunkStream),
+		ctx:           ctx,
+		cancel:        cancel,
+		chunkdb:       db,
+		tx:            tx,
+		chunkCh:       make(chan database.ChunkOrError),
+		conversations: make(map[int64]*conversationReplayChunkStream),
+		stallDeadline: NewStallDeadline(config.StallTimeout, func() { cancel(ErrStall) }),
 	}
 
 	session.wg.Go(func() {
 		defer func() {
+			session.stallDeadline.Stop()
 			session.cleanupConversations()
 			session.cancel(nil)
 		}()
@@ -119,6 +131,12 @@ func OpenReplaySession(parentCtx context.Context, dbPath string) (*ReplaySession
 				session.setSequenceNumber(chunkOrError.Chunk.SequenceNumber)
 				conv := session.getConversation(chunkOrError.Chunk.ConversationID)
 
+				// We reset the stall deadline every time there's progress in
+				// the replay session (every time there's chunk flow). This
+				// works for both send and receive directions, since they both
+				// involve reading from the chunk channel.
+				session.stallDeadline.Heartbeat()
+
 				select {
 				case conv.ChunkChannel() <- *chunkOrError.Chunk:
 					if chunkOrError.Chunk.EndOfConversation {
@@ -136,6 +154,10 @@ func OpenReplaySession(parentCtx context.Context, dbPath string) (*ReplaySession
 
 func (s *ReplaySession) Context() context.Context {
 	return s.ctx
+}
+
+func (s *ReplaySession) Cancel(cause error) {
+	s.cancel(cause)
 }
 
 func (s *ReplaySession) setSequenceNumber(sequenceNumber int64) {
@@ -242,7 +264,7 @@ func (s *ReplaySession) makeSendFlowMatcher(sender string, receiver string) (*Se
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
-	tx, err := s.chunkdb.Begin(s.Context())
+	tx, err := s.chunkdb.Begin()
 	if err != nil {
 		return nil, err
 	}
@@ -260,7 +282,7 @@ func (s *ReplaySession) matchRecvFlow(sender string, receiver string) (*database
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
-	tx, err := s.chunkdb.Begin(s.Context())
+	tx, err := s.chunkdb.Begin()
 	if err != nil {
 		return nil, err
 	}

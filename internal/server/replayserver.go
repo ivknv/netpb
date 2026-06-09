@@ -60,7 +60,11 @@ func (s *replayServer) Start(ctx context.Context, req *replaypb.StartRequest) (*
 
 	dbPath := path.Join(s.sessionDirectoryPath, req.SessionName)
 	dbUri := fmt.Sprintf("file:%s?mode=ro", url.QueryEscape(dbPath))
-	session, err := replay.OpenReplaySession(context.Background(), dbUri)
+	session, err := replay.OpenReplaySession(
+		context.Background(),
+		dbUri,
+		replay.ReplaySessionConfig{StallTimeout: req.StallTimeout.AsDuration()},
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -146,33 +150,63 @@ func (s *replayServer) ReplayConversation(stream replaypb.ReplayService_ReplayCo
 	switch secondMessage.Command.(type) {
 	case *replaypb.ReplayCommand_SendFlow:
 		if err := conversation.BeginSend(); err != nil {
+			session.Cancel(err)
+
+			if replay.IsReplayError(err) {
+				return status.Error(codes.FailedPrecondition, err.Error())
+			}
+
 			return err
 		}
 	case *replaypb.ReplayCommand_ReceiveFlow:
 		if err := conversation.BeginRecv(); err != nil {
+			session.Cancel(err)
+
+			if replay.IsReplayError(err) {
+				return status.Error(codes.FailedPrecondition, err.Error())
+			}
+
 			return err
 		}
 	default:
-		return status.Error(
+		err := status.Error(
 			codes.FailedPrecondition,
 			"Expected either SendFlowCommand or ReceiveFlowCommand as second message",
 		)
+		session.Cancel(err)
+
+		return err
 	}
 
 	for !conversation.IsOver() {
 		if conversation.Direction() == replay.ConversationReplayDirectionSend {
 			if err := s.handleReplaySendFlow(stream, conversation); err != nil {
+				session.Cancel(err)
+
+				if replay.IsReplayError(err) {
+					return status.Error(codes.FailedPrecondition, err.Error())
+				}
+
 				return err
 			}
 		} else if conversation.Direction() == replay.ConversationReplayDirectionRecv {
 			if err := s.handleReplayRecvFlow(stream, conversation); err != nil {
+				session.Cancel(err)
+
+				if replay.IsReplayError(err) {
+					return status.Error(codes.FailedPrecondition, err.Error())
+				}
+
 				return err
 			}
 		} else {
-			return status.Error(
+			err := status.Error(
 				codes.FailedPrecondition,
 				"Invalid conversation state: expecting neither send nor receive flows",
 			)
+			session.Cancel(err)
+
+			return err
 		}
 	}
 
@@ -204,19 +238,11 @@ func (s *replayServer) handleReplaySendFlow(
 		switch cmd := command.Command.(type) {
 		case *replaypb.ReplayCommand_SendChunk:
 			if _, err := conversation.Write(cmd.SendChunk.Chunk); err != nil {
-				if err == replay.ErrFlowMismatch {
-					return status.Error(codes.FailedPrecondition, err.Error())
-				}
-
 				return err
 			}
 
 			if cmd.SendChunk.Eof {
 				if err := conversation.FinalizeWrite(); err != nil {
-					if err == replay.ErrFlowMismatch {
-						return status.Error(codes.FailedPrecondition, err.Error())
-					}
-
 					return err
 				}
 
@@ -232,7 +258,7 @@ func (s *replayServer) handleReplayRecvFlow(
 	stream replaypb.ReplayService_ReplayConversationServer,
 	conversation *replay.ConversationReplay,
 ) error {
-	msgChunkSize := 32 * 1024
+	msgChunkSize := 8 * 1024
 	buf := make([]byte, msgChunkSize)
 
 	for {

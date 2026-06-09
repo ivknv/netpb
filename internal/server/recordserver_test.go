@@ -148,7 +148,7 @@ func TestRecordServerRecording(t *testing.T) {
 	}
 	defer db.Close()
 
-	tx, err := db.Begin(context.Background())
+	tx, err := db.Begin()
 	if err != nil {
 		t.Fatalf("db.Begin(): %v", err)
 	}

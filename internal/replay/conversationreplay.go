@@ -294,7 +294,11 @@ func (r *ConversationReplay) checkSentChunks(finalize bool) error {
 }
 
 func (r *ConversationReplay) advanceChunk() error {
+	r.session.stallDeadline.Stall()
+	defer r.session.stallDeadline.Unstall()
+
 	chunk, ok := <-r.chunkCh
+
 	if !ok {
 		err := context.Cause(r.session.Context())
 		if err != nil && err != context.Canceled {

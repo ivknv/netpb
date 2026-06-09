@@ -173,9 +173,9 @@ func OpenChunkDatabase(ctx context.Context, path string, defaultChunkSize int) (
 	return &d, nil
 }
 
-func (d *ChunkDatabase) Begin(ctx context.Context) (tx *ChunkDatabaseTx, err error) {
+func (d *ChunkDatabase) Begin() (tx *ChunkDatabaseTx, err error) {
 	tx = &ChunkDatabaseTx{msgdb: d}
-	tx.tx, err = d.db.BeginTx(ctx, nil)
+	tx.tx, err = d.db.Begin()
 	if err != nil {
 		return nil, err
 	}

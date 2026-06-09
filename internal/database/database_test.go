@@ -16,7 +16,7 @@ func mustOpenDB(t *testing.T) (*ChunkDatabase, *ChunkDatabaseTx) {
 		t.Fatalf("OpenChunkDatabase(): %v", err)
 	}
 
-	tx, err := db.Begin(context.Background())
+	tx, err := db.Begin()
 	if err != nil {
 		t.Fatalf("ChunkDatabase.Begin(): %v", err)
 	}
