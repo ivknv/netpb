@@ -116,7 +116,7 @@ func (r *ConversationReplay) Write(buf []byte) (int, error) {
 
 		for {
 			// We have to identify the conversation based on sent data chunks first.
-			n, err := r.sendMatcher.Write(buf[offset:])
+			n, err := r.sendMatcher.Write(buf)
 			offset += n
 			buf = buf[n:]
 
