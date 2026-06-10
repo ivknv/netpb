@@ -9,20 +9,21 @@ import (
 )
 
 type replaySessionMatcherInterface struct {
-	ctx context.Context
 	tx *database.ChunkDatabaseTx
+	session *ReplaySession
 }
 
 func (i *replaySessionMatcherInterface) Match(sig database.SendFlowSignature) (*database.Chunk, error) {
-	return i.tx.MatchConversationBySendSig(i.ctx, sig)
+	sig.MinSequenceNumber = i.session.SequenceNumber()
+	return i.tx.MatchConversationBySendSig(i.session.Context(), sig)
 }
 
 func (i *replaySessionMatcherInterface) Close() error {
 	return i.tx.Rollback()
 }
 
-func newReplaySessionMatcherInterface(ctx context.Context, tx *database.ChunkDatabaseTx) *replaySessionMatcherInterface {
-	return &replaySessionMatcherInterface{ctx: ctx, tx: tx}
+func newReplaySessionMatcherInterface(session *ReplaySession, tx *database.ChunkDatabaseTx) *replaySessionMatcherInterface {
+	return &replaySessionMatcherInterface{session: session, tx: tx}
 }
 
 type conversationReplayChunkStream struct {
@@ -269,12 +270,11 @@ func (s *ReplaySession) makeSendFlowMatcher(sender string, receiver string) (*Se
 		return nil, err
 	}
 
-	return NewFlowMatcher(
-		s.sequenceNumber,
+	return NewSendFlowMatcher(
 		sender,
 		receiver,
 		s.chunkdb.ChunkSize,
-		newReplaySessionMatcherInterface(s.Context(), tx),
+		newReplaySessionMatcherInterface(s, tx),
 	), nil
 }
 

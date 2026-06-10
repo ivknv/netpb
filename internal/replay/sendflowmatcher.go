@@ -15,7 +15,6 @@ type SendFlowMatcherInterface interface {
 type SendFlowMatcher struct {
 	matcherInterface   SendFlowMatcherInterface
 	chunkSize          int
-	minSequenceNumber  int64
 	currentChunkNumber int64
 	sender             string
 	receiver           string
@@ -25,8 +24,7 @@ type SendFlowMatcher struct {
 	matchingChunk *database.Chunk
 }
 
-func NewFlowMatcher(
-	minSequenceNumber int64,
+func NewSendFlowMatcher(
 	sender string,
 	receiver string,
 	chunkSize int,
@@ -35,7 +33,6 @@ func NewFlowMatcher(
 	return &SendFlowMatcher{
 		matcherInterface:  matcherInterface,
 		chunkSize:         chunkSize,
-		minSequenceNumber: minSequenceNumber,
 		sender:            sender,
 		receiver:          receiver,
 		hasher:            xxh3.New128(),
