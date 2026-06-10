@@ -169,6 +169,12 @@ func (s *replayServer) ReplayConversation(stream replaypb.ReplayService_ReplayCo
 				// gRPC server to tell it when to stop. This error code does
 				// just that.
 				return status.Error(codes.NotFound, err.Error())
+			} else if errors.Is(err, context.Canceled) && session.IsDone() {
+				// Same situation as above. This happens when the replay
+				// session is done. Session's context will get canceled with no
+				// error, leading to a context.Canceled error instead of
+				// [replay.ErrNoMatchingFlow].
+				return status.Error(codes.NotFound, replay.ErrNoMatchingFlow.Error())
 			}
 
 			session.Cancel(err)
