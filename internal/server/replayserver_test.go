@@ -9,7 +9,9 @@ import (
 
 	replaypb "github.com/ivknv/netpb/internal/pb/replay/v1"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/local"
+	"google.golang.org/grpc/status"
 )
 
 func setupReplayClient(t *testing.T, addr string) replaypb.ReplayServiceClient {
@@ -42,28 +44,7 @@ func copyTestSessionDB(t *testing.T, dstDir string) {
 	}
 }
 
-func TestReplayServerReplay(t *testing.T) {
-	conversations := []convData{
-		{
-			flows: []flowData{
-				{sender: "client", receiver: "server", start: true, data: "some example data over here\nsome more data"},
-				{sender: "server", receiver: "client", start: false, data: "atad erom emos\nereh revo atad elpmaxe emos"},
-			},
-		},
-		{
-			flows: []flowData{
-				{sender: "client", receiver: "server", start: true, data: "some example data, except it's different this time"},
-				{sender: "server", receiver: "client", start: false, data: "emit siht tnereffid s'ti tpecxe ,atad elpmaxe emos"},
-			},
-		},
-		{
-			flows: []flowData{
-				{sender: "client", receiver: "server", start: true, data: "reverse this string"},
-				{sender: "server", receiver: "client", start: false, data: "gnirts siht esrever"},
-			},
-		},
-	}
-
+func TestReplayServerMode(t *testing.T) {
 	tmpDir := t.TempDir()
 	copyTestSessionDB(t, tmpDir)
 
@@ -80,13 +61,10 @@ func TestReplayServerReplay(t *testing.T) {
 	}
 
 	t.Cleanup(func() {
-		_, eErr := client.End(ctx, &replaypb.EndRequest{SessionId: startResp.SessionId})
-		if eErr != nil {
-			_, _ = client.Cancel(ctx, &replaypb.CancelRequest{SessionId: startResp.SessionId})
-		}
+		_, _ = client.Cancel(ctx, &replaypb.CancelRequest{SessionId: startResp.SessionId})
 	})
 
-	for ci, conv := range conversations {
+	for ci, conv := range testConversations {
 		stream, err := client.ReplayConversation(ctx)
 		if err != nil {
 			t.Fatalf("conversation %d: ReplayConversation(): %v", ci+1, err)
@@ -155,5 +133,130 @@ func TestReplayServerReplay(t *testing.T) {
 		if string(recvData) != conv.flows[1].data {
 			t.Errorf("conversation %d: response data mismatch: %s vs %s", ci+1, string(recvData), conv.flows[1].data)
 		}
+	}
+
+	_, err = client.End(ctx, &replaypb.EndRequest{SessionId: startResp.SessionId})
+	if err != nil {
+		t.Fatalf("End(): %v", err)
+	}
+}
+
+func TestReplayClientMode(t *testing.T) {
+	tmpDir := t.TempDir()
+	copyTestSessionDB(t, tmpDir)
+
+	addr := setupTestServer(t, tmpDir)
+	client := setupReplayClient(t, addr)
+
+	ctx := context.Background()
+
+	startResp, err := client.Start(ctx, &replaypb.StartRequest{
+		SessionName: "test-session.db",
+	})
+	if err != nil {
+		t.Fatalf("Start(): %v", err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.Cancel(ctx, &replaypb.CancelRequest{SessionId: startResp.SessionId})
+	})
+
+	ci := 0
+	for {
+		stream, err := client.ReplayConversation(ctx)
+		if err != nil {
+			t.Fatalf("ReplayConversation(): %v", err)
+		}
+
+		err = stream.Send(&replaypb.ReplayCommand{
+			Command: &replaypb.ReplayCommand_Headers{
+				Headers: &replaypb.HeadersCommand{
+					SessionId:  startResp.SessionId,
+					ClientRole: "server",
+					ServerRole: "client",
+				},
+			},
+		})
+		if err != nil {
+			t.Fatalf("send headers: %v", err)
+		}
+
+		err = stream.Send(&replaypb.ReplayCommand{
+			Command: &replaypb.ReplayCommand_ReceiveFlow{
+				ReceiveFlow: &replaypb.ReceiveFlowCommand{},
+			},
+		})
+		if err != nil {
+			t.Fatalf("send receive-flow: %v", err)
+		}
+
+		resp, err := stream.Recv()
+		if err != nil {
+			if st, ok := status.FromError(err); ok && st.Code() == codes.NotFound {
+				if ci != len(testConversations) {
+					t.Fatalf(
+						"unexpected NotFound after processing %d of %d conversations",
+						ci,
+						len(testConversations),
+					)
+				}
+				break
+			}
+
+			t.Fatalf("conversation %d: Recv(): %v", ci+1, err)
+		}
+
+		if ci >= len(testConversations) {
+			t.Fatalf("Replay was supposed to end but it didn't")
+		}
+
+		var recvReqData []byte
+		for {
+			recvReqData = append(recvReqData, resp.Chunk...)
+			if resp.Eof {
+				break
+			}
+
+			resp, err = stream.Recv()
+			if err != nil {
+				t.Fatalf("conversation %d: recv request data: %v", ci+1, err)
+			}
+		}
+
+		if string(recvReqData) != testConversations[ci].flows[0].data {
+			t.Errorf("conversation %d: request data mismatch", ci+1)
+		}
+
+		resp, err = stream.Recv()
+		if err != nil {
+			t.Fatalf("conversation %d: recv expecting_send: %v", ci+1, err)
+		}
+		if !resp.ExpectingSend {
+			t.Errorf("conversation %d: expected expecting_send=true after recv flow", ci+1)
+		}
+
+		err = stream.Send(&replaypb.ReplayCommand{
+			Command: &replaypb.ReplayCommand_SendChunk{
+				SendChunk: &replaypb.SendFlowChunkCommand{
+					Chunk: []byte(testConversations[ci].flows[1].data),
+					Eof:   true,
+				},
+			},
+		})
+		if err != nil {
+			t.Fatalf("conversation %d: send response: %v", ci+1, err)
+		}
+
+		_, err = stream.Recv()
+		if err != io.EOF {
+			t.Fatalf("conversation %d: expected EOF after conversation end, got: %v", ci+1, err)
+		}
+
+		ci++
+	}
+
+	_, endErr := client.End(ctx, &replaypb.EndRequest{SessionId: startResp.SessionId})
+	if endErr != nil {
+		t.Fatalf("End(): %v", endErr)
 	}
 }

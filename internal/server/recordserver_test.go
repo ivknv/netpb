@@ -26,39 +26,7 @@ func setupRecordClient(t *testing.T, addr string) recordpb.RecordServiceClient {
 	return recordpb.NewRecordServiceClient(conn)
 }
 
-type flowData struct {
-	sender   string
-	receiver string
-	start    bool
-	data     string
-}
-
-type convData struct {
-	flows []flowData
-}
-
 func TestRecordServerRecording(t *testing.T) {
-	conversations := []convData{
-		{
-			flows: []flowData{
-				{sender: "client", receiver: "server", start: true, data: "some example data over here\nsome more data"},
-				{sender: "server", receiver: "client", start: false, data: "atad erom emos\nereh revo atad elpmaxe emos"},
-			},
-		},
-		{
-			flows: []flowData{
-				{sender: "client", receiver: "server", start: true, data: "some example data, except it's different this time"},
-				{sender: "server", receiver: "client", start: false, data: "emit siht tnereffid s'ti tpecxe ,atad elpmaxe emos"},
-			},
-		},
-		{
-			flows: []flowData{
-				{sender: "client", receiver: "server", start: true, data: "reverse this string"},
-				{sender: "server", receiver: "client", start: false, data: "gnirts siht esrever"},
-			},
-		},
-	}
-
 	tmpDir := t.TempDir()
 	addr := setupTestServer(t, tmpDir)
 	client := setupRecordClient(t, addr)
@@ -76,7 +44,7 @@ func TestRecordServerRecording(t *testing.T) {
 	}
 	sessionID := startResp.SessionId
 
-	for _, conv := range conversations {
+	for _, conv := range testConversations {
 		convResp, err := client.NewConversation(
 			ctx,
 			&recordpb.NewConversationRequest{
@@ -174,12 +142,12 @@ func TestRecordServerRecording(t *testing.T) {
 		convChunks[c.ConversationID] = append(convChunks[c.ConversationID], c)
 	}
 
-	if len(convIDsInOrder) != len(conversations) {
-		t.Fatalf("expected %d conversations, got %d", len(conversations), len(convIDsInOrder))
+	if len(convIDsInOrder) != len(testConversations) {
+		t.Fatalf("expected %d conversations, got %d", len(testConversations), len(convIDsInOrder))
 	}
 
 	for ci, convID := range convIDsInOrder {
-		expectedConv := conversations[ci]
+		expectedConv := testConversations[ci]
 		convChunk := convChunks[convID]
 
 		flowChunks := make(map[int64][]database.Chunk)
