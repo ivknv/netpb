@@ -29,8 +29,9 @@ type StartRequest struct {
 	SessionName string `protobuf:"bytes,1,opt,name=session_name,json=sessionName,proto3" json:"session_name,omitempty"`
 	// Stall timeout. If there is no progress during a conversation replay after
 	// this amount of time, the replay session will fail. This is useful for
-	// detecting deadlocks.
-	StallTimeout  *durationpb.Duration `protobuf:"bytes,2,opt,name=stall_timeout,json=stallTimeout,proto3" json:"stall_timeout,omitempty"`
+	// detecting deadlocks. If timeout is set to 0, it will be disabled, no
+	// stalling will be detected.
+	StallTimeout  *durationpb.Duration `protobuf:"bytes,2,opt,name=stall_timeout,json=stallTimeout,proto3,oneof" json:"stall_timeout,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -628,10 +629,11 @@ var File_api_proto_v1_replay_proto protoreflect.FileDescriptor
 
 const file_api_proto_v1_replay_proto_rawDesc = "" +
 	"\n" +
-	"\x19api/proto/v1/replay.proto\x12\treplay.v1\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1egoogle/protobuf/duration.proto\"q\n" +
+	"\x19api/proto/v1/replay.proto\x12\treplay.v1\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1egoogle/protobuf/duration.proto\"\x88\x01\n" +
 	"\fStartRequest\x12!\n" +
-	"\fsession_name\x18\x01 \x01(\tR\vsessionName\x12>\n" +
-	"\rstall_timeout\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\fstallTimeout\".\n" +
+	"\fsession_name\x18\x01 \x01(\tR\vsessionName\x12C\n" +
+	"\rstall_timeout\x18\x02 \x01(\v2\x19.google.protobuf.DurationH\x00R\fstallTimeout\x88\x01\x01B\x10\n" +
+	"\x0e_stall_timeout\".\n" +
 	"\rStartResponse\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\x03R\tsessionId\".\n" +
@@ -726,6 +728,7 @@ func file_api_proto_v1_replay_proto_init() {
 	if File_api_proto_v1_replay_proto != nil {
 		return
 	}
+	file_api_proto_v1_replay_proto_msgTypes[0].OneofWrappers = []any{}
 	file_api_proto_v1_replay_proto_msgTypes[4].OneofWrappers = []any{
 		(*ReplayCommand_Headers)(nil),
 		(*ReplayCommand_SendFlow)(nil),

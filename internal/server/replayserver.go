@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -160,6 +161,16 @@ func (s *replayServer) ReplayConversation(stream replaypb.ReplayService_ReplayCo
 		}
 	case *replaypb.ReplayCommand_ReceiveFlow:
 		if err := conversation.BeginRecv(); err != nil {
+			if errors.Is(err, replay.ErrNoMatchingFlow) {
+				// We explicitly don't want the session to fail here.
+				// gRPC client that starts receive-flows (e.g. when replaying
+				// client traffic for a server under test) doesn't know when
+				// it should stop listening for more requests, it relies on the
+				// gRPC server to tell it when to stop. This error code does
+				// just that.
+				return status.Error(codes.NotFound, err.Error())
+			}
+
 			session.Cancel(err)
 
 			if replay.IsReplayError(err) {

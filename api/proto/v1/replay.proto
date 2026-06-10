@@ -46,6 +46,19 @@ service ReplayService {
    * message either contains a chunk of data or notifies the client that the
    * server is waiting for client to send data chunks (when expecting_send is
    * set).
+   *
+   * Possible errors:
+   * 1) FailedPrecondition: server received unexpected chunks that don't match
+   *  the recording.
+   * 2) NotFound: returned after sending ReceiveFlowCommand when there are no
+   *  more matching flows. The replay session remains intact, the client should
+   *  decide whether this is an actual error or simply an indication that
+   *  there's nothing left to receive.
+   * 3) Canceled: the replay session has failed because of past errors.
+   *
+   * Any error, except for NotFound, will cause the entire replay session to
+   * fail on any subsequent ReplayConversation calls. At that point it should
+   * be canceled using the Cancel method.
    */
   rpc ReplayConversation(stream ReplayCommand) returns (stream ReplayResponse);
 }

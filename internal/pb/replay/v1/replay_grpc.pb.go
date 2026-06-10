@@ -66,6 +66,14 @@ type ReplayServiceClient interface {
 	// message either contains a chunk of data or notifies the client that the
 	// server is waiting for client to send data chunks (when expecting_send is
 	// set).
+	//
+	// Possible errors:
+	//  1. FailedPrecondition: server received unexpected chunks that don't match
+	//     the recording.
+	//  2. NotFound: returned after sending ReceiveFlowCommand when there are no
+	//     more matching flows. The replay session remains intact, the client should
+	//     decide whether this is an actual error or simply an indication that
+	//     there's nothing left to receive.
 	ReplayConversation(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ReplayCommand, ReplayResponse], error)
 }
 
@@ -160,6 +168,14 @@ type ReplayServiceServer interface {
 	// message either contains a chunk of data or notifies the client that the
 	// server is waiting for client to send data chunks (when expecting_send is
 	// set).
+	//
+	// Possible errors:
+	//  1. FailedPrecondition: server received unexpected chunks that don't match
+	//     the recording.
+	//  2. NotFound: returned after sending ReceiveFlowCommand when there are no
+	//     more matching flows. The replay session remains intact, the client should
+	//     decide whether this is an actual error or simply an indication that
+	//     there's nothing left to receive.
 	ReplayConversation(grpc.BidiStreamingServer[ReplayCommand, ReplayResponse]) error
 	mustEmbedUnimplementedReplayServiceServer()
 }
