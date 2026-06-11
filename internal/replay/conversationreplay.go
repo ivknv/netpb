@@ -107,6 +107,11 @@ func (r *ConversationReplay) Read(buf []byte) (int, error) {
 }
 
 func (r *ConversationReplay) Write(buf []byte) (int, error) {
+	// An extra guard just to be sure nothing weird happens when buf is empty
+	if len(buf) == 0 {
+		return 0, nil
+	}
+
 	offset := 0
 
 	if r.ConversationID() == 0 {
