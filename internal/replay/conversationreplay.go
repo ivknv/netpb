@@ -12,11 +12,34 @@ import (
 type ConversationReplayDirection int
 
 const (
+	// [ConverstaionReplay.Read] is expected
 	ConversationReplayDirectionRecv ConversationReplayDirection = -1
+
+	// Neither [ConverstaionReplay.Read] nor [ConverstaionReplay.Write] are expected
 	ConversationReplayDirectionNone ConversationReplayDirection = 0
+
+	// [ConverstaionReplay.Write] is expected
 	ConversationReplayDirectionSend ConversationReplayDirection = 1
 )
 
+// [ConversationReplay] manages the replay of a single bidirectional conversation.
+// It behaves a lot like [io.ReadWriter].
+//
+// A conversation alternates between send-flows (client to server) and
+// receive-flows (server to client). Callers begin each flow with either
+// [ConversationReplay.BeginSend] or [ConversationReplay.BeginRecv], then use
+// [ConversationReplay.Write] and [ConversationReplay.Read] to exchange data.
+// [ConversationReplay.FinalizeWrite] terminates the current send-flow.
+//
+// On the first send-flow, the conversation is automatically identified by
+// matching incoming data against recorded chunks. Once identified, subsequent
+// data is verified chunk-by-chunk against the recording.
+//
+// [ConversationReplay.IsOver] reports whether all flows in the conversation
+// have been replayed. The caller must call [ConversationReplay.Close] to
+// release resources when done.
+//
+// [ConversationReplay] is not safe for concurrent use.
 type ConversationReplay struct {
 	session     *ReplaySession
 	clientRole  string
@@ -40,6 +63,7 @@ func newConversationReplay(session *ReplaySession, clientRole string, serverRole
 	}
 }
 
+// Get current conversation replay's direction.
 func (r *ConversationReplay) Direction() ConversationReplayDirection {
 	if r.sendMatcher != nil || r.sendBuf.Len() > 0 || (r.nextChunk != nil && r.nextChunk.Sender == r.clientRole) {
 		return ConversationReplayDirectionSend
@@ -52,6 +76,13 @@ func (r *ConversationReplay) Direction() ConversationReplayDirection {
 	return ConversationReplayDirectionNone
 }
 
+// Prepares the conversation for a matching a send-flow. It creates a
+// [SendFlowMatcher] that will match incoming data against recorded chunks
+// to identify the conversation.
+//
+// Must be called before the first [ConversationReplay.Write].
+//
+// May return a database error if a read transaction cannot be started.
 func (r *ConversationReplay) BeginSend() error {
 	matcher, err := r.session.makeSendFlowMatcher(r.clientRole, r.serverRole)
 	if err != nil {
@@ -63,6 +94,19 @@ func (r *ConversationReplay) BeginSend() error {
 	return nil
 }
 
+// Prepares the conversation for a receive-flow. It queries the
+// database for a receive-flow matching the (server, client) role pair
+// and blocks until the first chunk is available for reading.
+//
+// Must be called before the first [ConversationReplay.Read].
+//
+// Possible errors:
+//   - [ErrNoMatchingFlow] if there are no receive-flows available to replay
+//    for the given role pair. Whether or not this is a replay failure is up
+//    for interpretation by the client. This error can be used as a sentinel
+//    value to detect end of data gracefully (nothing more to receive).
+//   - [ErrStall] if the session has stalled while waiting for chunks. May also
+//    return database or context errors.
 func (r *ConversationReplay) BeginRecv() error {
 	for r.chunkCh == nil {
 		chunk, err := r.session.matchRecvFlow(r.serverRole, r.clientRole)
@@ -80,6 +124,16 @@ func (r *ConversationReplay) BeginRecv() error {
 	return nil
 }
 
+// Reads replayed response data into buf. It behaves similarly to
+// [io.Reader]: it returns the number of bytes read, and [io.EOF] when all
+// recorded data from the server role has been exhausted.
+//
+// Read blocks if the internal buffer is empty but more chunks are expected
+// — it waits for the next chunk from the database, subject to the session's
+// stall timeout.
+//
+// Returns [ErrStall] if the session stalls while waiting for a chunk.
+// May also return context errors from the session.
 func (r *ConversationReplay) Read(buf []byte) (int, error) {
 	offset := 0
 	for {
@@ -107,6 +161,34 @@ func (r *ConversationReplay) Read(buf []byte) (int, error) {
 	}
 }
 
+// Write handles incoming send-flow data. It serves two phases:
+//
+//  1. Conversation identification — until the conversation is identified
+//     (only on the first send-flow), Write hashes the data and queries
+//     the database to find a matching recorded flow.
+//  2. Data verification — once identified, Write buffers the remaining data
+//     and verifies it chunk-by-chunk against the recorded flow.
+//
+// The number of bytes consumed from buf is returned as n. Callers must
+// always check n, even when an error is returned, as partial progress
+// may have been made.
+//
+// Errors are grouped by phase:
+//
+// Phase 1 (identification):
+//   - [ErrNoMatchingFlow] — the data does not match any recorded flow.
+//   - [ErrFlowMismatch] — the conversation's direction is inconsistent
+//     (e.g., Write called during a receive-flow).
+//
+// Phase 2 (verification):
+//   - [ErrFlowMismatch] — buffered data does not match the recorded chunk.
+//   - [ErrStall] — the session stalled while advancing to the next chunk.
+//
+// All of these errors are terminal: the conversation must be abandoned and the
+// session should be cancelled. Phase 2 errors indicate the application under
+// test produced unexpected output.
+//
+// Database and context errors may also be returned at any point.
 func (r *ConversationReplay) Write(buf []byte) (int, error) {
 	// An extra guard just to be sure nothing weird happens when buf is empty
 	if len(buf) == 0 {
@@ -190,6 +272,23 @@ func (r *ConversationReplay) skipToMatchingChunk() error {
 	return nil
 }
 
+// Signals the end of the current send-flow. It flushes any
+// remaining buffered data and verifies it against the recorded flow.
+//
+// If the conversation has not yet been identified (no prior successful
+// [ConversationReplay.Write] identified a match), FinalizeWrite first
+// attempts to match the accumulated data.
+//
+// Must be called after the last [ConversationReplay.Write] for the current
+// send-flow.
+//
+// Returns:
+//   - [ErrNoMatchingFlow] — accumulated data does not match any recorded flow.
+//   - [ErrFlowMismatch] — buffered data does not match the recorded flow,
+//     or the conversation's direction is inconsistent.
+//   - [ErrStall] — the session stalled while advancing chunks.
+//
+// Database and context errors may also be returned.
 func (r *ConversationReplay) FinalizeWrite() error {
 	if r.ConversationID() == 0 {
 		if r.Direction() != ConversationReplayDirectionSend && r.Direction() != ConversationReplayDirectionNone {
@@ -227,6 +326,8 @@ func (r *ConversationReplay) FinalizeWrite() error {
 	return r.checkSentChunks(true)
 }
 
+// Get ID of the replayed conversation. If no conversation has been matched yet,
+// will return 0.
 func (r *ConversationReplay) ConversationID() int64 {
 	if r.nextChunk == nil {
 		return 0
@@ -235,19 +336,22 @@ func (r *ConversationReplay) ConversationID() int64 {
 	return r.nextChunk.ConversationID
 }
 
-// Check if the conversation is over (or has not been initialized)
+// Check if the conversation is over (or has not been initialized).
 func (r *ConversationReplay) IsOver() bool {
 	return r.Direction() == ConversationReplayDirectionNone
 }
 
+// Get the server's role in this conversation replay.
 func (r *ConversationReplay) ServerRole() string {
 	return r.serverRole
 }
 
+// Get the client's role in this conversation replay.
 func (r *ConversationReplay) ClientRole() string {
 	return r.clientRole
 }
 
+// Close the conversation replay. It should not be used in any way afterwards.
 func (r *ConversationReplay) Close() error {
 	if r.sendMatcher != nil {
 		if err := r.sendMatcher.Close(); err != nil {
