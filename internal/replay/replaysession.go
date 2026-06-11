@@ -13,8 +13,26 @@ type replaySessionMatcherInterface struct {
 	session *ReplaySession
 }
 
+// This is for [ReplaySession.lastClaimedConversations]
+type peerPair struct {
+	Sender string
+	Receiver string
+}
+
 func (i *replaySessionMatcherInterface) Match(sig database.SendFlowSignature) (*database.Chunk, error) {
-	sig.MinSequenceNumber = max(i.session.SequenceNumber(), sig.MinSequenceNumber)
+	func() {
+		i.session.mutex.Lock()
+		defer i.session.mutex.Unlock()
+
+		sig.MinSequenceNumber = max(sig.MinSequenceNumber, i.session.sequenceNumber)
+		sig.MinConversationID = max(
+			sig.MinConversationID,
+			i.session.lastClaimedConversations[
+				peerPair{Sender: sig.Sender, Receiver: sig.Receiver},
+			] + 1,
+		)
+	}()
+
 	return i.tx.MatchConversationBySendSig(i.session.Context(), sig)
 }
 
@@ -57,7 +75,6 @@ func (s *conversationReplayChunkStream) SetInUse() {
 	s.inUse = true
 }
 
-
 // [ReplaySession] manages the replay of a previously recorded session. It
 // opens a database and dispatches chunks to individual conversations in
 // recorded sequence order.
@@ -93,6 +110,11 @@ type ReplaySession struct {
 	done            bool
 	conversations   map[int64]*conversationReplayChunkStream
 	stallDeadline   *StallDeadline
+
+	// This is used to accelerate conversation claim loops in
+	// [ConversationReplay]. This cuts down the number of database queries on
+	// loop retries to a minimum.
+	lastClaimedConversations map[peerPair]int64
 }
 
 // Configuration for [ReplaySession].
@@ -144,6 +166,7 @@ func OpenReplaySession(
 		chunkCh:       make(chan database.ChunkOrError),
 		conversations: make(map[int64]*conversationReplayChunkStream),
 		stallDeadline: NewStallDeadline(config.StallTimeout, func() { cancel(ErrStall) }),
+		lastClaimedConversations: make(map[peerPair]int64),
 	}
 
 	session.wg.Go(func() {
@@ -225,7 +248,16 @@ func (s *ReplaySession) getConversation(conversationID int64) *conversationRepla
 // Claim a chunk channel for a conversation with given conversation ID. Each
 // conversation's channel can be claimed only once. If successful, returns the
 // chunk channel. If the channel has already been claimed, returns nil.
-func (s *ReplaySession) ClaimConversation(conversationID int64) chan database.Chunk {
+//
+// sender and receiver parameters are used for keeping track of the last
+// claimed conversation ID per sender-receiver pair. This is used for reducing
+// the number of database queries due to claim loop retries in
+// [ConversationReplay].
+func (s *ReplaySession) ClaimConversation(
+	conversationID int64,
+	sender string,
+	receiver string,
+) chan database.Chunk {
 	conversation := s.getConversation(conversationID)
 
 	s.mutex.Lock()
@@ -236,6 +268,13 @@ func (s *ReplaySession) ClaimConversation(conversationID int64) chan database.Ch
 	}
 
 	conversation.SetInUse()
+
+	// Keep track of last claimed conversation ID for this pair of peers.
+	k := peerPair{Sender: sender, Receiver: receiver}
+	lastClaimedID := s.lastClaimedConversations[k]
+
+	s.lastClaimedConversations[k] = max(lastClaimedID, conversationID)
+
 	return conversation.ChunkChannel()
 }
 
@@ -335,7 +374,7 @@ func (s *ReplaySession) makeSendFlowMatcher(sender string, receiver string) (*Se
 	), nil
 }
 
-func (s *ReplaySession) matchRecvFlow(sender string, receiver string, minConversationID int64) (*database.Chunk, error) {
+func (s *ReplaySession) matchRecvFlow(sender string, receiver string) (*database.Chunk, error) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
@@ -348,7 +387,7 @@ func (s *ReplaySession) matchRecvFlow(sender string, receiver string, minConvers
 		s.Context(),
 		database.RecvFlowSignature{
 			MinSequenceNumber: s.sequenceNumber,
-			MinConversationID: minConversationID,
+			MinConversationID: s.lastClaimedConversations[peerPair{Sender: sender, Receiver: receiver}] + 1,
 			Sender:            sender,
 			Receiver:          receiver,
 		},

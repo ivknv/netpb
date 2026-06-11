@@ -109,17 +109,17 @@ func (r *ConversationReplay) BeginSend() error {
 //
 // May also return database or context errors.
 func (r *ConversationReplay) BeginRecv() error {
-	var lastConversationID int64
-
 	for r.chunkCh == nil {
-		chunk, err := r.session.matchRecvFlow(r.serverRole, r.clientRole, lastConversationID + 1)
+		chunk, err := r.session.matchRecvFlow(r.serverRole, r.clientRole)
 		if err != nil {
 			return err
 		}
 
-		lastConversationID = chunk.ConversationID
-
-		r.chunkCh = r.session.ClaimConversation(chunk.ConversationID)
+		r.chunkCh = r.session.ClaimConversation(
+			chunk.ConversationID,
+			r.serverRole,
+			r.clientRole,
+		)
 	}
 
 	if err := r.advanceChunk(); err != nil {
@@ -217,10 +217,13 @@ func (r *ConversationReplay) Write(buf []byte) (int, error) {
 				return offset, err
 			}
 
-			r.chunkCh = r.session.ClaimConversation(r.sendMatcher.MatchingChunk().ConversationID)
+			r.chunkCh = r.session.ClaimConversation(
+				r.sendMatcher.MatchingChunk().ConversationID,
+				r.clientRole,
+				r.serverRole,
+			)
 
 			if r.chunkCh == nil {
-				r.sendMatcher.SetMinConversationID(r.sendMatcher.MatchingChunk().ConversationID + 1)
 				r.sendMatcher.ResetMatch()
 
 				err = r.sendMatcher.Match(false)
@@ -305,10 +308,13 @@ func (r *ConversationReplay) FinalizeWrite() error {
 				return err
 			}
 
-			r.chunkCh = r.session.ClaimConversation(r.sendMatcher.MatchingChunk().ConversationID)
+			r.chunkCh = r.session.ClaimConversation(
+				r.sendMatcher.MatchingChunk().ConversationID,
+				r.clientRole,
+				r.serverRole,
+			)
 
 			if r.chunkCh == nil {
-				r.sendMatcher.SetMinConversationID(r.sendMatcher.MatchingChunk().ConversationID + 1)
 				r.sendMatcher.ResetMatch()
 			} else {
 				break
