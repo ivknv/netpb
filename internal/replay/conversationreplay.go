@@ -105,14 +105,19 @@ func (r *ConversationReplay) BeginSend() error {
 //    for the given role pair. Whether or not this is a replay failure is up
 //    for interpretation by the client. This error can be used as a sentinel
 //    value to detect end of data gracefully (nothing more to receive).
-//   - [ErrStall] if the session has stalled while waiting for chunks. May also
-//    return database or context errors.
+//   - [ErrStall] if the session has stalled while waiting for chunks.
+//
+// May also return database or context errors.
 func (r *ConversationReplay) BeginRecv() error {
+	var lastConversationID int64
+
 	for r.chunkCh == nil {
-		chunk, err := r.session.matchRecvFlow(r.serverRole, r.clientRole)
+		chunk, err := r.session.matchRecvFlow(r.serverRole, r.clientRole, lastConversationID + 1)
 		if err != nil {
 			return err
 		}
+
+		lastConversationID = chunk.ConversationID
 
 		r.chunkCh = r.session.ClaimConversation(chunk.ConversationID)
 	}

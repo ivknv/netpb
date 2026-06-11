@@ -335,7 +335,7 @@ func (s *ReplaySession) makeSendFlowMatcher(sender string, receiver string) (*Se
 	), nil
 }
 
-func (s *ReplaySession) matchRecvFlow(sender string, receiver string) (*database.Chunk, error) {
+func (s *ReplaySession) matchRecvFlow(sender string, receiver string, minConversationID int64) (*database.Chunk, error) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
@@ -348,6 +348,7 @@ func (s *ReplaySession) matchRecvFlow(sender string, receiver string) (*database
 		s.Context(),
 		database.RecvFlowSignature{
 			MinSequenceNumber: s.sequenceNumber,
+			MinConversationID: minConversationID,
 			Sender:            sender,
 			Receiver:          receiver,
 		},
