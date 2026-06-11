@@ -137,7 +137,7 @@ func (r *ConversationReplay) Write(buf []byte) (int, error) {
 				r.sendMatcher.ResetMatch()
 
 				err = r.sendMatcher.Match(false)
-				if err != nil && !errors.Is(err, database.ErrAmbiguousFlow) {
+				if err != nil && !errors.Is(err, ErrAmbiguousFlow) {
 					return offset, err
 				}
 			} else {
@@ -198,10 +198,6 @@ func (r *ConversationReplay) FinalizeWrite() error {
 
 		for {
 			if err := r.sendMatcher.Match(true); err != nil {
-				if errors.Is(err, database.ErrAmbiguousFlow) {
-					return ErrFlowMismatch
-				}
-
 				return err
 			}
 
