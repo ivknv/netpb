@@ -102,55 +102,7 @@ func OpenReplaySession(
 		lastClaimedConversations: make(map[peerPair]int64),
 	}
 
-	session.wg.Go(func() {
-		defer func() {
-			session.stallDeadline.Stop()
-			session.cleanupConversations()
-			session.cancel(nil)
-		}()
-
-		go tx.GetAllChunks(session.ctx, session.chunkCh)
-
-		for {
-			select {
-			case <-session.Context().Done():
-				return
-			case chunkOrError, ok := <-session.chunkCh:
-				if !ok {
-					session.setDone(true)
-					return
-				} else if chunkOrError.Err != nil {
-					session.cancel(chunkOrError.Err)
-					return
-				}
-
-				var conv *conversationReplayChunkStream
-
-				func() {
-					session.mutex.Lock()
-					defer session.mutex.Unlock()
-
-					session.sequenceNumber = chunkOrError.Chunk.SequenceNumber
-					conv = session.getConversation(chunkOrError.Chunk.ConversationID)
-				}()
-
-				// We reset the stall deadline every time there's progress in
-				// the replay session (every time there's chunk flow). This
-				// works for both send and receive directions, since they both
-				// involve reading from the chunk channel.
-				session.stallDeadline.Heartbeat()
-
-				select {
-				case conv.ChunkChannel() <- *chunkOrError.Chunk:
-					if chunkOrError.Chunk.EndOfConversation {
-						session.closeAndDeleteConversation(chunkOrError.Chunk.ConversationID)
-					}
-				case <-session.Context().Done():
-					return
-				}
-			}
-		}
-	})
+	session.wg.Go(session.dispatchLoop)
 
 	return &session, nil
 }
@@ -264,6 +216,60 @@ func (s *ReplaySession) SequenceNumber() int64 {
 // Get chunk size that is used within the replayed session.
 func (s *ReplaySession) ChunkSize() int {
 	return s.chunkdb.ChunkSize
+}
+
+func (s *ReplaySession) dispatchLoop() {
+	// This is the heart of the whole replay session.
+	// Here we distribute chunks in a strict order of the recorded session to
+	// consumers using many channels.
+
+	defer func() {
+		s.stallDeadline.Stop()
+		s.cleanupConversations()
+		s.cancel(nil)
+	}()
+
+	go s.tx.GetAllChunks(s.ctx, s.chunkCh)
+
+	for {
+		select {
+		case <-s.Context().Done():
+			return
+		case chunkOrError, ok := <-s.chunkCh:
+			if !ok {
+				s.setDone(true)
+				return
+			} else if chunkOrError.Err != nil {
+				s.cancel(chunkOrError.Err)
+				return
+			}
+
+			var conv *conversationReplayChunkStream
+
+			func() {
+				s.mutex.Lock()
+				defer s.mutex.Unlock()
+
+				s.sequenceNumber = chunkOrError.Chunk.SequenceNumber
+				conv = s.getConversation(chunkOrError.Chunk.ConversationID)
+			}()
+
+			// We reset the stall deadline every time there's progress in
+			// the replay session (every time there's chunk flow). This
+			// works for both send and receive directions, since they both
+			// involve reading from the chunk channel.
+			s.stallDeadline.Heartbeat()
+
+			select {
+			case conv.ChunkChannel() <- *chunkOrError.Chunk:
+				if chunkOrError.Chunk.EndOfConversation {
+					s.closeAndDeleteConversation(chunkOrError.Chunk.ConversationID)
+				}
+			case <-s.Context().Done():
+				return
+			}
+		}
+	}
 }
 
 func (s *ReplaySession) getConversation(conversationID int64) *conversationReplayChunkStream {
