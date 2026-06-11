@@ -8,73 +8,6 @@ import (
 	"github.com/ivknv/netpb/internal/database"
 )
 
-type replaySessionMatcherInterface struct {
-	tx *database.ChunkDatabaseTx
-	session *ReplaySession
-}
-
-// This is for [ReplaySession.lastClaimedConversations]
-type peerPair struct {
-	Sender string
-	Receiver string
-}
-
-func (i *replaySessionMatcherInterface) Match(sig database.SendFlowSignature) (*database.Chunk, error) {
-	func() {
-		i.session.mutex.Lock()
-		defer i.session.mutex.Unlock()
-
-		sig.MinSequenceNumber = max(sig.MinSequenceNumber, i.session.sequenceNumber)
-		sig.MinConversationID = max(
-			sig.MinConversationID,
-			i.session.lastClaimedConversations[
-				peerPair{Sender: sig.Sender, Receiver: sig.Receiver},
-			] + 1,
-		)
-	}()
-
-	return i.tx.MatchConversationBySendSig(i.session.Context(), sig)
-}
-
-func (i *replaySessionMatcherInterface) Close() error {
-	return i.tx.Rollback()
-}
-
-func newReplaySessionMatcherInterface(session *ReplaySession, tx *database.ChunkDatabaseTx) *replaySessionMatcherInterface {
-	return &replaySessionMatcherInterface{session: session, tx: tx}
-}
-
-type conversationReplayChunkStream struct {
-	chunkCh       chan database.Chunk
-	chunkChClosed bool
-	inUse         bool
-}
-
-func newConversationReplayChunkStream() *conversationReplayChunkStream {
-	return &conversationReplayChunkStream{
-		chunkCh: make(chan database.Chunk),
-	}
-}
-
-func (s *conversationReplayChunkStream) ChunkChannel() chan database.Chunk {
-	return s.chunkCh
-}
-
-func (s *conversationReplayChunkStream) Close() {
-	if !s.chunkChClosed {
-		close(s.chunkCh)
-		s.chunkChClosed = true
-	}
-}
-
-func (s *conversationReplayChunkStream) IsInUse() bool {
-	return s.inUse
-}
-
-func (s *conversationReplayChunkStream) SetInUse() {
-	s.inUse = true
-}
-
 // [ReplaySession] manages the replay of a previously recorded session. It
 // opens a database and dispatches chunks to individual conversations in
 // recorded sequence order.
@@ -225,26 +158,6 @@ func (s *ReplaySession) Cancel(cause error) {
 	s.cancel(cause)
 }
 
-func (s *ReplaySession) setSequenceNumber(sequenceNumber int64) {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
-	s.sequenceNumber = sequenceNumber
-}
-
-func (s *ReplaySession) getConversation(conversationID int64) *conversationReplayChunkStream {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
-	conversation, ok := s.conversations[conversationID]
-	if !ok {
-		conversation = newConversationReplayChunkStream()
-		s.conversations[conversationID] = conversation
-	}
-
-	return conversation
-}
-
 // Claim a chunk channel for a conversation with given conversation ID. Each
 // conversation's channel can be claimed only once. If successful, returns the
 // chunk channel. If the channel has already been claimed, returns nil.
@@ -276,24 +189,6 @@ func (s *ReplaySession) ClaimConversation(
 	s.lastClaimedConversations[k] = max(lastClaimedID, conversationID)
 
 	return conversation.ChunkChannel()
-}
-
-func (s *ReplaySession) closeAndDeleteConversation(conversationID int64) {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
-	s.conversations[conversationID].Close()
-	delete(s.conversations, conversationID)
-}
-
-func (s *ReplaySession) cleanupConversations() {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
-	for conversationID, chunkStream := range s.conversations {
-		chunkStream.Close()
-		delete(s.conversations, conversationID)
-	}
 }
 
 // Close the replay session, release its associated resources. If the session
@@ -328,13 +223,6 @@ func (s *ReplaySession) Close() error {
 	return nil
 }
 
-func (s *ReplaySession) setDone(value bool) {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
-	s.done = value
-}
-
 // Returns true if the replay session is done - all recorded chunks were fully
 // replayed without any errors. Otherwise, returns false.
 func (s *ReplaySession) IsDone() bool {
@@ -355,6 +243,65 @@ func (s *ReplaySession) IsDone() bool {
 // BeginConversation always returns a valid conversation. It does not block.
 func (s *ReplaySession) BeginConversation(clientRole string, serverRole string) *ConversationReplay {
 	return newConversationReplay(s, clientRole, serverRole)
+}
+
+// Get sequence number of the last chunk that was retrieved from the database.
+// This value gets updated every time the dispatch loop progresses.
+func (s *ReplaySession) SequenceNumber() int64 {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	return s.sequenceNumber
+}
+
+// Get chunk size that is used within the replayed session.
+func (s *ReplaySession) ChunkSize() int {
+	return s.chunkdb.ChunkSize
+}
+
+func (s *ReplaySession) setSequenceNumber(sequenceNumber int64) {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	s.sequenceNumber = sequenceNumber
+}
+
+func (s *ReplaySession) getConversation(conversationID int64) *conversationReplayChunkStream {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	conversation, ok := s.conversations[conversationID]
+	if !ok {
+		conversation = newConversationReplayChunkStream()
+		s.conversations[conversationID] = conversation
+	}
+
+	return conversation
+}
+
+func (s *ReplaySession) closeAndDeleteConversation(conversationID int64) {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	s.conversations[conversationID].Close()
+	delete(s.conversations, conversationID)
+}
+
+func (s *ReplaySession) cleanupConversations() {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	for conversationID, chunkStream := range s.conversations {
+		chunkStream.Close()
+		delete(s.conversations, conversationID)
+	}
+}
+
+func (s *ReplaySession) setDone(value bool) {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	s.done = value
 }
 
 func (s *ReplaySession) makeSendFlowMatcher(sender string, receiver string) (*SendFlowMatcher, error) {
@@ -408,16 +355,69 @@ func (s *ReplaySession) matchRecvFlow(sender string, receiver string) (*database
 	return nil, ErrNoMatchingFlow
 }
 
-// Get sequence number of the last chunk that was retrieved from the database.
-// This value gets updated every time the dispatch loop progresses.
-func (s *ReplaySession) SequenceNumber() int64 {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
-	return s.sequenceNumber
+// This is for [ReplaySession.lastClaimedConversations]
+type peerPair struct {
+	Sender string
+	Receiver string
 }
 
-// Get chunk size that is used within the replayed session.
-func (s *ReplaySession) ChunkSize() int {
-	return s.chunkdb.ChunkSize
+type replaySessionMatcherInterface struct {
+	tx *database.ChunkDatabaseTx
+	session *ReplaySession
+}
+
+func (i *replaySessionMatcherInterface) Match(sig database.SendFlowSignature) (*database.Chunk, error) {
+	func() {
+		i.session.mutex.Lock()
+		defer i.session.mutex.Unlock()
+
+		sig.MinSequenceNumber = max(sig.MinSequenceNumber, i.session.sequenceNumber)
+		sig.MinConversationID = max(
+			sig.MinConversationID,
+			i.session.lastClaimedConversations[
+				peerPair{Sender: sig.Sender, Receiver: sig.Receiver},
+			] + 1,
+		)
+	}()
+
+	return i.tx.MatchConversationBySendSig(i.session.Context(), sig)
+}
+
+func (i *replaySessionMatcherInterface) Close() error {
+	return i.tx.Rollback()
+}
+
+func newReplaySessionMatcherInterface(session *ReplaySession, tx *database.ChunkDatabaseTx) *replaySessionMatcherInterface {
+	return &replaySessionMatcherInterface{session: session, tx: tx}
+}
+
+type conversationReplayChunkStream struct {
+	chunkCh       chan database.Chunk
+	chunkChClosed bool
+	inUse         bool
+}
+
+func newConversationReplayChunkStream() *conversationReplayChunkStream {
+	return &conversationReplayChunkStream{
+		chunkCh: make(chan database.Chunk),
+	}
+}
+
+func (s *conversationReplayChunkStream) ChunkChannel() chan database.Chunk {
+	return s.chunkCh
+}
+
+func (s *conversationReplayChunkStream) Close() {
+	if !s.chunkChClosed {
+		close(s.chunkCh)
+		s.chunkChClosed = true
+	}
+}
+
+func (s *conversationReplayChunkStream) IsInUse() bool {
+	return s.inUse
+}
+
+func (s *conversationReplayChunkStream) SetInUse() {
+	s.inUse = true
 }
