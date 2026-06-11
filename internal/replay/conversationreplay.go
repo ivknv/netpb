@@ -161,15 +161,15 @@ func (r *ConversationReplay) Write(buf []byte) (int, error) {
 	n, err := r.sendBuf.Write(buf)
 	offset += n
 	if err != nil {
-		return n, err
+		return offset, err
 	}
 
 	err = r.checkSentChunks(false)
 	if err != nil {
-		return n, err
+		return offset, err
 	}
 
-	return n, nil
+	return offset, nil
 }
 
 func (r *ConversationReplay) skipToMatchingChunk() error {
