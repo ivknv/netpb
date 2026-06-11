@@ -114,7 +114,7 @@ func (r *ConversationReplay) BeginRecv() error {
 			return err
 		}
 
-		r.chunkCh = r.session.UseConversation(chunk.ConversationID)
+		r.chunkCh = r.session.ClaimConversation(chunk.ConversationID)
 	}
 
 	if err := r.advanceChunk(); err != nil {
@@ -212,7 +212,7 @@ func (r *ConversationReplay) Write(buf []byte) (int, error) {
 				return offset, err
 			}
 
-			r.chunkCh = r.session.UseConversation(r.sendMatcher.MatchingChunk().ConversationID)
+			r.chunkCh = r.session.ClaimConversation(r.sendMatcher.MatchingChunk().ConversationID)
 
 			if r.chunkCh == nil {
 				r.sendMatcher.SetMinConversationID(r.sendMatcher.MatchingChunk().ConversationID + 1)
@@ -300,7 +300,7 @@ func (r *ConversationReplay) FinalizeWrite() error {
 				return err
 			}
 
-			r.chunkCh = r.session.UseConversation(r.sendMatcher.MatchingChunk().ConversationID)
+			r.chunkCh = r.session.ClaimConversation(r.sendMatcher.MatchingChunk().ConversationID)
 
 			if r.chunkCh == nil {
 				r.sendMatcher.SetMinConversationID(r.sendMatcher.MatchingChunk().ConversationID + 1)

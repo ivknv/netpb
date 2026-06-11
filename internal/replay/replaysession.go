@@ -226,7 +226,7 @@ func (s *ReplaySession) getConversation(conversationID int64) *conversationRepla
 // Claim a chunk channel for a conversation with given conversation ID. Each
 // conversation's channel can be claimed only once. If successful, returns the
 // chunk channel. If the channel has already been claimed, returns nil.
-func (s *ReplaySession) UseConversation(conversationID int64) chan database.Chunk {
+func (s *ReplaySession) ClaimConversation(conversationID int64) chan database.Chunk {
 	conversation := s.getConversation(conversationID)
 
 	s.mutex.Lock()
