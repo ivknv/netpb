@@ -133,7 +133,7 @@ func (s *RecordSession) NewFlow() int64 {
 // flowHeaders specifies the conversation, roles, and whether this is the first
 // flow with the conversation. The FlowID must correspond to a value previously
 // returned by [RecordSession.NewFlow].
-func (s *RecordSession) MakeFlowWriter(flowHeaders database.FlowHeaders) *FlowWriter {
+func (s *RecordSession) MakeFlowWriter(flowHeaders FlowHeaders) *FlowWriter {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 

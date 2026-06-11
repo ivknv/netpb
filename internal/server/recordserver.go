@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/ivknv/netpb/internal/database"
 	recordpb "github.com/ivknv/netpb/internal/pb/record/v1"
 	"github.com/ivknv/netpb/internal/record"
 	"google.golang.org/grpc"
@@ -133,7 +132,7 @@ func (s *recordServer) RecordFlow(stream grpc.ClientStreamingServer[recordpb.Rec
 	}
 
 	var sessionID int64
-	var flowHeaders database.FlowHeaders
+	var flowHeaders record.FlowHeaders
 
 	switch cmd := firstCommand.Command.(type) {
 	case *recordpb.RecordFlowCommand_Headers:

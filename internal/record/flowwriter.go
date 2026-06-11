@@ -23,7 +23,7 @@ type FlowWriterOutput interface {
 type FlowWriter struct {
 	output          FlowWriterOutput
 	chunkSize       int
-	flowHeaders     database.FlowHeaders
+	flowHeaders     FlowHeaders
 	buffer          *bytes.Buffer
 	hasher          *xxh3.Hasher128
 	lastChunkNumber int64
@@ -34,7 +34,7 @@ type FlowWriter struct {
 // are actually written,
 // headers specifies flow metadata,
 // chunkSize specifies the maximum chunk size
-func NewFlowWriter(output FlowWriterOutput, headers database.FlowHeaders, chunkSize int) *FlowWriter {
+func NewFlowWriter(output FlowWriterOutput, headers FlowHeaders, chunkSize int) *FlowWriter {
 	return &FlowWriter{
 		output:          output,
 		chunkSize:       chunkSize,

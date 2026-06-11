@@ -40,14 +40,14 @@ func decodeHex(hexString string) []byte {
 func TestChunkWriter(t *testing.T) {
 	tests := []struct {
 		name           string
-		flowHeaders    database.FlowHeaders
+		flowHeaders    FlowHeaders
 		chunkSize      int
 		chunksToWrite  []string
 		expectedChunks []database.Chunk
 	}{
 		{
 			name: "Test 1",
-			flowHeaders: database.FlowHeaders{
+			flowHeaders: FlowHeaders{
 				ConversationID:      1,
 				FlowID:              1,
 				Sender:              "client",
