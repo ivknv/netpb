@@ -127,9 +127,6 @@ message SendFlowChunkCommand {
   bool eof = 2;
 }
 
-// Command to end current send-flow
-message EndFlowCommand {}
-
 message ReplayResponse {
   // Replayed data chunk
   bytes chunk = 1;

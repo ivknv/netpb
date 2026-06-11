@@ -74,6 +74,11 @@ type ReplayServiceClient interface {
 	//     more matching flows. The replay session remains intact, the client should
 	//     decide whether this is an actual error or simply an indication that
 	//     there's nothing left to receive.
+	//  3. Canceled: the replay session has failed because of past errors.
+	//
+	// Any error, except for NotFound, will cause the entire replay session to
+	// fail on any subsequent ReplayConversation calls. At that point it should
+	// be canceled using the Cancel method.
 	ReplayConversation(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ReplayCommand, ReplayResponse], error)
 }
 
@@ -176,6 +181,11 @@ type ReplayServiceServer interface {
 	//     more matching flows. The replay session remains intact, the client should
 	//     decide whether this is an actual error or simply an indication that
 	//     there's nothing left to receive.
+	//  3. Canceled: the replay session has failed because of past errors.
+	//
+	// Any error, except for NotFound, will cause the entire replay session to
+	// fail on any subsequent ReplayConversation calls. At that point it should
+	// be canceled using the Cancel method.
 	ReplayConversation(grpc.BidiStreamingServer[ReplayCommand, ReplayResponse]) error
 	mustEmbedUnimplementedReplayServiceServer()
 }

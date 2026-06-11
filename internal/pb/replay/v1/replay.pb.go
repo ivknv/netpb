@@ -524,43 +524,6 @@ func (x *SendFlowChunkCommand) GetEof() bool {
 	return false
 }
 
-// Command to end current send-flow
-type EndFlowCommand struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *EndFlowCommand) Reset() {
-	*x = EndFlowCommand{}
-	mi := &file_api_proto_v1_replay_proto_msgTypes[9]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *EndFlowCommand) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*EndFlowCommand) ProtoMessage() {}
-
-func (x *EndFlowCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_v1_replay_proto_msgTypes[9]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use EndFlowCommand.ProtoReflect.Descriptor instead.
-func (*EndFlowCommand) Descriptor() ([]byte, []int) {
-	return file_api_proto_v1_replay_proto_rawDescGZIP(), []int{9}
-}
-
 type ReplayResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Replayed data chunk
@@ -576,7 +539,7 @@ type ReplayResponse struct {
 
 func (x *ReplayResponse) Reset() {
 	*x = ReplayResponse{}
-	mi := &file_api_proto_v1_replay_proto_msgTypes[10]
+	mi := &file_api_proto_v1_replay_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -588,7 +551,7 @@ func (x *ReplayResponse) String() string {
 func (*ReplayResponse) ProtoMessage() {}
 
 func (x *ReplayResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_v1_replay_proto_msgTypes[10]
+	mi := &file_api_proto_v1_replay_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -601,7 +564,7 @@ func (x *ReplayResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReplayResponse.ProtoReflect.Descriptor instead.
 func (*ReplayResponse) Descriptor() ([]byte, []int) {
-	return file_api_proto_v1_replay_proto_rawDescGZIP(), []int{10}
+	return file_api_proto_v1_replay_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ReplayResponse) GetChunk() []byte {
@@ -662,8 +625,7 @@ const file_api_proto_v1_replay_proto_rawDesc = "" +
 	"\x12ReceiveFlowCommand\">\n" +
 	"\x14SendFlowChunkCommand\x12\x14\n" +
 	"\x05chunk\x18\x01 \x01(\fR\x05chunk\x12\x10\n" +
-	"\x03eof\x18\x02 \x01(\bR\x03eof\"\x10\n" +
-	"\x0eEndFlowCommand\"_\n" +
+	"\x03eof\x18\x02 \x01(\bR\x03eof\"_\n" +
 	"\x0eReplayResponse\x12\x14\n" +
 	"\x05chunk\x18\x01 \x01(\fR\x05chunk\x12\x10\n" +
 	"\x03eof\x18\x02 \x01(\bR\x03eof\x12%\n" +
@@ -686,7 +648,7 @@ func file_api_proto_v1_replay_proto_rawDescGZIP() []byte {
 	return file_api_proto_v1_replay_proto_rawDescData
 }
 
-var file_api_proto_v1_replay_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_api_proto_v1_replay_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
 var file_api_proto_v1_replay_proto_goTypes = []any{
 	(*StartRequest)(nil),         // 0: replay.v1.StartRequest
 	(*StartResponse)(nil),        // 1: replay.v1.StartResponse
@@ -697,13 +659,12 @@ var file_api_proto_v1_replay_proto_goTypes = []any{
 	(*SendFlowCommand)(nil),      // 6: replay.v1.SendFlowCommand
 	(*ReceiveFlowCommand)(nil),   // 7: replay.v1.ReceiveFlowCommand
 	(*SendFlowChunkCommand)(nil), // 8: replay.v1.SendFlowChunkCommand
-	(*EndFlowCommand)(nil),       // 9: replay.v1.EndFlowCommand
-	(*ReplayResponse)(nil),       // 10: replay.v1.ReplayResponse
-	(*durationpb.Duration)(nil),  // 11: google.protobuf.Duration
-	(*emptypb.Empty)(nil),        // 12: google.protobuf.Empty
+	(*ReplayResponse)(nil),       // 9: replay.v1.ReplayResponse
+	(*durationpb.Duration)(nil),  // 10: google.protobuf.Duration
+	(*emptypb.Empty)(nil),        // 11: google.protobuf.Empty
 }
 var file_api_proto_v1_replay_proto_depIdxs = []int32{
-	11, // 0: replay.v1.StartRequest.stall_timeout:type_name -> google.protobuf.Duration
+	10, // 0: replay.v1.StartRequest.stall_timeout:type_name -> google.protobuf.Duration
 	5,  // 1: replay.v1.ReplayCommand.headers:type_name -> replay.v1.HeadersCommand
 	6,  // 2: replay.v1.ReplayCommand.send_flow:type_name -> replay.v1.SendFlowCommand
 	7,  // 3: replay.v1.ReplayCommand.receive_flow:type_name -> replay.v1.ReceiveFlowCommand
@@ -713,9 +674,9 @@ var file_api_proto_v1_replay_proto_depIdxs = []int32{
 	3,  // 7: replay.v1.ReplayService.End:input_type -> replay.v1.EndRequest
 	4,  // 8: replay.v1.ReplayService.ReplayConversation:input_type -> replay.v1.ReplayCommand
 	1,  // 9: replay.v1.ReplayService.Start:output_type -> replay.v1.StartResponse
-	12, // 10: replay.v1.ReplayService.Cancel:output_type -> google.protobuf.Empty
-	12, // 11: replay.v1.ReplayService.End:output_type -> google.protobuf.Empty
-	10, // 12: replay.v1.ReplayService.ReplayConversation:output_type -> replay.v1.ReplayResponse
+	11, // 10: replay.v1.ReplayService.Cancel:output_type -> google.protobuf.Empty
+	11, // 11: replay.v1.ReplayService.End:output_type -> google.protobuf.Empty
+	9,  // 12: replay.v1.ReplayService.ReplayConversation:output_type -> replay.v1.ReplayResponse
 	9,  // [9:13] is the sub-list for method output_type
 	5,  // [5:9] is the sub-list for method input_type
 	5,  // [5:5] is the sub-list for extension type_name
@@ -741,7 +702,7 @@ func file_api_proto_v1_replay_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_api_proto_v1_replay_proto_rawDesc), len(file_api_proto_v1_replay_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   11,
+			NumMessages:   10,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
