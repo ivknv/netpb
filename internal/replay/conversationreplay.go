@@ -3,6 +3,7 @@ package replay
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 
 	"github.com/ivknv/netpb/internal/database"
@@ -132,7 +133,13 @@ func (r *ConversationReplay) Write(buf []byte) (int, error) {
 			r.chunkCh = r.session.UseConversation(r.sendMatcher.MatchingChunk().ConversationID)
 
 			if r.chunkCh == nil {
+				r.sendMatcher.SetMinConversationID(r.sendMatcher.MatchingChunk().ConversationID + 1)
 				r.sendMatcher.ResetMatch()
+
+				err = r.sendMatcher.Match(false)
+				if err != nil && !errors.Is(err, database.ErrAmbiguousFlow) {
+					return offset, err
+				}
 			} else {
 				break
 			}
@@ -191,12 +198,17 @@ func (r *ConversationReplay) FinalizeWrite() error {
 
 		for {
 			if err := r.sendMatcher.Match(true); err != nil {
+				if errors.Is(err, database.ErrAmbiguousFlow) {
+					return ErrFlowMismatch
+				}
+
 				return err
 			}
 
 			r.chunkCh = r.session.UseConversation(r.sendMatcher.MatchingChunk().ConversationID)
 
 			if r.chunkCh == nil {
+				r.sendMatcher.SetMinConversationID(r.sendMatcher.MatchingChunk().ConversationID + 1)
 				r.sendMatcher.ResetMatch()
 			} else {
 				break

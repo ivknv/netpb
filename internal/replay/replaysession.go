@@ -14,7 +14,7 @@ type replaySessionMatcherInterface struct {
 }
 
 func (i *replaySessionMatcherInterface) Match(sig database.SendFlowSignature) (*database.Chunk, error) {
-	sig.MinSequenceNumber = i.session.SequenceNumber()
+	sig.MinSequenceNumber = max(i.session.SequenceNumber(), sig.MinSequenceNumber)
 	return i.tx.MatchConversationBySendSig(i.session.Context(), sig)
 }
 

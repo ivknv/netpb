@@ -21,6 +21,8 @@ type SendFlowMatcher struct {
 	hasher             *xxh3.Hasher128
 	currentChunkSize   int
 
+	minConversationID int64
+
 	matchingChunk *database.Chunk
 }
 
@@ -31,11 +33,11 @@ func NewSendFlowMatcher(
 	matcherInterface SendFlowMatcherInterface,
 ) *SendFlowMatcher {
 	return &SendFlowMatcher{
-		matcherInterface:  matcherInterface,
-		chunkSize:         chunkSize,
-		sender:            sender,
-		receiver:          receiver,
-		hasher:            xxh3.New128(),
+		matcherInterface: matcherInterface,
+		chunkSize:        chunkSize,
+		sender:           sender,
+		receiver:         receiver,
+		hasher:           xxh3.New128(),
 	}
 }
 
@@ -88,17 +90,18 @@ func (m *SendFlowMatcher) Close() error {
 
 func (m *SendFlowMatcher) Match(eof bool) error {
 	if m.currentChunkSize > m.chunkSize || (m.currentChunkSize < m.chunkSize && !eof) {
-		panic(errors.New("Invalid chunk size in FlowMatcher.match()"))
+		panic(errors.New("Invalid chunk size in SendFlowMatcher.Match()"))
 	}
 
 	hash := m.hasher.Sum128().Bytes()
 
 	chunk, err := m.matcherInterface.Match(database.SendFlowSignature{
-		ChunkNumber: m.currentChunkNumber,
-		Sender:      m.sender,
-		Receiver:    m.receiver,
-		HashSoFar:   hash[:],
-		Final:       eof,
+		MinConversationID: m.MinConversationID(),
+		ChunkNumber:       m.currentChunkNumber,
+		Sender:            m.sender,
+		Receiver:          m.receiver,
+		HashSoFar:         hash[:],
+		Final:             eof,
 	})
 
 	if err != nil {
@@ -116,6 +119,14 @@ func (m *SendFlowMatcher) Match(eof bool) error {
 
 func (m *SendFlowMatcher) ResetMatch() {
 	m.matchingChunk = nil
+}
+
+func (m *SendFlowMatcher) MinConversationID() int64 {
+	return m.minConversationID
+}
+
+func (m *SendFlowMatcher) SetMinConversationID(minConversationID int64) {
+	m.minConversationID = minConversationID
 }
 
 func (m *SendFlowMatcher) advance() {

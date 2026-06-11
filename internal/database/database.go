@@ -77,6 +77,7 @@ type FlowHeaders struct {
 
 type SendFlowSignature struct {
 	MinSequenceNumber int64
+	MinConversationID int64
 	ChunkNumber       int64
 	Sender            string
 	Receiver          string
@@ -86,6 +87,7 @@ type SendFlowSignature struct {
 
 type RecvFlowSignature struct {
 	MinSequenceNumber int64
+	MinConversationID int64
 	Sender            string
 	Receiver          string
 }
@@ -320,14 +322,16 @@ func (tx *ChunkDatabaseTx) Create(ctx context.Context) error {
 		hash,
 		final,
 		startofconv,
-		seqnum ASC
+		seqnum ASC,
+		convid ASC
 	);
 	CREATE INDEX IF NOT EXISTS recv_signature_index ON chunks(
 		chunknum ASC,
 		sender,
 		receiver,
 		startofconv,
-		seqnum ASC
+		seqnum ASC,
+		convid ASC
 	);
 
 	CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY, value BLOB);
@@ -397,11 +401,12 @@ func (tx *ChunkDatabaseTx) MatchConversationBySendSig(ctx context.Context, signa
 		FROM chunks
 		WHERE
 			seqnum>=?1    AND
-			chunknum=?2   AND
-			sender=?3     AND
-			receiver=?4   AND
-			hash=?5       AND
-			final=?6      AND
+			convid>=?2    AND
+			chunknum=?3   AND
+			sender=?4     AND
+			receiver=?5   AND
+			hash=?6       AND
+			final=?7      AND
 			startofconv=1
 		ORDER BY seqnum ASC;
 		`)
@@ -415,6 +420,7 @@ func (tx *ChunkDatabaseTx) MatchConversationBySendSig(ctx context.Context, signa
 	rows, err := tx.identifySendFlowBySignatureStmt.QueryContext(
 		ctx,
 		signature.MinSequenceNumber,
+		signature.MinConversationID,
 		signature.ChunkNumber,
 		signature.Sender,
 		signature.Receiver,
@@ -472,7 +478,13 @@ func (tx *ChunkDatabaseTx) MatchConversationByRecvSig(ctx context.Context, signa
 		stmt, err := tx.tx.PrepareContext(ctx, `
 		SELECT seqnum, convid, flowid, chunknum, data, hash, final, endofconv
 		FROM chunks
-		WHERE seqnum >= ?1 AND chunknum=0 AND sender=?2 AND receiver=?3 AND startofconv=1
+		WHERE
+			seqnum >= ?1  AND
+			convid >= ?2  AND
+			chunknum=0    AND
+			sender=?3     AND
+			receiver=?4   AND
+			startofconv=1
 		ORDER BY seqnum ASC
 		LIMIT 1;
 		`)
@@ -486,6 +498,7 @@ func (tx *ChunkDatabaseTx) MatchConversationByRecvSig(ctx context.Context, signa
 	rows, err := tx.identifyRecvFlowBySignatureStmt.QueryContext(
 		ctx,
 		signature.MinSequenceNumber,
+		signature.MinConversationID,
 		signature.Sender,
 		signature.Receiver,
 	)
