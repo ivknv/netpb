@@ -123,8 +123,7 @@ func OpenReplaySession(
 ) (*ReplaySession, error) {
 	ctx, cancel := context.WithCancelCause(parentCtx)
 
-	defaultChunkSize := database.DefaultChunkSize
-	db, err := database.OpenChunkDatabase(ctx, dbPath, defaultChunkSize)
+	db, err := database.OpenChunkDatabase(ctx, dbPath, 0)
 	if err != nil {
 		cancel(err)
 		return nil, err

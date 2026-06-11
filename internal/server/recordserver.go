@@ -18,9 +18,9 @@ import (
 	emptypb "google.golang.org/protobuf/types/known/emptypb"
 )
 
-const (
-	defaultChunkSize int = 32768
-)
+// Default maximum size of a single chunk's data in bytes. Used when no
+// explicit chunk size is configured.
+const defaultChunkSize int = 32 * 1024
 
 type recordServer struct {
 	recordpb.UnimplementedRecordServiceServer

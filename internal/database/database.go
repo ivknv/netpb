@@ -10,11 +10,6 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// Default maximum size of a single chunk's data in bytes. Used when no
-// explicit chunk size is configured.
-// TODO: this should be moved to the replay package
-const DefaultChunkSize int = 32 * 1024
-
 // [ErrAmbiguousFlow] is returned when a query matches more than one recorded
 // flow. This occurs when two conversations start with identical data and
 // more information is needed to disambiguate.
