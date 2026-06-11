@@ -10,16 +10,32 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const (
-	DefaultChunkSize int = 32 * 1024
-)
+// Default maximum size of a single chunk's data in bytes. Used when no
+// explicit chunk size is configured.
+// TODO: this should be moved to the replay package
+const DefaultChunkSize int = 32 * 1024
 
+// [ErrAmbiguousFlow] is returned when a query matches more than one recorded
+// flow. This occurs when two conversations start with identical data and
+// more information is needed to disambiguate.
+var ErrAmbiguousFlow = errors.New("There are multiple matching flows")
+
+// [ChunkDatabase] provides read and write access to a recorded session stored
+// in a SQLite database. Use [OpenChunkDatabase] to open an existing database
+// or create a new one.
+//
+// [ChunkDatabase] is safe for concurrent use, but transactions
+// ([ChunkDatabaseTx]) are not.
 type ChunkDatabase struct {
 	ChunkSize int
 
 	db *sql.DB
 }
 
+// [ChunkDatabaseTx] is a database transaction. All read and write operations
+// on chunks happen within a transaction.
+//
+// [ChunkDatabaseTx] is not safe for concurrent use.
 type ChunkDatabaseTx struct {
 	msgdb *ChunkDatabase
 
@@ -34,25 +50,35 @@ type ChunkDatabaseTx struct {
 	getChunkCountStmt               *sql.Stmt
 }
 
+// [Chunk] represents a single fixed-size data unit within a flow. Every chunk
+// carries a rolling hash of all data up to and including this chunk in the
+// flow, enabling flow matching during replay.
+//
+// If the chunk has Final set to true, it may be shorter than the configured
+// chunk size.
 type Chunk struct {
-	SequenceNumber      int64
-	ConversationID      int64
-	FlowID              int64
-	ChunkNumber         int64
-	Sender              string
-	Receiver            string
-	Data                []byte
-	HashSoFar           []byte
-	Final               bool
-	StartOfConversation bool
-	EndOfConversation   bool
+	SequenceNumber      int64  // Monotonically increasing global sequence number
+	ConversationID      int64  // ID of the associated conversation
+	FlowID              int64  // ID of the associated flow
+	ChunkNumber         int64  // Zero-based index within the flow
+	Sender              string // String that identifies the sender peer of this chunk/flow
+	Receiver            string // String that identifies the receiver peer of this chunk/flow
+	Data                []byte // Data that is carried by the chunk
+	HashSoFar           []byte // 128-bit rolling hash of all data up to this chunk
+	Final               bool   // True if this is the last chunk in the flow
+	StartOfConversation bool   // True if this chunk belongs to the first flow of a conversation
+	EndOfConversation   bool   // True if this is the last chunk of the conversation
 }
 
+// ChunkOrError pairs a [Chunk] with a potential error, for use in
+// streaming chunk retrieval via [ChunkDatabaseTx.GetAllChunks].
 type ChunkOrError struct {
 	Chunk *Chunk
 	Err   error
 }
 
+// Compare two [Chunk] instances for equality. Returns true if all fields are
+// equal. Slice members are compared by value.
 func (c Chunk) Equal(other Chunk) bool {
 	return c.SequenceNumber == other.SequenceNumber &&
 		c.ConversationID == other.ConversationID &&
@@ -67,35 +93,39 @@ func (c Chunk) Equal(other Chunk) bool {
 		c.StartOfConversation == other.StartOfConversation
 }
 
+// [FlowHeaders] identifies a flow within a conversation for recording.
+// TODO: move this to the record package
 type FlowHeaders struct {
-	ConversationID      int64
-	FlowID              int64
-	Sender              string
-	Receiver            string
-	StartOfConversation bool
+	ConversationID      int64  // ID of the associated conversation
+	FlowID              int64  // ID of the flow
+	Sender              string // String that identifies the sender peer of this flow
+	Receiver            string // String that identifies the receiver peer of this flow
+	StartOfConversation bool   // True if this flow begins a new conversation
 }
 
+// [SendFlowSignature] is a query used to match an incoming send-flow (client
+// data) against recorded chunks during replay. The signature combines the
+// chunk number, sender/receiver roles, and the rolling hash of the data
+// accumulated so far.
 type SendFlowSignature struct {
-	MinSequenceNumber int64
-	MinConversationID int64
-	ChunkNumber       int64
-	Sender            string
-	Receiver          string
-	HashSoFar         []byte
-	Final             bool
+	MinSequenceNumber int64  // Minimum sequence number to match
+	MinConversationID int64  // Minimum conversation ID to match
+	ChunkNumber       int64  // Exact chunk number to match
+	Sender            string // Exact sender string to match
+	Receiver          string // Exact receiver string to match
+	HashSoFar         []byte // Rolling hash up to the current chunk to match
+	Final             bool   // True if matched chunk must be final in the flow
 }
 
+// [RecvFlowSignature] is a query used to match an incoming receive-flow
+// against recorded chunks. Unlike [SendFlowSignature], it matches by
+// roles only — no hash is needed because receive-flows are identified
+// by order, not content.
 type RecvFlowSignature struct {
-	MinSequenceNumber int64
-	MinConversationID int64
-	Sender            string
-	Receiver          string
-}
-
-type ChunkExpectation struct {
-	FlowID   int64
-	Sender   string
-	Receiver string
+	MinSequenceNumber int64  // Minimum sequence number to match
+	MinConversationID int64  // Minimum conversation ID to match
+	Sender            string // Exact sender string to match
+	Receiver          string // Exact receiver string to match
 }
 
 func checkIfMetadataExists(ctx context.Context, db *sql.DB) (bool, error) {
@@ -137,9 +167,15 @@ func getChunkSizeFromMetadata(ctx context.Context, db *sql.DB) (int, error) {
 	return 0, rows.Err()
 }
 
-// Open a [ChunkDatabase]
-// path specifies the database path,
-// defaultChunkSize specifies the default chunk size
+// Opens a SQLite database at the given path. If the database already contains
+// chunk metadata, the chunk size from that metadata is used instead of
+// defaultChunkSize. Otherwise, defaultChunkSize is stored in the metadata for
+// subsequent sessions.
+//
+// WAL journal mode and normal synchronous mode are configured automatically.
+//
+// Returns a database error if the path cannot be opened or if metadata cannot
+// be read.
 func OpenChunkDatabase(ctx context.Context, path string, defaultChunkSize int) (*ChunkDatabase, error) {
 	d := ChunkDatabase{ChunkSize: defaultChunkSize}
 
@@ -175,6 +211,13 @@ func OpenChunkDatabase(ctx context.Context, path string, defaultChunkSize int) (
 	return &d, nil
 }
 
+// Begin starts a new transaction on the database. All chunk read and write
+// operations must be performed within a transaction.
+//
+// The caller must call either [ChunkDatabaseTx.Commit] or
+// [ChunkDatabaseTx.Rollback] when done.
+//
+// Returns a database error if a transaction cannot be started.
 func (d *ChunkDatabase) Begin() (tx *ChunkDatabaseTx, err error) {
 	tx = &ChunkDatabaseTx{msgdb: d}
 	tx.tx, err = d.db.Begin()
@@ -252,6 +295,11 @@ func (tx *ChunkDatabaseTx) closeStatements() error {
 	return nil
 }
 
+// Commit closes all prepared statements and commits the transaction.
+// After Commit returns, the transaction must not be used.
+//
+// Returns a database error if a statement cannot be closed or the
+// commit fails.
 func (tx *ChunkDatabaseTx) Commit() error {
 	if tx.tx != nil {
 		if err := tx.closeStatements(); err != nil {
@@ -268,6 +316,11 @@ func (tx *ChunkDatabaseTx) Commit() error {
 	return nil
 }
 
+// Rollback closes all prepared statements and rolls back the transaction.
+// After Rollback returns, the transaction must not be used.
+//
+// Returns a database error if a statement cannot be closed or the
+// rollback fails.
 func (tx *ChunkDatabaseTx) Rollback() error {
 	if tx.tx != nil {
 		if err := tx.closeStatements(); err != nil {
@@ -284,6 +337,10 @@ func (tx *ChunkDatabaseTx) Rollback() error {
 	return nil
 }
 
+// Close closes the database connection. After [ChunkDatabase.Close] returns,
+// the database must not be used.
+//
+// Returns a database error if the underlying connection cannot be closed.
 func (d *ChunkDatabase) Close() error {
 	if d.db == nil {
 		return nil
@@ -299,6 +356,12 @@ func (d *ChunkDatabase) Close() error {
 	return nil
 }
 
+// Creates the database, its tables and indexes. Can be safely called multiple
+// times. Once the table is created, it will enforce chunk size to match the
+// value that was passed to [OpenChunkDatabase], even after the database is
+// reopened. If there's a mismatch, database queries may fail.
+//
+// Returns a database error if the schema cannot be created.
 func (tx *ChunkDatabaseTx) Create(ctx context.Context) error {
 	_, err := tx.tx.ExecContext(ctx, fmt.Sprintf(`
 	CREATE TABLE IF NOT EXISTS chunks(
@@ -340,6 +403,12 @@ func (tx *ChunkDatabaseTx) Create(ctx context.Context) error {
 	return err
 }
 
+// Inserts a single chunk into the database. The chunk data must satisfy the
+// schema constraints: data length must equal the configured chunk size (unless
+// [Chunk.Final] is true, in which case it may be smaller), and
+// [Chunk.HashSoFar] must be exactly 16 bytes.
+//
+// Returns a database error if the insert fails.
 func (tx *ChunkDatabaseTx) AddChunk(ctx context.Context, chunk Chunk) error {
 	if tx.addChunkStmt == nil {
 		stmt, err := tx.tx.PrepareContext(ctx, `
@@ -370,6 +439,11 @@ func (tx *ChunkDatabaseTx) AddChunk(ctx context.Context, chunk Chunk) error {
 	return err
 }
 
+// EndConversation marks the last chunk of the given conversation as the
+// end of that conversation. It is safe to call multiple times for the
+// same conversation ID.
+//
+// Returns a database error if the update fails.
 func (tx *ChunkDatabaseTx) EndConversation(ctx context.Context, conversationID int64) error {
 	if tx.endConversationStmt == nil {
 		stmt, err := tx.tx.PrepareContext(ctx, `
@@ -390,10 +464,17 @@ func (tx *ChunkDatabaseTx) EndConversation(ctx context.Context, conversationID i
 	return err
 }
 
-var (
-	ErrAmbiguousFlow = errors.New("There are multiple matching flows")
-)
-
+// Queries the database for a recorded chunk matching the given send-flow
+// signature. It searches conversation-starting flows (startofconv = 1) by
+// chunk number, sender/receiver roles, and rolling hash. It also filters
+// by minimum sequence number and minimum conversation ID. Results are sorted
+// by sequence number in ascending order.
+//
+// When [SendFlowSignature.Final] is true, the first match is returned immediately.
+// Otherwise, if more than one chunk matches, [ErrAmbiguousFlow] is returned.
+//
+// Returns the matched chunk on success or nil with no error if no match is
+// found.
 func (tx *ChunkDatabaseTx) MatchConversationBySendSig(ctx context.Context, signature SendFlowSignature) (*Chunk, error) {
 	if tx.identifySendFlowBySignatureStmt == nil {
 		stmt, err := tx.tx.PrepareContext(ctx, `
@@ -473,6 +554,16 @@ func (tx *ChunkDatabaseTx) MatchConversationBySendSig(ctx context.Context, signa
 	return firstCandidate, nil
 }
 
+// Queries the database for the first receive-flow matching the given
+// signature. Unlike send-flow matching, receive-flows are identified by role
+// pair and sequence order rather than by content hash. Much like
+// [ChunkDatabaseTx.MatchConversationBySendSig], it also looks only for
+// conversation-starting flows. It can also filter by minimum sequence number
+// and minimum conversation ID. Results are sorted by sequence number in
+// ascending order.
+//
+// Returns the matched chunk on success. Returns nil with no error if no
+// match is found. Database errors may also be returned.
 func (tx *ChunkDatabaseTx) MatchConversationByRecvSig(ctx context.Context, signature RecvFlowSignature) (*Chunk, error) {
 	if tx.identifyRecvFlowBySignatureStmt == nil {
 		stmt, err := tx.tx.PrepareContext(ctx, `
@@ -537,10 +628,16 @@ func (tx *ChunkDatabaseTx) MatchConversationByRecvSig(ctx context.Context, signa
 	return &chunk, nil
 }
 
+// Reads all chunks from the database in sequence order and sends them to ch as
+// [ChunkOrError] values. The channel is closed when all chunks have been sent
+// or an error occurs.
+//
+// Errors are communicated through the channel rather than returned. If ctx is
+// cancelled, the function stops sending and closes the channel.
 func (tx *ChunkDatabaseTx) GetAllChunks(ctx context.Context, ch chan ChunkOrError) {
 	defer close(ch)
 
-	trySend := func (result ChunkOrError) bool {
+	trySend := func(result ChunkOrError) bool {
 		select {
 		case <-ctx.Done():
 			return false
@@ -601,6 +698,9 @@ func (tx *ChunkDatabaseTx) GetAllChunks(ctx context.Context, ch chan ChunkOrErro
 	}
 }
 
+// GetChunk queries a single chunk by its sequence number. Returns the matching
+// chunk on success, or nil with no error if no chunk has the given sequence
+// number. Database errors may also be returned.
 func (tx *ChunkDatabaseTx) GetChunk(ctx context.Context, sequenceNumber int64) (*Chunk, error) {
 	if tx.getChunkStmt == nil {
 		stmt, err := tx.tx.PrepareContext(ctx, `
@@ -650,6 +750,8 @@ func (tx *ChunkDatabaseTx) GetChunk(ctx context.Context, sequenceNumber int64) (
 	return &chunk, nil
 }
 
+// GetChunkCount returns the total number of chunks in the database.
+// Returns a database error if the query fails.
 func (tx *ChunkDatabaseTx) GetChunkCount(ctx context.Context) (int64, error) {
 	if tx.getChunkCountStmt == nil {
 		stmt, err := tx.tx.PrepareContext(ctx, `SELECT COUNT(seqnum) FROM chunks;`)
