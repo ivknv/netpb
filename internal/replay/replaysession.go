@@ -124,8 +124,15 @@ func OpenReplaySession(
 					return
 				}
 
-				session.setSequenceNumber(chunkOrError.Chunk.SequenceNumber)
-				conv := session.getConversation(chunkOrError.Chunk.ConversationID)
+				var conv *conversationReplayChunkStream
+
+				func() {
+					session.mutex.Lock()
+					defer session.mutex.Unlock()
+
+					session.sequenceNumber = chunkOrError.Chunk.SequenceNumber
+					conv = session.getConversation(chunkOrError.Chunk.ConversationID)
+				}()
 
 				// We reset the stall deadline every time there's progress in
 				// the replay session (every time there's chunk flow). This
@@ -171,10 +178,10 @@ func (s *ReplaySession) ClaimConversation(
 	sender string,
 	receiver string,
 ) chan database.Chunk {
-	conversation := s.getConversation(conversationID)
-
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
+
+	conversation := s.getConversation(conversationID)
 
 	if conversation.IsInUse() {
 		return nil
@@ -259,17 +266,7 @@ func (s *ReplaySession) ChunkSize() int {
 	return s.chunkdb.ChunkSize
 }
 
-func (s *ReplaySession) setSequenceNumber(sequenceNumber int64) {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
-	s.sequenceNumber = sequenceNumber
-}
-
 func (s *ReplaySession) getConversation(conversationID int64) *conversationReplayChunkStream {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
 	conversation, ok := s.conversations[conversationID]
 	if !ok {
 		conversation = newConversationReplayChunkStream()
