@@ -58,6 +58,29 @@ func (s *conversationReplayChunkStream) SetInUse() {
 }
 
 
+// [ReplaySession] manages the replay of a previously recorded session. It
+// opens a database and dispatches chunks to individual conversations in
+// recorded sequence order.
+//
+// Use [OpenReplaySession] to create a session from a database file, then
+// [ReplaySession.BeginConversation] to create replay conversations. Each
+// conversation independently replays its send and receive flows.
+//
+// Chunk dispatch runs in a background goroutine that reads chunks from the
+// database sequentially and feeds them into per-conversation channels. A
+// conversation blocks on its channel until its turn in the recorded
+// sequence, which provides reordering tolerance.
+//
+// If any conversation encounters a terminal error, the session is cancelled
+// and all subsequent conversations fail. Use [ReplaySession.Cancel] to
+// abort a session early, and [ReplaySession.Close] to release resources
+// after completion.
+//
+// A [StallDeadline] monitors for deadlocks: if the configured
+// [ReplaySessionConfig.StallTimeout] elapses with no chunk dispatch
+// progress, the session is cancelled with [ErrStall].
+//
+// [ReplaySession] is safe for concurrent use.
 type ReplaySession struct {
 	ctx             context.Context
 	cancel          context.CancelCauseFunc
@@ -72,10 +95,27 @@ type ReplaySession struct {
 	stallDeadline   *StallDeadline
 }
 
+// Configuration for [ReplaySession].
 type ReplaySessionConfig struct {
+	// StallTimeout is the maximum duration the session may spend without
+	// dispatching a chunk before it is cancelled with [ErrStall].
+	// A zero value disables stall detection.
 	StallTimeout time.Duration
 }
 
+// Opens a recorded chunk database and starts a replay session. dbPath must be
+// a valid SQLite URI (e.g., "file:/path/to/db?mode=ro").
+//
+// The session begins dispatching chunks in a background goroutine immediately.
+// Conversations created via [ReplaySession.BeginConversation] block on their
+// per-conversation channel until the dispatcher reaches their position in the
+// recorded sequence.
+//
+// The session is tied to parentCtx: if parentCtx is cancelled, the session is
+// implicitly cancelled. Use [ReplaySession.Close] to release resources.
+//
+// Returns a database error if the database cannot be opened or a read
+// transaction cannot be started.
 func OpenReplaySession(
 	parentCtx context.Context,
 	dbPath string,
@@ -153,10 +193,12 @@ func OpenReplaySession(
 	return &session, nil
 }
 
+// Replay session's context.
 func (s *ReplaySession) Context() context.Context {
 	return s.ctx
 }
 
+// Cancel replay session's context with cause.
 func (s *ReplaySession) Cancel(cause error) {
 	s.cancel(cause)
 }
@@ -181,6 +223,9 @@ func (s *ReplaySession) getConversation(conversationID int64) *conversationRepla
 	return conversation
 }
 
+// Claim a chunk channel for a conversation with given conversation ID. Each
+// conversation's channel can be claimed only once. If successful, returns the
+// chunk channel. If the channel has already been claimed, returns nil.
 func (s *ReplaySession) UseConversation(conversationID int64) chan database.Chunk {
 	conversation := s.getConversation(conversationID)
 
@@ -213,6 +258,8 @@ func (s *ReplaySession) cleanupConversations() {
 	}
 }
 
+// Close the replay session, release its associated resources. If the session
+// is still running, the context will be canceled with nil cause first.
 func (s *ReplaySession) Close() error {
 	s.cancel(nil)
 	s.wg.Wait()
@@ -250,6 +297,8 @@ func (s *ReplaySession) setDone(value bool) {
 	s.done = value
 }
 
+// Returns true if the replay session is done - all recorded chunks were fully
+// replayed without any errors. Otherwise, returns false.
 func (s *ReplaySession) IsDone() bool {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
@@ -257,6 +306,15 @@ func (s *ReplaySession) IsDone() bool {
 	return s.done
 }
 
+// Creates a new [ConversationReplay] instance for the given role pair. The
+// conversation begins in an idle state; call [ConversationReplay.BeginSend] or
+// [ConversationReplay.BeginRecv] to start the first flow.
+//
+// The clientRole and serverRole are opaque labels that must match the roles
+// used during recording. They will be used for matching by sender and receiver
+// columns in the database.
+//
+// BeginConversation always returns a valid conversation. It does not block.
 func (s *ReplaySession) BeginConversation(clientRole string, serverRole string) *ConversationReplay {
 	return newConversationReplay(s, clientRole, serverRole)
 }
@@ -311,6 +369,8 @@ func (s *ReplaySession) matchRecvFlow(sender string, receiver string) (*database
 	return nil, ErrNoMatchingFlow
 }
 
+// Get sequence number of the last chunk that was retrieved from the database.
+// This value gets updated every time the dispatch loop progresses.
 func (s *ReplaySession) SequenceNumber() int64 {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
@@ -318,6 +378,7 @@ func (s *ReplaySession) SequenceNumber() int64 {
 	return s.sequenceNumber
 }
 
+// Get chunk size that is used within the replayed session.
 func (s *ReplaySession) ChunkSize() int {
 	return s.chunkdb.ChunkSize
 }
