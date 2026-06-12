@@ -37,6 +37,7 @@ type ChunkDatabaseTx struct {
 	tx *sql.Tx
 
 	addChunkStmt                    *sql.Stmt
+	finalizeFlowStmt                *sql.Stmt
 	endConversationStmt             *sql.Stmt
 	identifySendFlowBySignatureStmt *sql.Stmt
 	identifyRecvFlowBySignatureStmt *sql.Stmt
@@ -223,6 +224,15 @@ func (tx *ChunkDatabaseTx) closeStatements() error {
 		tx.addChunkStmt = nil
 	}
 
+	if tx.finalizeFlowStmt != nil {
+		err := tx.finalizeFlowStmt.Close()
+		if err != nil {
+			return err
+		}
+
+		tx.finalizeFlowStmt = nil
+	}
+
 	if tx.endConversationStmt != nil {
 		err := tx.endConversationStmt.Close()
 		if err != nil {
@@ -358,6 +368,7 @@ func (tx *ChunkDatabaseTx) Create(ctx context.Context) error {
 		receiver    TEXT                NOT NULL,
 		data        BLOB                NOT NULL  CHECK(length(data) == %d OR (length(data) <= %d AND final == 1)),
 		hash        BLOB                NOT NULL  CHECK(length(hash) == 16),
+		flowhash    BLOB                          CHECK(flowhash IS NULL OR length(flowhash) == 16),
 		final       INTEGER             NOT NULL  CHECK(final IN (0, 1)),
 		startofconv INTEGER             NOT NULL  CHECK(startofconv IN (0, 1)),
 		endofconv   INTEGER             NOT NULL  CHECK(endofconv IN (0, 1))
@@ -421,6 +432,41 @@ func (tx *ChunkDatabaseTx) AddChunk(ctx context.Context, chunk Chunk) error {
 		chunk.StartOfConversation,
 		chunk.EndOfConversation,
 	)
+
+	if err != nil {
+		return err
+	}
+
+	if chunk.Final {
+		return tx.finalizeFlow(ctx, chunk)
+	}
+
+	return nil
+}
+
+func (tx *ChunkDatabaseTx) finalizeFlow(ctx context.Context, lastFlowChunk Chunk) error {
+	// here we just set flowhash for all chunks within lastFlowChunk's flow.
+
+	if !lastFlowChunk.Final {
+		return errors.New("ChunkDatabaseTx.finalizeFlow(): lastFlowChunk must have Final=true")
+	}
+
+	if tx.finalizeFlowStmt == nil {
+		stmt, err := tx.tx.PrepareContext(ctx, `
+		UPDATE chunks SET flowhash=?1 WHERE flowid=?2;
+		`)
+		if err != nil {
+			return err
+		}
+
+		tx.finalizeFlowStmt = stmt
+	}
+
+	_, err := tx.finalizeFlowStmt.ExecContext(
+		ctx,
+		lastFlowChunk.HashSoFar,
+		lastFlowChunk.FlowID,
+	)
 	return err
 }
 
@@ -463,7 +509,7 @@ func (tx *ChunkDatabaseTx) EndConversation(ctx context.Context, conversationID i
 func (tx *ChunkDatabaseTx) MatchConversationBySendSig(ctx context.Context, signature SendFlowSignature) (*Chunk, error) {
 	if tx.identifySendFlowBySignatureStmt == nil {
 		stmt, err := tx.tx.PrepareContext(ctx, `
-		SELECT seqnum, convid, flowid, data, endofconv
+		SELECT seqnum, convid, flowid, data, endofconv, flowhash
 		FROM chunks
 		WHERE
 			seqnum>=?1    AND
@@ -499,6 +545,7 @@ func (tx *ChunkDatabaseTx) MatchConversationBySendSig(ctx context.Context, signa
 	defer rows.Close()
 
 	var firstCandidate *Chunk
+	var firstCandidateFlowHash []byte
 
 	for rows.Next() {
 		candidate := Chunk{
@@ -510,12 +557,15 @@ func (tx *ChunkDatabaseTx) MatchConversationBySendSig(ctx context.Context, signa
 			StartOfConversation: true,
 		}
 
+		var candidateFlowHash []byte
+
 		err := rows.Scan(
 			&candidate.SequenceNumber,
 			&candidate.ConversationID,
 			&candidate.FlowID,
 			&candidate.Data,
 			&candidate.EndOfConversation,
+			&candidateFlowHash,
 		)
 		if err != nil {
 			return nil, err
@@ -523,12 +573,15 @@ func (tx *ChunkDatabaseTx) MatchConversationBySendSig(ctx context.Context, signa
 
 		if firstCandidate == nil {
 			firstCandidate = &candidate
+			firstCandidateFlowHash = candidateFlowHash
 
 			if signature.Final {
 				break
 			}
 		} else {
-			return nil, ErrAmbiguousFlow
+			if !bytes.Equal(candidateFlowHash, firstCandidateFlowHash) {
+				return nil, ErrAmbiguousFlow
+			}
 		}
 	}
 
