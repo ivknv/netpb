@@ -6,8 +6,8 @@ import (
 
 	"github.com/grpc-ecosystem/go-grpc-middleware/v2/interceptors/logging"
 	"github.com/grpc-ecosystem/go-grpc-middleware/v2/interceptors/recovery"
-	recordpb "github.com/ivknv/netpb/internal/pb/record/v1"
-	replaypb "github.com/ivknv/netpb/internal/pb/replay/v1"
+	recordpb "github.com/ivknv/netpb/pkg/api/record/v1"
+	replaypb "github.com/ivknv/netpb/pkg/api/replay/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/local"
 	"google.golang.org/grpc/reflection"

@@ -3,7 +3,7 @@ import "google/protobuf/empty.proto";
 
 package record.v1;
 
-option go_package = "internal/pb/record/v1";
+option go_package = "pkg/api/record/v1";
 
 service RecordService {
   // Begin a new recording session

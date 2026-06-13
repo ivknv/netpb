@@ -634,7 +634,7 @@ const file_api_proto_v1_replay_proto_rawDesc = "" +
 	"\x05Start\x12\x17.replay.v1.StartRequest\x1a\x18.replay.v1.StartResponse\x12:\n" +
 	"\x06Cancel\x12\x18.replay.v1.CancelRequest\x1a\x16.google.protobuf.Empty\x124\n" +
 	"\x03End\x12\x15.replay.v1.EndRequest\x1a\x16.google.protobuf.Empty\x12M\n" +
-	"\x12ReplayConversation\x12\x18.replay.v1.ReplayCommand\x1a\x19.replay.v1.ReplayResponse(\x010\x01B\x17Z\x15internal/pb/replay/v1b\x06proto3"
+	"\x12ReplayConversation\x12\x18.replay.v1.ReplayCommand\x1a\x19.replay.v1.ReplayResponse(\x010\x01B\x13Z\x11pkg/api/replay/v1b\x06proto3"
 
 var (
 	file_api_proto_v1_replay_proto_rawDescOnce sync.Once

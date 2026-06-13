@@ -4,7 +4,7 @@ import "google/protobuf/duration.proto";
 
 package replay.v1;
 
-option go_package = "internal/pb/replay/v1";
+option go_package = "pkg/api/replay/v1";
 
 service ReplayService {
   // Begin a new replay session

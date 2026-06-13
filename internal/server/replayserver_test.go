@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	replaypb "github.com/ivknv/netpb/internal/pb/replay/v1"
+	replaypb "github.com/ivknv/netpb/pkg/api/replay/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/local"

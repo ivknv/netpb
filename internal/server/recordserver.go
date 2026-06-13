@@ -9,7 +9,7 @@ import (
 	"strings"
 	"sync"
 
-	recordpb "github.com/ivknv/netpb/internal/pb/record/v1"
+	recordpb "github.com/ivknv/netpb/pkg/api/record/v1"
 	"github.com/ivknv/netpb/internal/record"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"

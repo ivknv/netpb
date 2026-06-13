@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/ivknv/netpb/internal/database"
-	recordpb "github.com/ivknv/netpb/internal/pb/record/v1"
+	recordpb "github.com/ivknv/netpb/pkg/api/record/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/local"
 )

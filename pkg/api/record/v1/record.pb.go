@@ -611,7 +611,7 @@ const file_api_proto_v1_record_proto_rawDesc = "" +
 	"\x0fNewConversation\x12!.record.v1.NewConversationRequest\x1a\".record.v1.NewConversationResponse\x12L\n" +
 	"\x0fEndConversation\x12!.record.v1.EndConversationRequest\x1a\x16.google.protobuf.Empty\x12D\n" +
 	"\n" +
-	"RecordFlow\x12\x1c.record.v1.RecordFlowCommand\x1a\x16.google.protobuf.Empty(\x01B\x17Z\x15internal/pb/record/v1b\x06proto3"
+	"RecordFlow\x12\x1c.record.v1.RecordFlowCommand\x1a\x16.google.protobuf.Empty(\x01B\x13Z\x11pkg/api/record/v1b\x06proto3"
 
 var (
 	file_api_proto_v1_record_proto_rawDescOnce sync.Once
