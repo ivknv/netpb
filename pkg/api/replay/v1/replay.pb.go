@@ -23,6 +23,59 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type FlowDirection int32
+
+const (
+	// No information about the next flow included in the message
+	FlowDirection_FLOW_DIRECTION_UNSPECIFIED FlowDirection = 0
+	// Next flow will be a send-flow: client must start sending data chunks
+	FlowDirection_FLOW_DIRECTION_SEND FlowDirection = 1
+	// Next flow will be a receive-flow: client must start receiving data chunks
+	// from the server
+	FlowDirection_FLOW_DIRECTION_RECV FlowDirection = 2
+)
+
+// Enum value maps for FlowDirection.
+var (
+	FlowDirection_name = map[int32]string{
+		0: "FLOW_DIRECTION_UNSPECIFIED",
+		1: "FLOW_DIRECTION_SEND",
+		2: "FLOW_DIRECTION_RECV",
+	}
+	FlowDirection_value = map[string]int32{
+		"FLOW_DIRECTION_UNSPECIFIED": 0,
+		"FLOW_DIRECTION_SEND":        1,
+		"FLOW_DIRECTION_RECV":        2,
+	}
+)
+
+func (x FlowDirection) Enum() *FlowDirection {
+	p := new(FlowDirection)
+	*p = x
+	return p
+}
+
+func (x FlowDirection) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (FlowDirection) Descriptor() protoreflect.EnumDescriptor {
+	return file_api_proto_v1_replay_proto_enumTypes[0].Descriptor()
+}
+
+func (FlowDirection) Type() protoreflect.EnumType {
+	return &file_api_proto_v1_replay_proto_enumTypes[0]
+}
+
+func (x FlowDirection) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use FlowDirection.Descriptor instead.
+func (FlowDirection) EnumDescriptor() ([]byte, []int) {
+	return file_api_proto_v1_replay_proto_rawDescGZIP(), []int{0}
+}
+
 type StartRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Session's name. Must be a valid filename.
@@ -530,11 +583,13 @@ type ReplayResponse struct {
 	Chunk []byte `protobuf:"bytes,1,opt,name=chunk,proto3" json:"chunk,omitempty"`
 	// If true, this is the final chunk (end of file)
 	Eof bool `protobuf:"varint,2,opt,name=eof,proto3" json:"eof,omitempty"`
-	// If true, the server is waiting for the client to send data chunks.
-	// In that case, chunk and eof are never set.
-	ExpectingSend bool `protobuf:"varint,3,opt,name=expecting_send,json=expectingSend,proto3" json:"expecting_send,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// This field specifies next flow's direction. A message with this field is
+	// sent before any flow is started.
+	// If this field is non-zero, chunk and eof are never included.
+	// Likewise, if this field is absent, chunk and eof must be checked instead.
+	NextFlowDirection FlowDirection `protobuf:"varint,3,opt,name=next_flow_direction,json=nextFlowDirection,proto3,enum=replay.v1.FlowDirection" json:"next_flow_direction,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *ReplayResponse) Reset() {
@@ -581,11 +636,11 @@ func (x *ReplayResponse) GetEof() bool {
 	return false
 }
 
-func (x *ReplayResponse) GetExpectingSend() bool {
+func (x *ReplayResponse) GetNextFlowDirection() FlowDirection {
 	if x != nil {
-		return x.ExpectingSend
+		return x.NextFlowDirection
 	}
-	return false
+	return FlowDirection_FLOW_DIRECTION_UNSPECIFIED
 }
 
 var File_api_proto_v1_replay_proto protoreflect.FileDescriptor
@@ -625,11 +680,15 @@ const file_api_proto_v1_replay_proto_rawDesc = "" +
 	"\x12ReceiveFlowCommand\">\n" +
 	"\x14SendFlowChunkCommand\x12\x14\n" +
 	"\x05chunk\x18\x01 \x01(\fR\x05chunk\x12\x10\n" +
-	"\x03eof\x18\x02 \x01(\bR\x03eof\"_\n" +
+	"\x03eof\x18\x02 \x01(\bR\x03eof\"\x82\x01\n" +
 	"\x0eReplayResponse\x12\x14\n" +
 	"\x05chunk\x18\x01 \x01(\fR\x05chunk\x12\x10\n" +
-	"\x03eof\x18\x02 \x01(\bR\x03eof\x12%\n" +
-	"\x0eexpecting_send\x18\x03 \x01(\bR\rexpectingSend2\x8c\x02\n" +
+	"\x03eof\x18\x02 \x01(\bR\x03eof\x12H\n" +
+	"\x13next_flow_direction\x18\x03 \x01(\x0e2\x18.replay.v1.FlowDirectionR\x11nextFlowDirection*a\n" +
+	"\rFlowDirection\x12\x1e\n" +
+	"\x1aFLOW_DIRECTION_UNSPECIFIED\x10\x00\x12\x17\n" +
+	"\x13FLOW_DIRECTION_SEND\x10\x01\x12\x17\n" +
+	"\x13FLOW_DIRECTION_RECV\x10\x022\x8c\x02\n" +
 	"\rReplayService\x12:\n" +
 	"\x05Start\x12\x17.replay.v1.StartRequest\x1a\x18.replay.v1.StartResponse\x12:\n" +
 	"\x06Cancel\x12\x18.replay.v1.CancelRequest\x1a\x16.google.protobuf.Empty\x124\n" +
@@ -648,40 +707,43 @@ func file_api_proto_v1_replay_proto_rawDescGZIP() []byte {
 	return file_api_proto_v1_replay_proto_rawDescData
 }
 
+var file_api_proto_v1_replay_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
 var file_api_proto_v1_replay_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
 var file_api_proto_v1_replay_proto_goTypes = []any{
-	(*StartRequest)(nil),         // 0: replay.v1.StartRequest
-	(*StartResponse)(nil),        // 1: replay.v1.StartResponse
-	(*CancelRequest)(nil),        // 2: replay.v1.CancelRequest
-	(*EndRequest)(nil),           // 3: replay.v1.EndRequest
-	(*ReplayCommand)(nil),        // 4: replay.v1.ReplayCommand
-	(*HeadersCommand)(nil),       // 5: replay.v1.HeadersCommand
-	(*SendFlowCommand)(nil),      // 6: replay.v1.SendFlowCommand
-	(*ReceiveFlowCommand)(nil),   // 7: replay.v1.ReceiveFlowCommand
-	(*SendFlowChunkCommand)(nil), // 8: replay.v1.SendFlowChunkCommand
-	(*ReplayResponse)(nil),       // 9: replay.v1.ReplayResponse
-	(*durationpb.Duration)(nil),  // 10: google.protobuf.Duration
-	(*emptypb.Empty)(nil),        // 11: google.protobuf.Empty
+	(FlowDirection)(0),           // 0: replay.v1.FlowDirection
+	(*StartRequest)(nil),         // 1: replay.v1.StartRequest
+	(*StartResponse)(nil),        // 2: replay.v1.StartResponse
+	(*CancelRequest)(nil),        // 3: replay.v1.CancelRequest
+	(*EndRequest)(nil),           // 4: replay.v1.EndRequest
+	(*ReplayCommand)(nil),        // 5: replay.v1.ReplayCommand
+	(*HeadersCommand)(nil),       // 6: replay.v1.HeadersCommand
+	(*SendFlowCommand)(nil),      // 7: replay.v1.SendFlowCommand
+	(*ReceiveFlowCommand)(nil),   // 8: replay.v1.ReceiveFlowCommand
+	(*SendFlowChunkCommand)(nil), // 9: replay.v1.SendFlowChunkCommand
+	(*ReplayResponse)(nil),       // 10: replay.v1.ReplayResponse
+	(*durationpb.Duration)(nil),  // 11: google.protobuf.Duration
+	(*emptypb.Empty)(nil),        // 12: google.protobuf.Empty
 }
 var file_api_proto_v1_replay_proto_depIdxs = []int32{
-	10, // 0: replay.v1.StartRequest.stall_timeout:type_name -> google.protobuf.Duration
-	5,  // 1: replay.v1.ReplayCommand.headers:type_name -> replay.v1.HeadersCommand
-	6,  // 2: replay.v1.ReplayCommand.send_flow:type_name -> replay.v1.SendFlowCommand
-	7,  // 3: replay.v1.ReplayCommand.receive_flow:type_name -> replay.v1.ReceiveFlowCommand
-	8,  // 4: replay.v1.ReplayCommand.send_chunk:type_name -> replay.v1.SendFlowChunkCommand
-	0,  // 5: replay.v1.ReplayService.Start:input_type -> replay.v1.StartRequest
-	2,  // 6: replay.v1.ReplayService.Cancel:input_type -> replay.v1.CancelRequest
-	3,  // 7: replay.v1.ReplayService.End:input_type -> replay.v1.EndRequest
-	4,  // 8: replay.v1.ReplayService.ReplayConversation:input_type -> replay.v1.ReplayCommand
-	1,  // 9: replay.v1.ReplayService.Start:output_type -> replay.v1.StartResponse
-	11, // 10: replay.v1.ReplayService.Cancel:output_type -> google.protobuf.Empty
-	11, // 11: replay.v1.ReplayService.End:output_type -> google.protobuf.Empty
-	9,  // 12: replay.v1.ReplayService.ReplayConversation:output_type -> replay.v1.ReplayResponse
-	9,  // [9:13] is the sub-list for method output_type
-	5,  // [5:9] is the sub-list for method input_type
-	5,  // [5:5] is the sub-list for extension type_name
-	5,  // [5:5] is the sub-list for extension extendee
-	0,  // [0:5] is the sub-list for field type_name
+	11, // 0: replay.v1.StartRequest.stall_timeout:type_name -> google.protobuf.Duration
+	6,  // 1: replay.v1.ReplayCommand.headers:type_name -> replay.v1.HeadersCommand
+	7,  // 2: replay.v1.ReplayCommand.send_flow:type_name -> replay.v1.SendFlowCommand
+	8,  // 3: replay.v1.ReplayCommand.receive_flow:type_name -> replay.v1.ReceiveFlowCommand
+	9,  // 4: replay.v1.ReplayCommand.send_chunk:type_name -> replay.v1.SendFlowChunkCommand
+	0,  // 5: replay.v1.ReplayResponse.next_flow_direction:type_name -> replay.v1.FlowDirection
+	1,  // 6: replay.v1.ReplayService.Start:input_type -> replay.v1.StartRequest
+	3,  // 7: replay.v1.ReplayService.Cancel:input_type -> replay.v1.CancelRequest
+	4,  // 8: replay.v1.ReplayService.End:input_type -> replay.v1.EndRequest
+	5,  // 9: replay.v1.ReplayService.ReplayConversation:input_type -> replay.v1.ReplayCommand
+	2,  // 10: replay.v1.ReplayService.Start:output_type -> replay.v1.StartResponse
+	12, // 11: replay.v1.ReplayService.Cancel:output_type -> google.protobuf.Empty
+	12, // 12: replay.v1.ReplayService.End:output_type -> google.protobuf.Empty
+	10, // 13: replay.v1.ReplayService.ReplayConversation:output_type -> replay.v1.ReplayResponse
+	10, // [10:14] is the sub-list for method output_type
+	6,  // [6:10] is the sub-list for method input_type
+	6,  // [6:6] is the sub-list for extension type_name
+	6,  // [6:6] is the sub-list for extension extendee
+	0,  // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_api_proto_v1_replay_proto_init() }
@@ -701,13 +763,14 @@ func file_api_proto_v1_replay_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_api_proto_v1_replay_proto_rawDesc), len(file_api_proto_v1_replay_proto_rawDesc)),
-			NumEnums:      0,
+			NumEnums:      1,
 			NumMessages:   10,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
 		GoTypes:           file_api_proto_v1_replay_proto_goTypes,
 		DependencyIndexes: file_api_proto_v1_replay_proto_depIdxs,
+		EnumInfos:         file_api_proto_v1_replay_proto_enumTypes,
 		MessageInfos:      file_api_proto_v1_replay_proto_msgTypes,
 	}.Build()
 	File_api_proto_v1_replay_proto = out.File

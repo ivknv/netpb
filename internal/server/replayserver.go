@@ -10,8 +10,8 @@ import (
 	"strings"
 	"sync"
 
-	replaypb "github.com/ivknv/netpb/pkg/api/replay/v1"
 	"github.com/ivknv/netpb/internal/replay"
+	replaypb "github.com/ivknv/netpb/pkg/api/replay/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	emptypb "google.golang.org/protobuf/types/known/emptypb"
@@ -234,7 +234,9 @@ func (s *replayServer) handleReplaySendFlow(
 	stream replaypb.ReplayService_ReplayConversationServer,
 	conversation *replay.ConversationReplay,
 ) error {
-	err := stream.Send(&replaypb.ReplayResponse{ExpectingSend: true})
+	err := stream.Send(&replaypb.ReplayResponse{
+		NextFlowDirection: replaypb.FlowDirection_FLOW_DIRECTION_SEND,
+	})
 	if err != nil {
 		return err
 	}
@@ -275,6 +277,13 @@ func (s *replayServer) handleReplayRecvFlow(
 	stream replaypb.ReplayService_ReplayConversationServer,
 	conversation *replay.ConversationReplay,
 ) error {
+	err := stream.Send(&replaypb.ReplayResponse{
+		NextFlowDirection: replaypb.FlowDirection_FLOW_DIRECTION_RECV,
+	})
+	if err != nil {
+		return err
+	}
+
 	msgChunkSize := 8 * 1024
 	buf := make([]byte, msgChunkSize)
 
@@ -287,9 +296,8 @@ func (s *replayServer) handleReplayRecvFlow(
 		eof := (err == io.EOF)
 
 		err = stream.Send(&replaypb.ReplayResponse{
-			Chunk:         buf[:n],
-			Eof:           eof,
-			ExpectingSend: false,
+			Chunk:             buf[:n],
+			Eof:               eof,
 		})
 		if err != nil {
 			return err

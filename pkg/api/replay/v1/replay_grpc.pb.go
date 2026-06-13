@@ -51,9 +51,11 @@ type ReplayServiceClient interface {
 	//  2. if the conversation starts with a receive0flow, the client should send
 	//     a ReceiveFlowCommand.
 	//
-	// Any time the server expects the client to send input data, it will send a
-	// ReplayResponse message with expecting_send=true. The client should respond
-	// by sending a stream of SendFlowChunkCommand messages.
+	// Every time a new flow is started the server will send a ReplayResponse
+	// message with either next_flow_direction=FLOW_DIRECTION_SEND (client must
+	// send data chunks using SendFlowChunkCommand messages) or
+	// next_flow_direction=FLOW_DIRECTION_RECV (client must receive data chunks
+	// from the server).
 	//
 	// Conversation ID is matched automatically on the server side based on the
 	// first flow. This may require buffering of the client's input until it the
@@ -64,8 +66,9 @@ type ReplayServiceClient interface {
 	//
 	// Response replay is sent as a stream of ReplayResponse messages. Each
 	// message either contains a chunk of data or notifies the client that the
-	// server is waiting for client to send data chunks (when expecting_send is
-	// set).
+	// server is either waiting for client to send (when next_flow_direction is
+	// set to FLOW_DIRECTION_SEND) or to receive (when next_flow_direction is set
+	// to FLOW_DIRECTION_RECV) data chunks.
 	//
 	// Possible errors:
 	//  1. FailedPrecondition: server received unexpected chunks that don't match
@@ -158,9 +161,11 @@ type ReplayServiceServer interface {
 	//  2. if the conversation starts with a receive0flow, the client should send
 	//     a ReceiveFlowCommand.
 	//
-	// Any time the server expects the client to send input data, it will send a
-	// ReplayResponse message with expecting_send=true. The client should respond
-	// by sending a stream of SendFlowChunkCommand messages.
+	// Every time a new flow is started the server will send a ReplayResponse
+	// message with either next_flow_direction=FLOW_DIRECTION_SEND (client must
+	// send data chunks using SendFlowChunkCommand messages) or
+	// next_flow_direction=FLOW_DIRECTION_RECV (client must receive data chunks
+	// from the server).
 	//
 	// Conversation ID is matched automatically on the server side based on the
 	// first flow. This may require buffering of the client's input until it the
@@ -171,8 +176,9 @@ type ReplayServiceServer interface {
 	//
 	// Response replay is sent as a stream of ReplayResponse messages. Each
 	// message either contains a chunk of data or notifies the client that the
-	// server is waiting for client to send data chunks (when expecting_send is
-	// set).
+	// server is either waiting for client to send (when next_flow_direction is
+	// set to FLOW_DIRECTION_SEND) or to receive (when next_flow_direction is set
+	// to FLOW_DIRECTION_RECV) data chunks.
 	//
 	// Possible errors:
 	//  1. FailedPrecondition: server received unexpected chunks that don't match

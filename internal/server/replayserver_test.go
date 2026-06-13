@@ -94,10 +94,10 @@ func TestReplayServerMode(t *testing.T) {
 
 		resp, err := stream.Recv()
 		if err != nil {
-			t.Fatalf("conversation %d: recv expecting_send: %v", ci+1, err)
+			t.Fatalf("conversation %d: recv: %v", ci+1, err)
 		}
-		if !resp.ExpectingSend {
-			t.Errorf("conversation %d: expected expecting_send=true", ci+1)
+		if resp.NextFlowDirection != replaypb.FlowDirection_FLOW_DIRECTION_SEND {
+			t.Fatalf("conversation %d: expected next_flow_direction=FLOW_DIRECTION_SEND", ci+1)
 		}
 
 		err = stream.Send(&replaypb.ReplayCommand{
@@ -112,6 +112,14 @@ func TestReplayServerMode(t *testing.T) {
 			t.Fatalf("conversation %d: send data: %v", ci+1, err)
 		}
 
+		resp, err = stream.Recv()
+		if err != nil {
+			t.Fatalf("conversation %d: recv: %v", ci+1, err)
+		}
+		if resp.NextFlowDirection != replaypb.FlowDirection_FLOW_DIRECTION_RECV {
+			t.Fatalf("conversation %d: expected next_flow_direction=FLOW_DIRECTION_RECV", ci+1)
+		}
+
 		var recvData []byte
 		for {
 			resp, err := stream.Recv()
@@ -123,8 +131,8 @@ func TestReplayServerMode(t *testing.T) {
 				t.Fatalf("conversation %d: recv response: %v", ci+1, err)
 			}
 
-			if resp.ExpectingSend {
-				t.Errorf("conversation %d: expected expecting_send=false", ci+1)
+			if resp.NextFlowDirection != 0 {
+				t.Errorf("conversation %d: expected next_flow_direction!=0", ci+1)
 			}
 
 			recvData = append(recvData, resp.Chunk...)
@@ -206,6 +214,10 @@ func TestReplayClientMode(t *testing.T) {
 			t.Fatalf("conversation %d: Recv(): %v", ci+1, err)
 		}
 
+		if resp.NextFlowDirection != replaypb.FlowDirection_FLOW_DIRECTION_RECV {
+			t.Fatalf("conversation %d: expected next_flow_direction=FLOW_DIRECTION_RECV", ci+1)
+		}
+
 		if ci >= len(testConversations) {
 			t.Fatalf("Replay was supposed to end but it didn't")
 		}
@@ -221,6 +233,11 @@ func TestReplayClientMode(t *testing.T) {
 			if err != nil {
 				t.Fatalf("conversation %d: recv request data: %v", ci+1, err)
 			}
+
+			if resp.NextFlowDirection != 0 {
+				t.Errorf("conversation %d: expected next_flow_direction!=0", ci+1)
+			}
+
 		}
 
 		if string(recvReqData) != testConversations[ci].flows[0].data {
@@ -229,10 +246,10 @@ func TestReplayClientMode(t *testing.T) {
 
 		resp, err = stream.Recv()
 		if err != nil {
-			t.Fatalf("conversation %d: recv expecting_send: %v", ci+1, err)
+			t.Fatalf("conversation %d: recv: %v", ci+1, err)
 		}
-		if !resp.ExpectingSend {
-			t.Errorf("conversation %d: expected expecting_send=true after recv flow", ci+1)
+		if resp.NextFlowDirection != replaypb.FlowDirection_FLOW_DIRECTION_SEND {
+			t.Fatalf("conversation %d: expected next_flow_direction=FLOW_DIRECTION_SEND after recv flow", ci+1)
 		}
 
 		err = stream.Send(&replaypb.ReplayCommand{
