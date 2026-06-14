@@ -4,7 +4,7 @@ import (
 	"context"
 	"sync"
 
-	"github.com/ivknv/netpb/internal/database"
+	"github.com/ivknv/netpb/pkg/database"
 )
 
 // [RecordSession] manages a single recording session. All recorded data is

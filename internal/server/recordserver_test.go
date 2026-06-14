@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/ivknv/netpb/internal/database"
+	"github.com/ivknv/netpb/pkg/database"
 	recordpb "github.com/ivknv/netpb/pkg/api/record/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/local"

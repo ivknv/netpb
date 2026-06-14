@@ -6,7 +6,7 @@ import (
 	"errors"
 	"io"
 
-	"github.com/ivknv/netpb/internal/database"
+	"github.com/ivknv/netpb/pkg/database"
 )
 
 type ConversationReplayDirection int

@@ -5,7 +5,7 @@ import (
 	"encoding/hex"
 	"testing"
 
-	"github.com/ivknv/netpb/internal/database"
+	"github.com/ivknv/netpb/pkg/database"
 )
 
 type testFlowWriterOutput struct {

@@ -3,7 +3,7 @@ package replay
 import (
 	"errors"
 
-	"github.com/ivknv/netpb/internal/database"
+	"github.com/ivknv/netpb/pkg/database"
 	"github.com/zeebo/xxh3"
 )
 

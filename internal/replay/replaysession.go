@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ivknv/netpb/internal/database"
+	"github.com/ivknv/netpb/pkg/database"
 )
 
 // [ReplaySession] manages the replay of a previously recorded session. It
