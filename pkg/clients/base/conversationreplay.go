@@ -2,9 +2,12 @@ package base
 
 import (
 	"errors"
+	"fmt"
 	"io"
 
 	replaypb "github.com/ivknv/netpb/pkg/api/replay/v1"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // Represents flow direction (from client's perspective) expected by the replay server.
@@ -58,7 +61,11 @@ func (client *ConversationReplayClient) Direction() FlowDirection {
 // If the data inside buf exceeds 1 MB limit, it will be automatically broken
 // down into smaller fragments.
 //
-// If the request fails, gRPC error is returned without any changes.
+// Possible error codes:
+//   - [ErrUnexpectedSend] when [ConversationReplayClient.Direction] doesn't
+//    have [FlowDirectionSend] bit.
+//   - [ErrMismatch] sent chunks did not match the server's expectation.
+//   - gRPC errors otherwise.
 func (client *ConversationReplayClient) Send(buf []byte, eof bool) error {
 	if client.direction & FlowDirectionEither == FlowDirectionEither {
 		err := client.stream.Send(&replaypb.ReplayCommand{
@@ -72,18 +79,23 @@ func (client *ConversationReplayClient) Send(buf []byte, eof bool) error {
 
 		resp, err := client.stream.Recv()
 		if err != nil {
+			if st, ok := status.FromError(err); ok {
+				if st.Code() == codes.FailedPrecondition {
+					return fmt.Errorf("%w: %v", ErrMismatch, err)
+				}
+			}
 			return err
 		}
 
 		if resp.NextFlowDirection != replaypb.FlowDirection_FLOW_DIRECTION_SEND {
-			return errors.New("ConversationReplayClient.Send(): replay server rejected Send()")
+			return ErrUnexpectedSend
 		}
 
 		client.direction = FlowDirectionSend
 	}
 
 	if client.direction & FlowDirectionSend != FlowDirectionSend {
-		return errors.New("ConversationReplayClient.Send(): unexpected Send() call")
+		return ErrUnexpectedSend
 	}
 
 	// Safe bet for maximum gRPC message size limit (1 MB)
@@ -103,6 +115,11 @@ func (client *ConversationReplayClient) Send(buf []byte, eof bool) error {
 			},
 		})
 		if err != nil {
+			if st, ok := status.FromError(err); ok {
+				if st.Code() == codes.FailedPrecondition {
+					return fmt.Errorf("%w: %v", ErrMismatch, err)
+				}
+			}
 			return err
 		}
 
@@ -128,7 +145,13 @@ func (client *ConversationReplayClient) Send(buf []byte, eof bool) error {
 // Received data is returned as a slice. They are generally small in size
 // (e.g. 8 KB), but exact size should not be assumed.
 //
-// If the request fails, gRPC error is returned without any changes.
+// Possible error codes:
+//   - [ErrUnexpectedRecv] when [ConversationReplayClient.Direction] doesn't
+//    have [FlowDirectionRecv] bit.
+//   - [io.EOF] when there's nothing to receive. This can happen
+//    [ConversationReplayClient.Direction] is [FlowDirectionEither] and there
+//    are no conversations with receive-flows for specified roles.
+//   - gRPC errors otherwise.
 func (client *ConversationReplayClient) Recv() ([]byte, error) {
 	if client.direction & FlowDirectionEither == FlowDirectionEither {
 		err := client.stream.Send(&replaypb.ReplayCommand{
@@ -142,18 +165,25 @@ func (client *ConversationReplayClient) Recv() ([]byte, error) {
 
 		resp, err := client.stream.Recv()
 		if err != nil {
+			if st, ok := status.FromError(err); ok {
+				if st.Code() == codes.NotFound {
+					client.direction = FlowDirectionNone
+
+					return nil, io.EOF
+				}
+			}
 			return nil, err
 		}
 
 		if resp.NextFlowDirection != replaypb.FlowDirection_FLOW_DIRECTION_RECV {
-			return nil, errors.New("ConversationReplayClient.Recv(): replay server rejected Recv()")
+			return nil, ErrUnexpectedRecv
 		}
 
 		client.direction = FlowDirectionRecv
 	}
 
 	if client.direction & FlowDirectionRecv != FlowDirectionRecv {
-		return nil, errors.New("ConversationReplayClient.Recv(): unexpected Recv() call")
+		return nil, ErrUnexpectedRecv
 	}
 
 	resp, err := client.stream.Recv()
@@ -187,6 +217,11 @@ func (client *ConversationReplayClient) updateDirection() error {
 		client.direction = FlowDirectionNone
 		return nil
 	} else if err != nil {
+		if st, ok := status.FromError(err); ok {
+			if st.Code() == codes.FailedPrecondition {
+				return fmt.Errorf("%w: %v", ErrMismatch, err)
+			}
+		}
 		return err
 	}
 
