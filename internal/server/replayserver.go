@@ -113,7 +113,7 @@ func (s *replayServer) ReplayConversation(stream replaypb.ReplayService_ReplayCo
 	// Read the headers message first
 	firstMessage, err := stream.Recv()
 	if err == io.EOF {
-		return status.Error(codes.FailedPrecondition, "First message must be HeadersCommand")
+		return status.Error(codes.InvalidArgument, "First message must be HeadersCommand")
 	} else if err != nil {
 		return err
 	}
@@ -128,7 +128,7 @@ func (s *replayServer) ReplayConversation(stream replaypb.ReplayService_ReplayCo
 		clientRole = cmd.Headers.ClientRole
 		serverRole = cmd.Headers.ServerRole
 	default:
-		return status.Error(codes.FailedPrecondition, "First message must be HeadersCommand")
+		return status.Error(codes.InvalidArgument, "First message must be HeadersCommand")
 	}
 
 	session := s.getSession(sessionID)
@@ -187,7 +187,7 @@ func (s *replayServer) ReplayConversation(stream replaypb.ReplayService_ReplayCo
 		}
 	default:
 		err := status.Error(
-			codes.FailedPrecondition,
+			codes.InvalidArgument,
 			"Expected either SendFlowCommand or ReceiveFlowCommand as second message",
 		)
 		session.Cancel(err)
@@ -268,7 +268,7 @@ func (s *replayServer) handleReplaySendFlow(
 				return nil
 			}
 		default:
-			return status.Error(codes.FailedPrecondition, "Unexpected message")
+			return status.Error(codes.InvalidArgument, "Unexpected message")
 		}
 	}
 }

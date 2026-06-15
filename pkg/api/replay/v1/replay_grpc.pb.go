@@ -73,11 +73,16 @@ type ReplayServiceClient interface {
 	// Possible errors:
 	//  1. FailedPrecondition: server received unexpected chunks that don't match
 	//     the recording.
-	//  2. NotFound: returned after sending ReceiveFlowCommand when there are no
-	//     more matching flows. The replay session remains intact, the client should
-	//     decide whether this is an actual error or simply an indication that
-	//     there's nothing left to receive.
-	//  3. Canceled: the replay session has failed because of past errors.
+	//  2. NotFound: returned in 2 cases:
+	//     a) After sending ReceiveFlowCommand when there are no more matching
+	//     flows. The replay session remains intact, the client should decide
+	//     whether this is an actual error or simply an indication that there's
+	//     nothing left to receive.
+	//     b) Session not exist. This error is returned immediately after sending
+	//     HeadersCommand with session_id that does not refer to an existing replay
+	//     session.
+	//  3. InvalidArgument: server received an unexpected message
+	//  4. Canceled: replay session has failed because of past errors.
 	//
 	// Any error, except for NotFound, will cause the entire replay session to
 	// fail on any subsequent ReplayConversation calls. At that point it should
@@ -183,11 +188,16 @@ type ReplayServiceServer interface {
 	// Possible errors:
 	//  1. FailedPrecondition: server received unexpected chunks that don't match
 	//     the recording.
-	//  2. NotFound: returned after sending ReceiveFlowCommand when there are no
-	//     more matching flows. The replay session remains intact, the client should
-	//     decide whether this is an actual error or simply an indication that
-	//     there's nothing left to receive.
-	//  3. Canceled: the replay session has failed because of past errors.
+	//  2. NotFound: returned in 2 cases:
+	//     a) After sending ReceiveFlowCommand when there are no more matching
+	//     flows. The replay session remains intact, the client should decide
+	//     whether this is an actual error or simply an indication that there's
+	//     nothing left to receive.
+	//     b) Session not exist. This error is returned immediately after sending
+	//     HeadersCommand with session_id that does not refer to an existing replay
+	//     session.
+	//  3. InvalidArgument: server received an unexpected message
+	//  4. Canceled: replay session has failed because of past errors.
 	//
 	// Any error, except for NotFound, will cause the entire replay session to
 	// fail on any subsequent ReplayConversation calls. At that point it should
