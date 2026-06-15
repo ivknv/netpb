@@ -43,7 +43,8 @@ type ReplayServiceClient interface {
 	// order, they will be delayed until their expected in-order turn.
 	//
 	// The first message must always be HeadersCommand, which specifies the
-	// session ID.
+	// session ID. After that, the server responds with an empty ReplayResponse
+	// message or an error code on failure.
 	//
 	// Next, the client must specify what the first flow in the conversation is:
 	//  1. if the conversation starts with a send-flow, the client should send a
@@ -158,7 +159,8 @@ type ReplayServiceServer interface {
 	// order, they will be delayed until their expected in-order turn.
 	//
 	// The first message must always be HeadersCommand, which specifies the
-	// session ID.
+	// session ID. After that, the server responds with an empty ReplayResponse
+	// message or an error code on failure.
 	//
 	// Next, the client must specify what the first flow in the conversation is:
 	//  1. if the conversation starts with a send-flow, the client should send a

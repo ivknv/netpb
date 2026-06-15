@@ -136,6 +136,13 @@ func (s *replayServer) ReplayConversation(stream replaypb.ReplayService_ReplayCo
 		return status.Error(codes.NotFound, "No active replay session found with the requested ID")
 	}
 
+	err = stream.Send(&replaypb.ReplayResponse{
+		NextFlowDirection: replaypb.FlowDirection_FLOW_DIRECTION_UNSPECIFIED,
+	})
+	if err != nil {
+		return err
+	}
+
 	conversation := session.BeginConversation(clientRole, serverRole)
 	defer conversation.Close()
 

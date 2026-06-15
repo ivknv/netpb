@@ -83,6 +83,11 @@ func TestReplayServerMode(t *testing.T) {
 			t.Fatalf("conversation %d: send headers: %v", ci+1, err)
 		}
 
+		_, err = stream.Recv()
+		if err != nil {
+			t.Fatalf("conversation %d: send headers: %v", ci+1, err)
+		}
+
 		err = stream.Send(&replaypb.ReplayCommand{
 			Command: &replaypb.ReplayCommand_SendFlow{
 				SendFlow: &replaypb.SendFlowCommand{},
@@ -185,6 +190,11 @@ func TestReplayClientMode(t *testing.T) {
 				},
 			},
 		})
+		if err != nil {
+			t.Fatalf("send headers: %v", err)
+		}
+
+		_, err = stream.Recv()
 		if err != nil {
 			t.Fatalf("send headers: %v", err)
 		}
