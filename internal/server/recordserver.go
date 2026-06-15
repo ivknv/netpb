@@ -142,7 +142,7 @@ func (s *recordServer) RecordFlow(stream grpc.ClientStreamingServer[recordpb.Rec
 		flowHeaders.Receiver = cmd.Headers.Receiver
 		flowHeaders.StartOfConversation = cmd.Headers.StartOfConversation
 	default:
-		return status.Error(codes.FailedPrecondition, "Expected FlowHeadersCommand as the first message")
+		return status.Error(codes.InvalidArgument, "Expected FlowHeadersCommand as the first message")
 	}
 
 	session := s.getSession(sessionID)
@@ -180,7 +180,7 @@ func (s *recordServer) RecordFlow(stream grpc.ClientStreamingServer[recordpb.Rec
 				return err
 			}
 		default:
-			return status.Error(codes.FailedPrecondition, "Expected RecordChunkCommand")
+			return status.Error(codes.InvalidArgument, "Expected RecordChunkCommand")
 		}
 	}
 
