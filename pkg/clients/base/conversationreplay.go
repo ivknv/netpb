@@ -1,6 +1,7 @@
 package base
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -9,6 +10,9 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
+
+// Safe bet for maximum gRPC message size limit (1 MB)
+const maxFragmentSize int = 1024 * 1024
 
 // Represents flow direction (from client's perspective) expected by the replay server.
 // Direction can be checked as bit masks. Multiple directions can be allowed at
@@ -32,41 +36,154 @@ const (
 // High-level client for running conversation replays. Data can be sent or
 // received using this client. When this client is just created,
 // [ConversationReplayClient.Direction] is [FlowDirectionEither]. But after
-// [ConversationReplayClient.Send] or [ConversationReplayClient.Recv] are
-// called, [ConversationReplayClient.Direction] must be explicitly checked
-// before deciding whether to send or to receive data.
+// either send- or receive-flow is started,
+// [ConversationReplayClient.Direction] must be explicitly checked before
+// deciding whether to send or to receive data.
 //
 // If any error occurs throughout the conversation, it should be considered
-// failed and must be abandoned.
+// failed and must be abandoned. [ConversationReplayClient.Close] should be
+// called after the client is no longer needed.
 type ConversationReplayClient struct {
 	direction FlowDirection
 	stream    replaypb.ReplayService_ReplayConversationClient
+	readBuf   bytes.Buffer
+	writeBuf  bytes.Buffer
 }
 
 // Get the current expected flow direction for the conversation.
 // See [FlowDirection] and its possible values for more info.
 func (client *ConversationReplayClient) Direction() FlowDirection {
+	if client.readBuf.Len() > 0 {
+		return FlowDirectionRecv
+	} else if client.writeBuf.Len() > 0 {
+		return FlowDirectionSend
+	}
+
 	return client.direction
 }
 
-// Send data contained in buf to the server. If this is the final chunk of the
-// flow, eof should be set to true. It's also acceptable to send an empty buffer
-// with eof=true separately.
+// Write data into an internal buffer and send it to the replay server.
+// Buffered data is automatically sent when it exceeds a certain size limit.
+// The exact value of this limit should not be assumed but it is below typical
+// default gRPC message size limit. [ConversationReplayClient.Flush] can be
+// called to send all buffered data to the server on demand and/or end the
+// current send-flow.
 //
-// Before sending data, client must ensure that
+// Before sending data, caller must ensure that
 // [ConversationReplayClient.Direction] has [FlowDirectionSend] bit set.
-//
-// It should be noted, that there's usually a limit for maximum gRPC message
-// size. The exact number can vary but it's usually around 4 MB by default.
-// If the data inside buf exceeds 1 MB limit, it will be automatically broken
-// down into smaller fragments.
 //
 // Possible error codes:
 //   - [ErrUnexpectedSend] when [ConversationReplayClient.Direction] doesn't
 //    have [FlowDirectionSend] bit.
 //   - [ErrMismatch] sent chunks did not match the server's expectation.
 //   - gRPC errors otherwise.
-func (client *ConversationReplayClient) Send(buf []byte, eof bool) error {
+func (client *ConversationReplayClient) Write(buf []byte) (int, error) {
+	if client.direction & FlowDirectionSend != FlowDirectionSend || client.readBuf.Len() > 0 {
+		return 0, ErrUnexpectedSend
+	}
+
+	client.writeBuf.Write(buf)
+
+	var err error
+	if client.writeBuf.Len() >= maxFragmentSize {
+		err = client.Flush(false)
+	}
+
+	return len(buf), err
+}
+
+// Send any buffered data to the server that was previously accumulated by
+// [ConversationReplayClient.Write]. If eof is true, the current send-flow will
+// be terminated, even if the buffer is empty.
+//
+// Before calling this method, caller must ensure that
+// [ConversationReplayClient.Direction] has [FlowDirectionSend] bit set.
+//
+// Possible error codes:
+//   - [ErrUnexpectedSend] when [ConversationReplayClient.Direction] doesn't
+//    have [FlowDirectionSend] bit.
+//   - [ErrMismatch] sent chunks did not match the server's expectation.
+//   - gRPC errors otherwise.
+func (client *ConversationReplayClient) Flush(eof bool) error {
+	if client.readBuf.Len() > 0 {
+		return ErrUnexpectedSend
+	}
+
+	for {
+		if client.direction & FlowDirectionSend != FlowDirectionSend {
+			return ErrUnexpectedSend
+		}
+
+		fragment := client.writeBuf.Next(maxFragmentSize)
+		isFinalFragment := eof && client.writeBuf.Len() == 0
+
+		if len(fragment) > 0 || isFinalFragment {
+			err := client.send(fragment, isFinalFragment)
+			if err != nil {
+				return err
+			}
+		}
+
+		if client.writeBuf.Len() == 0 {
+			break
+		}
+	}
+
+	client.writeBuf.Reset()
+
+	return nil
+}
+
+// Receive data from the server. Server response is buffered, any time the
+// buffer is consumed by this method, new response is queried to populate the
+// buffer.
+//
+// If [ConversationReplayClient.Direction] does not have [FlowDirectionRecv]
+// bit set, will return [io.EOF].
+//
+// Possible error codes:
+//   - [io.EOF] when there's nothing to receive.
+//   - gRPC errors otherwise.
+func (client *ConversationReplayClient) Read(buf []byte) (int, error) {
+	n := 0
+
+	if client.writeBuf.Len() > 0 {
+		return n, ErrUnexpectedRecv
+	}
+
+	for n < len(buf) {
+		readCount, err := client.readBuf.Read(buf[n:])
+		n += readCount
+
+		if err == io.EOF {
+			fragment, err := client.recv()
+			if errors.Is(err, ErrUnexpectedRecv) {
+				return n, io.EOF
+			} else if err != nil {
+				return n, err
+			}
+
+			client.readBuf.Write(fragment)
+		} else if err != nil {
+			return n, err
+		}
+	}
+
+	if client.readBuf.Len() == 0 {
+		client.readBuf.Reset()
+	}
+
+	return n, nil
+}
+
+// Close the conversation stream. If a gRPC error occurs, it's returned with no
+// changes (although there should never be any errors in practice). It is safe
+// to call this method multiple times.
+func (client *ConversationReplayClient) Close() error {
+	return client.stream.CloseSend()
+}
+
+func (client *ConversationReplayClient) send(buf []byte, eof bool) error {
 	if client.direction & FlowDirectionEither == FlowDirectionEither {
 		err := client.stream.Send(&replaypb.ReplayCommand{
 			Command: &replaypb.ReplayCommand_SendFlow{
@@ -98,34 +215,21 @@ func (client *ConversationReplayClient) Send(buf []byte, eof bool) error {
 		return ErrUnexpectedSend
 	}
 
-	// Safe bet for maximum gRPC message size limit (1 MB)
-	const maxFragmentSize int = 1024 * 1024
-
-	for {
-		fragment := buf[:min(maxFragmentSize, len(buf))]
-		buf = buf[len(fragment):]
-		isFinalFragment := len(buf) == 0
-
-		err := client.stream.Send(&replaypb.ReplayCommand{
-			Command: &replaypb.ReplayCommand_SendChunk{
-				SendChunk: &replaypb.SendFlowChunkCommand{
-					Chunk: fragment,
-					Eof:   eof && isFinalFragment,
-				},
+	err := client.stream.Send(&replaypb.ReplayCommand{
+		Command: &replaypb.ReplayCommand_SendChunk{
+			SendChunk: &replaypb.SendFlowChunkCommand{
+				Chunk: buf,
+				Eof:   eof,
 			},
-		})
-		if err != nil {
-			if st, ok := status.FromError(err); ok {
-				if st.Code() == codes.FailedPrecondition {
-					return fmt.Errorf("%w: %v", ErrMismatch, err)
-				}
+		},
+	})
+	if err != nil {
+		if st, ok := status.FromError(err); ok {
+			if st.Code() == codes.FailedPrecondition {
+				return fmt.Errorf("%w: %v", ErrMismatch, err)
 			}
-			return err
 		}
-
-		if isFinalFragment {
-			break
-		}
+		return err
 	}
 
 	if eof {
@@ -152,7 +256,7 @@ func (client *ConversationReplayClient) Send(buf []byte, eof bool) error {
 //    [ConversationReplayClient.Direction] is [FlowDirectionEither] and there
 //    are no conversations with receive-flows for specified roles.
 //   - gRPC errors otherwise.
-func (client *ConversationReplayClient) Recv() ([]byte, error) {
+func (client *ConversationReplayClient) recv() ([]byte, error) {
 	if client.direction & FlowDirectionEither == FlowDirectionEither {
 		err := client.stream.Send(&replaypb.ReplayCommand{
 			Command: &replaypb.ReplayCommand_ReceiveFlow{
@@ -190,7 +294,9 @@ func (client *ConversationReplayClient) Recv() ([]byte, error) {
 	if errors.Is(err, io.EOF) {
 		client.direction = FlowDirectionNone
 
-		return nil, io.EOF
+		// This scenario should not occur in practice, it's likely a server bug.
+		// For simplicity, report it as a mismatch, that is technically correct.
+		return nil, ErrMismatch
 	} else if err != nil {
 		return nil, err
 	}
@@ -202,13 +308,6 @@ func (client *ConversationReplayClient) Recv() ([]byte, error) {
 	}
 
 	return resp.Chunk, nil
-}
-
-// Close the conversation stream. If a gRPC error occurs, it's returned with no
-// changes (although there should never be any errors in practice). It is safe
-// to call this method multiple times.
-func (client *ConversationReplayClient) Close() error {
-	return client.stream.CloseSend()
 }
 
 func (client *ConversationReplayClient) updateDirection() error {
