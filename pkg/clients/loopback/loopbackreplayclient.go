@@ -8,6 +8,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/ivknv/netpb/pkg/clients/base"
 	"github.com/ivknv/netpb/pkg/database"
@@ -34,8 +35,15 @@ type LoopbackReplayClient struct {
 }
 
 type LoopbackReplayClientConfig struct {
-	base.ReplayClientConfig
+	// See [base.ReplayClientConfig.SessionName]
+	SessionName string
 
+	// See [base.ReplayClientConfig.StallTimeout]
+	StallTimeout time.Duration
+
+	// List if roles the client will assume and act on behalf of. This affects
+	// how the client determines which chunk must be sent or received and
+	// compared from the server instead.
 	Roles []string
 }
 
