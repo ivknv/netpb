@@ -385,33 +385,34 @@ func (s *ReplaySession) makeSendFlowMatcher(sender string, receiver string) (*Se
 }
 
 func (s *ReplaySession) matchRecvFlow(sender string, receiver string) (*database.Chunk, error) {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
+	sig := func() database.RecvFlowSignature {
+		s.mutex.Lock()
+		defer s.mutex.Unlock()
+
+		minConversationID := s.lastClaimedConversations[peerPair{Sender: sender, Receiver: receiver}] + 1
+
+		return database.RecvFlowSignature{
+			MinSequenceNumber: s.sequenceNumber,
+			MinConversationID: minConversationID,
+			Sender:            sender,
+			Receiver:          receiver,
+		}
+	}()
 
 	tx, err := s.chunkdb.Begin()
 	if err != nil {
 		return nil, err
 	}
 
-	minConversationID := s.lastClaimedConversations[peerPair{Sender: sender, Receiver: receiver}] + 1
-
 	s.logger.Debug(
 		"Matching a receive-flow",
-		"MinSequenceNumber", s.sequenceNumber,
-		"MinConversationID", minConversationID,
+		"MinSequenceNumber", sig.MinSequenceNumber,
+		"MinConversationID", sig.MinConversationID,
 		"Sender", sender,
 		"Receiver", receiver,
 	)
 
-	chunk, err := tx.MatchConversationByRecvSig(
-		s.Context(),
-		database.RecvFlowSignature{
-			MinSequenceNumber: s.sequenceNumber,
-			MinConversationID: minConversationID,
-			Sender:            sender,
-			Receiver:          receiver,
-		},
-	)
+	chunk, err := tx.MatchConversationByRecvSig(s.Context(), sig)
 	if err != nil {
 		tx.Rollback()
 		return nil, err
