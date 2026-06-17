@@ -155,12 +155,17 @@ func (client *ConversationReplayClient) Read(buf []byte) (int, error) {
 		readCount, err := client.readBuf.Read(buf[n:])
 		n += readCount
 
-		if err == io.EOF {
-			fragment, err := client.recv()
-			if errors.Is(err, ErrUnexpectedRecv) {
-				return n, io.EOF
-			} else if err != nil {
+		if err == io.EOF || client.readBuf.Len() == 0 {
+			// We want to call recv() for 2 reasons here:
+			// 1) to populate the buffer
+			// 2) to update the direction, even when buffer read did not return io.EOF
+
+			fragment, recvErr := client.recv()
+			if errors.Is(recvErr, ErrUnexpectedRecv) {
+				// Return io.EOF only if we previously got it
 				return n, err
+			} else if recvErr != nil {
+				return n, recvErr
 			}
 
 			client.readBuf.Write(fragment)
