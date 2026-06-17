@@ -368,9 +368,6 @@ func (s *ReplaySession) setDone() {
 }
 
 func (s *ReplaySession) makeSendFlowMatcher(sender string, receiver string) (*SendFlowMatcher, error) {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
 	tx, err := s.chunkdb.Begin()
 	if err != nil {
 		return nil, err
