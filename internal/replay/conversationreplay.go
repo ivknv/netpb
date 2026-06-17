@@ -395,7 +395,7 @@ func (r *ConversationReplay) checkSentChunks(finalize bool) error {
 			return ErrFlowMismatch
 		}
 
-		if len(bufferedChunk) <= r.chunkSize && r.sendBuf.Len() == 0 {
+		if len(bufferedChunk) <= r.chunkSize && r.sendBuf.Len() == 0 && finalize {
 			// This looks like the final chunk in the flow
 
 			if !r.nextChunk.Final {
