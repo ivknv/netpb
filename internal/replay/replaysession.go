@@ -2,6 +2,7 @@ package replay
 
 import (
 	"context"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -32,16 +33,17 @@ import (
 //
 // [ReplaySession] is safe for concurrent use.
 type ReplaySession struct {
-	ctx             context.Context
-	cancel          context.CancelCauseFunc
-	chunkdb         *database.ChunkDatabase
-	tx              *database.ChunkDatabaseTx
-	mutex           sync.Mutex
-	sequenceNumber  int64
-	wg              sync.WaitGroup
-	done            bool
-	conversations   map[int64]*conversationReplayChunkStream
-	stallDeadline   *StallDeadline
+	ctx            context.Context
+	cancel         context.CancelCauseFunc
+	chunkdb        *database.ChunkDatabase
+	tx             *database.ChunkDatabaseTx
+	mutex          sync.Mutex
+	sequenceNumber int64
+	wg             sync.WaitGroup
+	done           bool
+	conversations  map[int64]*conversationReplayChunkStream
+	stallDeadline  *StallDeadline
+	logger         *slog.Logger
 
 	// This is used to accelerate conversation claim loops in
 	// [ConversationReplay]. This cuts down the number of database queries on
@@ -55,6 +57,9 @@ type ReplaySessionConfig struct {
 	// dispatching a chunk before it is cancelled with [ErrStall].
 	// A zero value disables stall detection.
 	StallTimeout time.Duration
+
+	// Logger that will be used by the replay session.
+	Logger *slog.Logger
 }
 
 // Opens a recorded chunk database and starts a replay session. dbPath must be
@@ -77,26 +82,35 @@ func OpenReplaySession(
 ) (*ReplaySession, error) {
 	ctx, cancel := context.WithCancelCause(parentCtx)
 
+	config.Logger.Info("Opening replay session", "dbPath", dbPath)
+
 	db, err := database.OpenChunkDatabase(ctx, dbPath, 0)
 	if err != nil {
+		config.Logger.Error("OpenChunkDatabase", "dbPath", dbPath, "err", err)
+
 		cancel(err)
 		return nil, err
 	}
 
 	tx, err := db.Begin()
 	if err != nil {
+		config.Logger.Error("OpenChunkDatabase.Begin", "dbPath", dbPath, "err", err)
+
 		db.Close()
 		cancel(err)
 		return nil, err
 	}
 
+	config.Logger.Info("Opened replay session", "dbPath", dbPath, "chunkSize", db.ChunkSize)
+
 	session := ReplaySession{
-		ctx:           ctx,
-		cancel:        cancel,
-		chunkdb:       db,
-		tx:            tx,
-		conversations: make(map[int64]*conversationReplayChunkStream),
-		stallDeadline: NewStallDeadline(config.StallTimeout, func() { cancel(ErrStall) }),
+		ctx:                      ctx,
+		cancel:                   cancel,
+		chunkdb:                  db,
+		tx:                       tx,
+		conversations:            make(map[int64]*conversationReplayChunkStream),
+		stallDeadline:            NewStallDeadline(config.StallTimeout, func() { cancel(ErrStall) }),
+		logger:                   config.Logger,
 		lastClaimedConversations: make(map[peerPair]int64),
 	}
 
@@ -134,8 +148,27 @@ func (s *ReplaySession) ClaimConversation(
 	conversation := s.getConversation(conversationID)
 
 	if conversation.IsInUse() {
+		s.logger.Debug(
+			"Conversation is already claimed",
+			"conversationID",
+			conversationID,
+			"sender",
+			sender,
+			"receiver",
+			receiver,
+		)
 		return nil
 	}
+
+	s.logger.Debug(
+		"Successfully claimed conversation",
+		"conversationID",
+		conversationID,
+		"sender",
+		sender,
+		"receiver",
+		receiver,
+	)
 
 	conversation.SetInUse()
 
@@ -151,6 +184,8 @@ func (s *ReplaySession) ClaimConversation(
 // Close the replay session, release its associated resources. If the session
 // is still running, the context will be canceled with nil cause first.
 func (s *ReplaySession) Close() error {
+	s.logger.Info("Closing replay session")
+
 	s.cancel(nil)
 	s.wg.Wait()
 
@@ -199,6 +234,14 @@ func (s *ReplaySession) IsDone() bool {
 //
 // BeginConversation always returns a valid conversation. It does not block.
 func (s *ReplaySession) BeginConversation(clientRole string, serverRole string) *ConversationReplay {
+	s.logger.Debug(
+		"Preparing to start a new conversation",
+		"clientRole",
+		clientRole,
+		"serverRole",
+		serverRole,
+	)
+
 	return newConversationReplay(s, clientRole, serverRole)
 }
 
@@ -222,9 +265,15 @@ func (s *ReplaySession) dispatchLoop() {
 	// consumers using many channels.
 
 	defer func() {
+		if s.ctx.Err() != nil && context.Cause(s.ctx) != context.Canceled {
+			s.logger.Error("Context error", "cause", context.Cause(s.ctx))
+		}
+
 		s.stallDeadline.Stop()
 		s.cleanupConversations()
 		s.cancel(nil)
+
+		s.logger.Info("Dispatch loop exited")
 	}()
 
 	chunkCh := s.tx.GetAllChunks(s.ctx)
@@ -235,12 +284,22 @@ func (s *ReplaySession) dispatchLoop() {
 			return
 		case chunkOrError, ok := <-chunkCh:
 			if !ok {
-				s.setDone(true)
+				s.setDone()
 				return
 			} else if chunkOrError.Err != nil {
 				s.cancel(chunkOrError.Err)
 				return
 			}
+
+			s.logger.Debug(
+				"Next chunk",
+				"SequenceNumber", chunkOrError.Chunk.SequenceNumber,
+				"ConversationID", chunkOrError.Chunk.ConversationID,
+				"FlowID", chunkOrError.Chunk.FlowID,
+				"ChunkNumber", chunkOrError.Chunk.ChunkNumber,
+				"Sender", chunkOrError.Chunk.Sender,
+				"Receiver", chunkOrError.Chunk.Receiver,
+			)
 
 			var conv *conversationReplayChunkStream
 
@@ -286,6 +345,8 @@ func (s *ReplaySession) closeAndDeleteConversation(conversationID int64) {
 
 	s.conversations[conversationID].Close()
 	delete(s.conversations, conversationID)
+
+	s.logger.Debug("Closed conversation", "ConversationID", conversationID)
 }
 
 func (s *ReplaySession) cleanupConversations() {
@@ -298,11 +359,12 @@ func (s *ReplaySession) cleanupConversations() {
 	}
 }
 
-func (s *ReplaySession) setDone(value bool) {
+func (s *ReplaySession) setDone() {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
-	s.done = value
+	s.done = true
+	s.logger.Info("Replay session is done")
 }
 
 func (s *ReplaySession) makeSendFlowMatcher(sender string, receiver string) (*SendFlowMatcher, error) {
@@ -331,11 +393,21 @@ func (s *ReplaySession) matchRecvFlow(sender string, receiver string) (*database
 		return nil, err
 	}
 
+	minConversationID := s.lastClaimedConversations[peerPair{Sender: sender, Receiver: receiver}] + 1
+
+	s.logger.Debug(
+		"Matching a receive-flow",
+		"MinSequenceNumber", s.sequenceNumber,
+		"MinConversationID", minConversationID,
+		"Sender", sender,
+		"Receiver", receiver,
+	)
+
 	chunk, err := tx.MatchConversationByRecvSig(
 		s.Context(),
 		database.RecvFlowSignature{
 			MinSequenceNumber: s.sequenceNumber,
-			MinConversationID: s.lastClaimedConversations[peerPair{Sender: sender, Receiver: receiver}] + 1,
+			MinConversationID: minConversationID,
 			Sender:            sender,
 			Receiver:          receiver,
 		},
@@ -350,20 +422,28 @@ func (s *ReplaySession) matchRecvFlow(sender string, receiver string) (*database
 	}
 
 	if chunk != nil {
+		s.logger.Debug(
+			"Found matching receive-flow",
+			"SequenceNumber", chunk.SequenceNumber,
+			"ConversationID", chunk.ConversationID,
+			"FlowID", chunk.FlowID,
+		)
 		return chunk, nil
 	}
+
+	s.logger.Debug("No matching receive-flow was found")
 
 	return nil, ErrNoMatchingFlow
 }
 
 // This is for [ReplaySession.lastClaimedConversations]
 type peerPair struct {
-	Sender string
+	Sender   string
 	Receiver string
 }
 
 type replaySessionMatcherInterface struct {
-	tx *database.ChunkDatabaseTx
+	tx      *database.ChunkDatabaseTx
 	session *ReplaySession
 }
 
@@ -375,13 +455,31 @@ func (i *replaySessionMatcherInterface) Match(sig database.SendFlowSignature) (*
 		sig.MinSequenceNumber = max(sig.MinSequenceNumber, i.session.sequenceNumber)
 		sig.MinConversationID = max(
 			sig.MinConversationID,
-			i.session.lastClaimedConversations[
-				peerPair{Sender: sig.Sender, Receiver: sig.Receiver},
-			] + 1,
+			i.session.lastClaimedConversations[peerPair{Sender: sig.Sender, Receiver: sig.Receiver}]+1,
 		)
 	}()
 
-	return i.tx.MatchConversationBySendSig(i.session.Context(), sig)
+	i.session.logger.Debug(
+		"Matching a send-flow",
+		"MinSequenceNumber", sig.MinSequenceNumber,
+		"MinConversationID", sig.MinConversationID,
+		"Sender", sig.Sender,
+		"Receiver", sig.Receiver,
+		"ChunkNumber", sig.ChunkNumber,
+		"Final", sig.Final,
+	)
+
+	chunk, err := i.tx.MatchConversationBySendSig(i.session.Context(), sig)
+	if err == nil {
+		i.session.logger.Debug(
+			"Found a matching send-flow",
+			"SequenceNumber", chunk.SequenceNumber,
+			"ConversationID", chunk.ConversationID,
+			"FlowID", chunk.FlowID,
+		)
+	}
+
+	return chunk, err
 }
 
 func (i *replaySessionMatcherInterface) Close() error {

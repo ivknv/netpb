@@ -8,6 +8,7 @@ require (
 	google.golang.org/grpc v1.81.1
 	google.golang.org/protobuf v1.36.11
 	modernc.org/sqlite v1.50.0
+	github.com/lmittmann/tint v1.1.3
 )
 
 require (

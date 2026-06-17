@@ -91,6 +91,12 @@ func (r *ConversationReplay) BeginSend() error {
 
 	r.sendMatcher = matcher
 
+	r.session.logger.Debug(
+		"Matching conversation by initial send-flow",
+		"clientRole", r.clientRole,
+		"serverRole", r.serverRole,
+	)
+
 	return nil
 }
 
@@ -109,6 +115,12 @@ func (r *ConversationReplay) BeginSend() error {
 //
 // May also return database or context errors.
 func (r *ConversationReplay) BeginRecv() error {
+	r.session.logger.Debug(
+		"Matching conversation by initial receive-flow",
+		"clientRole", r.clientRole,
+		"serverRole", r.serverRole,
+	)
+
 	for r.chunkCh == nil {
 		chunk, err := r.session.matchRecvFlow(r.serverRole, r.clientRole)
 		if err != nil {
@@ -235,6 +247,18 @@ func (r *ConversationReplay) Write(buf []byte) (int, error) {
 			}
 		}
 
+		r.session.logger.Debug(
+			"Send-flow successfully matched",
+			"SequenceNumber", r.sendMatcher.MatchingChunk().SequenceNumber,
+			"ConversationID", r.sendMatcher.MatchingChunk().ConversationID,
+			"FlowID", r.sendMatcher.MatchingChunk().FlowID,
+			"ChunkNumber", r.sendMatcher.MatchingChunk().ChunkNumber,
+			"Sender", r.sendMatcher.MatchingChunk().Sender,
+			"Receiver", r.sendMatcher.MatchingChunk().Receiver,
+			"clientRole", r.clientRole,
+			"serverRole", r.serverRole,
+		)
+
 		if err := r.skipToMatchingChunk(); err != nil {
 			return offset, err
 		}
@@ -320,6 +344,18 @@ func (r *ConversationReplay) FinalizeWrite() error {
 				break
 			}
 		}
+
+		r.session.logger.Debug(
+			"Send-flow successfully matched",
+			"SequenceNumber", r.sendMatcher.MatchingChunk().SequenceNumber,
+			"ConversationID", r.sendMatcher.MatchingChunk().ConversationID,
+			"FlowID", r.sendMatcher.MatchingChunk().FlowID,
+			"ChunkNumber", r.sendMatcher.MatchingChunk().ChunkNumber,
+			"Sender", r.sendMatcher.MatchingChunk().Sender,
+			"Receiver", r.sendMatcher.MatchingChunk().Receiver,
+			"clientRole", r.clientRole,
+			"serverRole", r.serverRole,
+		)
 
 		if err := r.skipToMatchingChunk(); err != nil {
 			return err

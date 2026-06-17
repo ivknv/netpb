@@ -2,13 +2,14 @@ package server
 
 import (
 	"context"
-	"io"
 	"log/slog"
 	"net"
+	"os"
 	"testing"
 
 	"github.com/ivknv/netpb/pkg/database"
 	"github.com/zeebo/xxh3"
+	"github.com/lmittmann/tint"
 )
 
 func createSessionDB(dsn string, chunkSize int, chunks []database.Chunk) error {
@@ -67,7 +68,12 @@ func setupTestServer(t *testing.T, tmpDir string) string {
 
 	config := ServerConfig{
 		SessionDirectoryPath: tmpDir,
-		Logger:               slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Logger:               slog.New(
+			tint.NewHandler(
+				os.Stdout,
+				&tint.Options{Level: slog.LevelError, AddSource: false},
+			),
+		),
 	}
 
 	server := NewServer(config)

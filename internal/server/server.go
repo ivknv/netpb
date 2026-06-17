@@ -39,7 +39,10 @@ func NewServer(config ServerConfig) *grpc.Server {
 	)
 
 	recordpb.RegisterRecordServiceServer(server, newRecordServer(config.SessionDirectoryPath))
-	replaypb.RegisterReplayServiceServer(server, newReplayServer(config.SessionDirectoryPath))
+	replaypb.RegisterReplayServiceServer(
+		server,
+		newReplayServer(config.SessionDirectoryPath, config.Logger),
+	)
 
 	healthgrpc.RegisterHealthServer(server, health.NewServer())
 	reflection.Register(server)

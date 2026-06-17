@@ -8,11 +8,12 @@ import (
 	"os"
 
 	"github.com/ivknv/netpb/internal/server"
+	"github.com/lmittmann/tint"
 )
 
 
 func serve(listenAddress string, port int, outputDir string) {
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{})).With("service", "gRPC/server")
+	logger := slog.New(tint.NewHandler(os.Stderr, &tint.Options{})).With("service", "gRPC/server")
 	logger.Info("Starting the server", "host", listenAddress, "port", port, "sessionDirectory", outputDir)
 
 	listener, err := net.Listen("tcp", fmt.Sprintf("%s:%d", listenAddress, port))

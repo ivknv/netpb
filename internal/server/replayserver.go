@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/url"
 	"path"
 	"strings"
@@ -24,12 +25,14 @@ type replayServer struct {
 	mutex                sync.Mutex
 	replaySessions       map[int64]*replay.ReplaySession
 	lastSessionID        int64
+	logger               *slog.Logger
 }
 
-func newReplayServer(sessionDirectoryPath string) *replayServer {
+func newReplayServer(sessionDirectoryPath string, logger *slog.Logger) *replayServer {
 	return &replayServer{
 		sessionDirectoryPath: sessionDirectoryPath,
 		replaySessions:       make(map[int64]*replay.ReplaySession),
+		logger:               logger,
 	}
 }
 
@@ -61,16 +64,22 @@ func (s *replayServer) Start(ctx context.Context, req *replaypb.StartRequest) (*
 
 	dbPath := path.Join(s.sessionDirectoryPath, req.SessionName)
 	dbUri := fmt.Sprintf("file:%s?mode=ro", url.QueryEscape(dbPath))
+
+	sessionID := s.reserveSessionID()
+
 	session, err := replay.OpenReplaySession(
 		context.Background(),
 		dbUri,
-		replay.ReplaySessionConfig{StallTimeout: req.StallTimeout.AsDuration()},
+		replay.ReplaySessionConfig{
+			StallTimeout: req.StallTimeout.AsDuration(),
+			Logger:       s.logger.With("SessionID", sessionID),
+		},
 	)
 	if err != nil {
 		return nil, err
 	}
 
-	sessionID := s.addSession(session)
+	s.addSession(sessionID, session)
 
 	return &replaypb.StartResponse{SessionId: sessionID}, nil
 }
@@ -318,12 +327,18 @@ func (s *replayServer) handleReplayRecvFlow(
 	return nil
 }
 
-func (s *replayServer) addSession(session *replay.ReplaySession) int64 {
+func (s *replayServer) addSession(sessionID int64, session *replay.ReplaySession) {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	s.replaySessions[sessionID] = session
+}
+
+func (s *replayServer) reserveSessionID() int64 {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
 	s.lastSessionID++
-	s.replaySessions[s.lastSessionID] = session
 
 	return s.lastSessionID
 }

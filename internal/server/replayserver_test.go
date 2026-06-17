@@ -63,7 +63,6 @@ func TestReplay(t *testing.T) {
 			})
 
 			for _, chunk := range testPlaybook {
-				t.Logf("seqnum: %d, convid: %d, final: %v", chunk.SequenceNumber, chunk.ConversationID, chunk.Final)
 				err := client.Step(context.Background(), chunk)
 				if err != nil {
 					t.Fatalf("Step: %v", err)
