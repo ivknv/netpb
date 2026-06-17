@@ -122,8 +122,7 @@ func TestRecordServerRecording(t *testing.T) {
 	}
 	defer tx.Rollback()
 
-	ch := make(chan database.ChunkOrError)
-	go tx.GetAllChunks(context.Background(), ch)
+	ch := tx.GetAllChunks(context.Background())
 
 	var allChunks []database.Chunk
 	for ce := range ch {

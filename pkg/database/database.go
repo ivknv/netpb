@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"runtime/debug"
 
 	_ "modernc.org/sqlite"
 )
@@ -666,14 +667,14 @@ func (tx *ChunkDatabaseTx) MatchConversationByRecvSig(ctx context.Context, signa
 	return &chunk, nil
 }
 
-// Reads all chunks from the database in sequence order and sends them to ch as
-// [ChunkOrError] values. The channel is closed when all chunks have been sent
-// or an error occurs.
+// Reads all chunks from the database in sequence order and sends them to the
+// channel as [ChunkOrError] values. The channel is closed when all chunks have
+// been sent or an error occurs.
 //
-// Errors are communicated through the channel rather than returned. If ctx is
-// cancelled, the function stops sending and closes the channel.
-func (tx *ChunkDatabaseTx) GetAllChunks(ctx context.Context, ch chan ChunkOrError) {
-	defer close(ch)
+// Errors are communicated through the channel. If ctx is cancelled, the
+// function stops sending and closes the channel.
+func (tx *ChunkDatabaseTx) GetAllChunks(ctx context.Context) <-chan ChunkOrError {
+	ch := make(chan ChunkOrError, 8)
 
 	trySend := func(result ChunkOrError) bool {
 		select {
@@ -684,56 +685,68 @@ func (tx *ChunkDatabaseTx) GetAllChunks(ctx context.Context, ch chan ChunkOrErro
 		}
 	}
 
-	if tx.getAllChunksStmt == nil {
-		stmt, err := tx.tx.PrepareContext(ctx, `
-		SELECT seqnum, convid, flowid, chunknum, sender, receiver, data, hash, final, startofconv, endofconv
-		FROM chunks
-		ORDER BY seqnum ASC;
-		`)
+	go func() {
+		defer close(ch)
+
+		defer func() {
+			if err := recover(); err != nil {
+				trySend(ChunkOrError{Err: fmt.Errorf("panic: %v\n%s", err, debug.Stack())})
+			}
+		}()
+
+		if tx.getAllChunksStmt == nil {
+			stmt, err := tx.tx.PrepareContext(ctx, `
+			SELECT seqnum, convid, flowid, chunknum, sender, receiver, data, hash, final, startofconv, endofconv
+			FROM chunks
+			ORDER BY seqnum ASC;
+			`)
+			if err != nil {
+				trySend(ChunkOrError{Err: err})
+				return
+			}
+
+			tx.getAllChunksStmt = stmt
+		}
+
+		rows, err := tx.getAllChunksStmt.QueryContext(ctx)
 		if err != nil {
 			trySend(ChunkOrError{Err: err})
 			return
 		}
+		defer rows.Close()
 
-		tx.getAllChunksStmt = stmt
-	}
+		for rows.Next() {
+			chunk := Chunk{}
 
-	rows, err := tx.getAllChunksStmt.QueryContext(ctx)
-	if err != nil {
-		trySend(ChunkOrError{Err: err})
-		return
-	}
-	defer rows.Close()
+			err = rows.Scan(
+				&chunk.SequenceNumber,
+				&chunk.ConversationID,
+				&chunk.FlowID,
+				&chunk.ChunkNumber,
+				&chunk.Sender,
+				&chunk.Receiver,
+				&chunk.Data,
+				&chunk.HashSoFar,
+				&chunk.Final,
+				&chunk.StartOfConversation,
+				&chunk.EndOfConversation,
+			)
+			if err != nil {
+				trySend(ChunkOrError{Err: err})
+				return
+			}
 
-	for rows.Next() {
-		chunk := Chunk{}
+			if !trySend(ChunkOrError{Chunk: &chunk}) {
+				return
+			}
+		}
 
-		err = rows.Scan(
-			&chunk.SequenceNumber,
-			&chunk.ConversationID,
-			&chunk.FlowID,
-			&chunk.ChunkNumber,
-			&chunk.Sender,
-			&chunk.Receiver,
-			&chunk.Data,
-			&chunk.HashSoFar,
-			&chunk.Final,
-			&chunk.StartOfConversation,
-			&chunk.EndOfConversation,
-		)
-		if err != nil {
+		if err := rows.Err(); err != nil {
 			trySend(ChunkOrError{Err: err})
-			return
 		}
+	}()
 
-		if !trySend(ChunkOrError{Chunk: &chunk}) {
-			return
-		}
-	}
-
-	if err := rows.Err(); err != nil {
-		trySend(ChunkOrError{Err: err})
-	}
+	return ch
 }
 
 // GetChunk queries a single chunk by its sequence number. Returns the matching

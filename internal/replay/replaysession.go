@@ -37,7 +37,6 @@ type ReplaySession struct {
 	chunkdb         *database.ChunkDatabase
 	tx              *database.ChunkDatabaseTx
 	mutex           sync.Mutex
-	chunkCh         chan database.ChunkOrError
 	sequenceNumber  int64
 	wg              sync.WaitGroup
 	done            bool
@@ -96,7 +95,6 @@ func OpenReplaySession(
 		cancel:        cancel,
 		chunkdb:       db,
 		tx:            tx,
-		chunkCh:       make(chan database.ChunkOrError),
 		conversations: make(map[int64]*conversationReplayChunkStream),
 		stallDeadline: NewStallDeadline(config.StallTimeout, func() { cancel(ErrStall) }),
 		lastClaimedConversations: make(map[peerPair]int64),
@@ -229,13 +227,13 @@ func (s *ReplaySession) dispatchLoop() {
 		s.cancel(nil)
 	}()
 
-	go s.tx.GetAllChunks(s.ctx, s.chunkCh)
+	chunkCh := s.tx.GetAllChunks(s.ctx)
 
 	for {
 		select {
 		case <-s.Context().Done():
 			return
-		case chunkOrError, ok := <-s.chunkCh:
+		case chunkOrError, ok := <-chunkCh:
 			if !ok {
 				s.setDone(true)
 				return
