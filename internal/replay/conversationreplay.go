@@ -127,11 +127,21 @@ func (r *ConversationReplay) BeginRecv() error {
 			return err
 		}
 
-		r.chunkCh = r.session.ClaimConversation(
-			chunk.ConversationID,
-			r.serverRole,
-			r.clientRole,
-		)
+		r.chunkCh = r.session.ClaimConversation(chunk)
+
+		if r.chunkCh == nil {
+			r.session.logger.Debug(
+				"Retrying receive-flow match due to conflict (conversation already claimed)",
+				"SequenceNumber", chunk.SequenceNumber,
+				"ConversationID", chunk.ConversationID,
+				"FlowID", chunk.FlowID,
+				"ChunkNumber", chunk.ChunkNumber,
+				"Sender", chunk.Sender,
+				"Receiver", chunk.Receiver,
+				"clientRole", r.clientRole,
+				"serverRole", r.serverRole,
+			)
+		}
 	}
 
 	if err := r.advanceChunk(); err != nil {
@@ -229,13 +239,21 @@ func (r *ConversationReplay) Write(buf []byte) (int, error) {
 				return offset, err
 			}
 
-			r.chunkCh = r.session.ClaimConversation(
-				r.sendMatcher.MatchingChunk().ConversationID,
-				r.clientRole,
-				r.serverRole,
-			)
+			r.chunkCh = r.session.ClaimConversation(r.sendMatcher.MatchingChunk())
 
 			if r.chunkCh == nil {
+				r.session.logger.Debug(
+					"Retrying send-flow match due to conflict (conversation already claimed)",
+					"SequenceNumber", r.sendMatcher.MatchingChunk().SequenceNumber,
+					"ConversationID", r.sendMatcher.MatchingChunk().ConversationID,
+					"FlowID", r.sendMatcher.MatchingChunk().FlowID,
+					"ChunkNumber", r.sendMatcher.MatchingChunk().ChunkNumber,
+					"Sender", r.sendMatcher.MatchingChunk().Sender,
+					"Receiver", r.sendMatcher.MatchingChunk().Receiver,
+					"clientRole", r.clientRole,
+					"serverRole", r.serverRole,
+				)
+				r.sendMatcher.SetMinConversationID(r.sendMatcher.MatchingChunk().ConversationID + 1)
 				r.sendMatcher.ResetMatch()
 
 				err = r.sendMatcher.Match(false)
@@ -332,13 +350,22 @@ func (r *ConversationReplay) FinalizeWrite() error {
 				return err
 			}
 
-			r.chunkCh = r.session.ClaimConversation(
-				r.sendMatcher.MatchingChunk().ConversationID,
-				r.clientRole,
-				r.serverRole,
-			)
+			r.chunkCh = r.session.ClaimConversation(r.sendMatcher.MatchingChunk())
 
 			if r.chunkCh == nil {
+				r.session.logger.Debug(
+					"Retrying send-flow match due to conflict (conversation already claimed)",
+					"SequenceNumber", r.sendMatcher.MatchingChunk().SequenceNumber,
+					"ConversationID", r.sendMatcher.MatchingChunk().ConversationID,
+					"FlowID", r.sendMatcher.MatchingChunk().FlowID,
+					"ChunkNumber", r.sendMatcher.MatchingChunk().ChunkNumber,
+					"Sender", r.sendMatcher.MatchingChunk().Sender,
+					"Receiver", r.sendMatcher.MatchingChunk().Receiver,
+					"clientRole", r.clientRole,
+					"serverRole", r.serverRole,
+				)
+
+				r.sendMatcher.SetMinConversationID(r.sendMatcher.MatchingChunk().ConversationID + 1)
 				r.sendMatcher.ResetMatch()
 			} else {
 				break

@@ -46,8 +46,9 @@ type ReplaySession struct {
 	logger         *slog.Logger
 
 	// This is used to accelerate conversation claim loops in
-	// [ConversationReplay]. This cuts down the number of database queries on
-	// loop retries to a minimum.
+	// [ConversationReplay] when first conversation flow is a receive-flow.
+	// This cuts down the number of database queries on loop retries to a
+	// minimum.
 	lastClaimedConversations map[peerPair]int64
 }
 
@@ -129,7 +130,7 @@ func (s *ReplaySession) Cancel(cause error) {
 	s.cancel(cause)
 }
 
-// Claim a chunk channel for a conversation with given conversation ID. Each
+// Claim a chunk channel for a conversation ass0ciated with the passed chunk. Each
 // conversation's channel can be claimed only once. If successful, returns the
 // chunk channel. If the channel has already been claimed, returns nil.
 //
@@ -137,46 +138,43 @@ func (s *ReplaySession) Cancel(cause error) {
 // claimed conversation ID per sender-receiver pair. This is used for reducing
 // the number of database queries due to claim loop retries in
 // [ConversationReplay].
-func (s *ReplaySession) ClaimConversation(
-	conversationID int64,
-	sender string,
-	receiver string,
-) chan database.Chunk {
+func (s *ReplaySession) ClaimConversation(chunk *database.Chunk) chan database.Chunk {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
-	conversation := s.getConversation(conversationID)
+	conversation := s.getConversation(chunk.ConversationID)
+
+	s.logger.Debug(
+		"Attempting to claim conversation",
+		"conversationID", chunk.ConversationID,
+		"sender", chunk.Sender,
+		"receiver", chunk.Receiver,
+	)
 
 	if conversation.IsInUse() {
 		s.logger.Debug(
 			"Conversation is already claimed",
-			"conversationID",
-			conversationID,
-			"sender",
-			sender,
-			"receiver",
-			receiver,
+			"conversationID", chunk.ConversationID,
+			"sender", chunk.Sender,
+			"receiver", chunk.Receiver,
 		)
 		return nil
 	}
 
 	s.logger.Debug(
 		"Successfully claimed conversation",
-		"conversationID",
-		conversationID,
-		"sender",
-		sender,
-		"receiver",
-		receiver,
+		"conversationID", chunk.ConversationID,
+		"sender", chunk.Sender,
+		"receiver", chunk.Receiver,
 	)
 
 	conversation.SetInUse()
 
 	// Keep track of last claimed conversation ID for this pair of peers.
-	k := peerPair{Sender: sender, Receiver: receiver}
+	k := peerPair{Sender: chunk.Sender, Receiver: chunk.Receiver}
 	lastClaimedID := s.lastClaimedConversations[k]
 
-	s.lastClaimedConversations[k] = max(lastClaimedID, conversationID)
+	s.lastClaimedConversations[k] = max(lastClaimedID, chunk.ConversationID)
 
 	return conversation.ChunkChannel()
 }
@@ -401,14 +399,6 @@ func (s *ReplaySession) matchRecvFlow(sender string, receiver string) (*database
 		return nil, err
 	}
 
-	s.logger.Debug(
-		"Matching a receive-flow",
-		"MinSequenceNumber", sig.MinSequenceNumber,
-		"MinConversationID", sig.MinConversationID,
-		"Sender", sender,
-		"Receiver", receiver,
-	)
-
 	chunk, err := tx.MatchConversationByRecvSig(s.Context(), sig)
 	if err != nil {
 		tx.Rollback()
@@ -422,6 +412,10 @@ func (s *ReplaySession) matchRecvFlow(sender string, receiver string) (*database
 	if chunk != nil {
 		s.logger.Debug(
 			"Found matching receive-flow",
+			"MinSequenceNumber", sig.MinSequenceNumber,
+			"MinConversationID", sig.MinConversationID,
+			"Sender", sender,
+			"Receiver", receiver,
 			"SequenceNumber", chunk.SequenceNumber,
 			"ConversationID", chunk.ConversationID,
 			"FlowID", chunk.FlowID,
@@ -429,7 +423,13 @@ func (s *ReplaySession) matchRecvFlow(sender string, receiver string) (*database
 		return chunk, nil
 	}
 
-	s.logger.Debug("No matching receive-flow was found")
+	s.logger.Debug(
+		"No matching receive-flow was found",
+		"MinSequenceNumber", sig.MinSequenceNumber,
+		"MinConversationID", sig.MinConversationID,
+		"Sender", sender,
+		"Receiver", receiver,
+	)
 
 	return nil, ErrNoMatchingFlow
 }
@@ -451,10 +451,6 @@ func (i *replaySessionMatcherInterface) Match(sig database.SendFlowSignature) (*
 		defer i.session.mutex.Unlock()
 
 		sig.MinSequenceNumber = max(sig.MinSequenceNumber, i.session.sequenceNumber)
-		sig.MinConversationID = max(
-			sig.MinConversationID,
-			i.session.lastClaimedConversations[peerPair{Sender: sig.Sender, Receiver: sig.Receiver}]+1,
-		)
 	}()
 
 	i.session.logger.Debug(
@@ -468,12 +464,29 @@ func (i *replaySessionMatcherInterface) Match(sig database.SendFlowSignature) (*
 	)
 
 	chunk, err := i.tx.MatchConversationBySendSig(i.session.Context(), sig)
-	if err == nil {
+	if chunk != nil {
 		i.session.logger.Debug(
 			"Found a matching send-flow",
+			"MinSequenceNumber", sig.MinSequenceNumber,
+			"MinConversationID", sig.MinConversationID,
+			"Sender", sig.Sender,
+			"Receiver", sig.Receiver,
+			"ChunkNumber", sig.ChunkNumber,
+			"Final", sig.Final,
 			"SequenceNumber", chunk.SequenceNumber,
 			"ConversationID", chunk.ConversationID,
 			"FlowID", chunk.FlowID,
+		)
+	} else {
+		i.session.logger.Debug(
+			"Could not match send-flow",
+			"err", err,
+			"MinSequenceNumber", sig.MinSequenceNumber,
+			"MinConversationID", sig.MinConversationID,
+			"Sender", sig.Sender,
+			"Receiver", sig.Receiver,
+			"ChunkNumber", sig.ChunkNumber,
+			"Final", sig.Final,
 		)
 	}
 

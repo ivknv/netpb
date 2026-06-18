@@ -34,6 +34,7 @@ type SendFlowMatcher struct {
 	receiver           string
 	hasher             *xxh3.Hasher128
 	currentChunkSize   int
+	minConversationID  int64
 
 	matchingChunk *database.Chunk
 }
@@ -144,6 +145,7 @@ func (m *SendFlowMatcher) Match(eof bool) error {
 	hash := m.hasher.Sum128().Bytes()
 
 	chunk, err := m.matcherInterface.Match(database.SendFlowSignature{
+		MinConversationID: m.minConversationID,
 		ChunkNumber:       m.currentChunkNumber,
 		Sender:            m.sender,
 		Receiver:          m.receiver,
@@ -171,6 +173,14 @@ func (m *SendFlowMatcher) Match(eof bool) error {
 // Resets the currently matched chunk to nil
 func (m *SendFlowMatcher) ResetMatch() {
 	m.matchingChunk = nil
+}
+
+func (m *SendFlowMatcher) MinConversationID() int64 {
+	return m.minConversationID
+}
+
+func (m *SendFlowMatcher) SetMinConversationID(minConversationID int64) {
+	m.minConversationID = minConversationID
 }
 
 func (m *SendFlowMatcher) advance() {
