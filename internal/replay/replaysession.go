@@ -130,7 +130,7 @@ func (s *ReplaySession) Cancel(cause error) {
 	s.cancel(cause)
 }
 
-// Claim a chunk channel for a conversation ass0ciated with the passed chunk. Each
+// Claim a chunk channel for a conversation associated with the passed chunk. Each
 // conversation's channel can be claimed only once. If successful, returns the
 // chunk channel. If the channel has already been claimed, returns nil.
 //
