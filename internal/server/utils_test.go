@@ -2,14 +2,15 @@ package server
 
 import (
 	"context"
+	"encoding/hex"
 	"log/slog"
 	"net"
 	"os"
 	"testing"
 
 	"github.com/ivknv/netpb/pkg/database"
-	"github.com/zeebo/xxh3"
 	"github.com/lmittmann/tint"
+	"github.com/zeebo/xxh3"
 )
 
 func createSessionDB(dsn string, chunkSize int, chunks []database.Chunk) error {
@@ -57,7 +58,7 @@ func computeChunkHashes(chunks []database.Chunk) []database.Chunk {
 		hash := h.Sum128().Bytes()
 
 		output[i] = *chunk
-		output[i].HashSoFar = hash[:]
+		output[i].HashSoFar = hex.EncodeToString(hash[:])
 	}
 
 	return output

@@ -2,7 +2,9 @@ package record
 
 import (
 	"bytes"
+	"encoding/hex"
 	"errors"
+
 	"github.com/zeebo/xxh3"
 
 	"github.com/ivknv/netpb/pkg/database"
@@ -119,7 +121,7 @@ func (w *FlowWriter) flush(final bool) error {
 		Sender:              w.flowHeaders.Sender,
 		Receiver:            w.flowHeaders.Receiver,
 		Data:                w.buffer.Bytes(),
-		HashSoFar:           hash[:],
+		HashSoFar:           hex.EncodeToString(hash[:]),
 		Final:               final,
 		StartOfConversation: w.flowHeaders.StartOfConversation,
 	})

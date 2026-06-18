@@ -1,6 +1,7 @@
 package replay
 
 import (
+	"encoding/hex"
 	"errors"
 
 	"github.com/ivknv/netpb/pkg/database"
@@ -149,7 +150,7 @@ func (m *SendFlowMatcher) Match(eof bool) error {
 		ChunkNumber:       m.currentChunkNumber,
 		Sender:            m.sender,
 		Receiver:          m.receiver,
-		HashSoFar:         hash[:],
+		HashSoFar:         hex.EncodeToString(hash[:]),
 		Final:             eof,
 	})
 

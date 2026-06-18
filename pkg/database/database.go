@@ -61,7 +61,7 @@ type Chunk struct {
 	Sender              string // String that identifies the sender peer of this chunk/flow
 	Receiver            string // String that identifies the receiver peer of this chunk/flow
 	Data                []byte // Data that is carried by the chunk
-	HashSoFar           []byte // 128-bit rolling hash of all data up to this chunk
+	HashSoFar           string // hex-encoded 128-bit rolling hash of all data up to this chunk
 	Final               bool   // True if this is the last chunk in the flow
 	StartOfConversation bool   // True if this chunk belongs to the first flow of a conversation
 	EndOfConversation   bool   // True if this is the last chunk of the conversation
@@ -84,7 +84,7 @@ func (c Chunk) Equal(other Chunk) bool {
 		c.Sender == other.Sender &&
 		c.Receiver == other.Receiver &&
 		bytes.Equal(c.Data, other.Data) &&
-		bytes.Equal(c.HashSoFar, other.HashSoFar) &&
+		c.HashSoFar == other.HashSoFar &&
 		c.Final == other.Final &&
 		c.EndOfConversation == other.EndOfConversation &&
 		c.StartOfConversation == other.StartOfConversation
@@ -100,7 +100,7 @@ type SendFlowSignature struct {
 	ChunkNumber       int64  // Exact chunk number to match
 	Sender            string // Exact sender string to match
 	Receiver          string // Exact receiver string to match
-	HashSoFar         []byte // Rolling hash up to the current chunk to match
+	HashSoFar         string // Hex-encoded rolling hash up to the current chunk to match
 	Final             bool   // True if matched chunk must be final in the flow
 }
 
@@ -368,8 +368,8 @@ func (tx *ChunkDatabaseTx) Create(ctx context.Context) error {
 		sender      TEXT                NOT NULL,
 		receiver    TEXT                NOT NULL,
 		data        BLOB                NOT NULL  CHECK(length(data) == %d OR (length(data) <= %d AND final == 1)),
-		hash        BLOB                NOT NULL  CHECK(length(hash) == 16),
-		flowhash    BLOB                          CHECK(flowhash IS NULL OR length(flowhash) == 16),
+		hash        TEXT                NOT NULL  CHECK(length(hash) == 32),
+		flowhash    TEXT                          CHECK(flowhash IS NULL OR length(flowhash) == 32),
 		final       INTEGER             NOT NULL  CHECK(final IN (0, 1)),
 		startofconv INTEGER             NOT NULL  CHECK(startofconv IN (0, 1)),
 		endofconv   INTEGER             NOT NULL  CHECK(endofconv IN (0, 1))
@@ -546,7 +546,7 @@ func (tx *ChunkDatabaseTx) MatchConversationBySendSig(ctx context.Context, signa
 	defer rows.Close()
 
 	var firstCandidate *Chunk
-	var firstCandidateFlowHash []byte
+	var firstCandidateFlowHash string
 
 	for rows.Next() {
 		candidate := Chunk{
@@ -558,7 +558,7 @@ func (tx *ChunkDatabaseTx) MatchConversationBySendSig(ctx context.Context, signa
 			StartOfConversation: true,
 		}
 
-		var candidateFlowHash []byte
+		var candidateFlowHash string
 
 		err := rows.Scan(
 			&candidate.SequenceNumber,
@@ -580,7 +580,7 @@ func (tx *ChunkDatabaseTx) MatchConversationBySendSig(ctx context.Context, signa
 				break
 			}
 		} else {
-			if !bytes.Equal(candidateFlowHash, firstCandidateFlowHash) {
+			if candidateFlowHash != firstCandidateFlowHash {
 				return nil, ErrAmbiguousFlow
 			}
 		}

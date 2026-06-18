@@ -2,7 +2,7 @@ package record
 
 import (
 	"bytes"
-	"encoding/hex"
+	"strings"
 	"testing"
 
 	"github.com/ivknv/netpb/pkg/database"
@@ -16,7 +16,7 @@ type testFlowWriterOutput struct {
 func (o *testFlowWriterOutput) WriteChunk(chunk database.Chunk) error {
 	chunk.SequenceNumber = o.lastSequenceNumber + 1
 	chunk.Data = bytes.Clone(chunk.Data)
-	chunk.HashSoFar = bytes.Clone(chunk.HashSoFar)
+	chunk.HashSoFar = strings.Clone(chunk.HashSoFar)
 
 	o.chunks = append(o.chunks, chunk)
 	o.lastSequenceNumber = chunk.SequenceNumber
@@ -26,15 +26,6 @@ func (o *testFlowWriterOutput) WriteChunk(chunk database.Chunk) error {
 
 func (o *testFlowWriterOutput) Close() error {
 	return nil
-}
-
-func decodeHex(hexString string) []byte {
-	decoded, err := hex.DecodeString(hexString)
-	if err != nil {
-		panic(err)
-	}
-
-	return decoded
 }
 
 func TestChunkWriter(t *testing.T) {
@@ -65,7 +56,7 @@ func TestChunkWriter(t *testing.T) {
 					Sender:              "client",
 					Receiver:            "server",
 					Data:                []byte("some chu"),
-					HashSoFar:           decodeHex("223195634a70889222a35181a1451a4b"),
+					HashSoFar:           "223195634a70889222a35181a1451a4b",
 					Final:               false,
 					StartOfConversation: true,
 				},
@@ -77,7 +68,7 @@ func TestChunkWriter(t *testing.T) {
 					Sender:              "client",
 					Receiver:            "server",
 					Data:                []byte("nk of da"),
-					HashSoFar:           decodeHex("6692783c12adf0b88dd7f9633ebfc346"),
+					HashSoFar:           "6692783c12adf0b88dd7f9633ebfc346",
 					Final:               false,
 					StartOfConversation: true,
 				},
@@ -89,7 +80,7 @@ func TestChunkWriter(t *testing.T) {
 					Sender:              "client",
 					Receiver:            "server",
 					Data:                []byte("taanothe"),
-					HashSoFar:           decodeHex("a3757c7a0bcc6e2b30537456530c9559"),
+					HashSoFar:           "a3757c7a0bcc6e2b30537456530c9559",
 					Final:               false,
 					StartOfConversation: true,
 				},
@@ -101,7 +92,7 @@ func TestChunkWriter(t *testing.T) {
 					Sender:              "client",
 					Receiver:            "server",
 					Data:                []byte("r chunk "),
-					HashSoFar:           decodeHex("16152f21120807fcb2eadcbd8f6c0b9a"),
+					HashSoFar:           "16152f21120807fcb2eadcbd8f6c0b9a",
 					Final:               false,
 					StartOfConversation: true,
 				},
@@ -113,7 +104,7 @@ func TestChunkWriter(t *testing.T) {
 					Sender:              "client",
 					Receiver:            "server",
 					Data:                []byte("of data"),
-					HashSoFar:           decodeHex("ab5d0a124669670d01e67af4a018d6e7"),
+					HashSoFar:           "ab5d0a124669670d01e67af4a018d6e7",
 					Final:               true,
 					StartOfConversation: true,
 				},
