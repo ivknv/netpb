@@ -419,6 +419,7 @@ func (s *ReplaySession) matchRecvFlow(sender string, receiver string) (*database
 			"SequenceNumber", chunk.SequenceNumber,
 			"ConversationID", chunk.ConversationID,
 			"FlowID", chunk.FlowID,
+			"HashSoFar", chunk.HashSoFar,
 		)
 		return chunk, nil
 	}
@@ -460,6 +461,7 @@ func (i *replaySessionMatcherInterface) Match(sig database.SendFlowSignature) (*
 		"Sender", sig.Sender,
 		"Receiver", sig.Receiver,
 		"ChunkNumber", sig.ChunkNumber,
+		"HashSoFar", sig.HashSoFar,
 		"Final", sig.Final,
 	)
 
@@ -472,6 +474,7 @@ func (i *replaySessionMatcherInterface) Match(sig database.SendFlowSignature) (*
 			"Sender", sig.Sender,
 			"Receiver", sig.Receiver,
 			"ChunkNumber", sig.ChunkNumber,
+			"HashSoFar", sig.HashSoFar,
 			"Final", sig.Final,
 			"SequenceNumber", chunk.SequenceNumber,
 			"ConversationID", chunk.ConversationID,
@@ -486,6 +489,7 @@ func (i *replaySessionMatcherInterface) Match(sig database.SendFlowSignature) (*
 			"Sender", sig.Sender,
 			"Receiver", sig.Receiver,
 			"ChunkNumber", sig.ChunkNumber,
+			"HashSoFar", sig.HashSoFar,
 			"Final", sig.Final,
 		)
 	}
