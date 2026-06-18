@@ -230,7 +230,13 @@ func (c *conversation) mainloop() {
 
 			if slices.Contains(c.loopbackClient.roles, chunk.Receiver) {
 				if direction != base.FlowDirectionNone {
-					c.loopbackClient.cancel(ErrAmbiguousDirection)
+					c.loopbackClient.cancel(
+						fmt.Errorf(
+							"%w (SequenceNumber=%d)",
+							ErrAmbiguousDirection,
+							chunk.SequenceNumber,
+						),
+					)
 					return
 				}
 
@@ -240,13 +246,25 @@ func (c *conversation) mainloop() {
 			}
 
 			if direction == base.FlowDirectionNone {
-				c.loopbackClient.cancel(ErrNoClientRoleMatched)
+				c.loopbackClient.cancel(
+					fmt.Errorf(
+						"%w (SequenceNumber=%d)",
+						ErrNoClientRoleMatched,
+						chunk.SequenceNumber,
+					),
+				)
 				return
 			}
 
 			if conversationClient == nil {
 				if !chunk.StartOfConversation {
-					c.loopbackClient.cancel(ErrChunkInconsistency)
+					c.loopbackClient.cancel(
+						fmt.Errorf(
+							"%w (SequenceNumber=%d)",
+							ErrChunkInconsistency,
+							chunk.SequenceNumber,
+						),
+					)
 					return
 				}
 
@@ -263,7 +281,13 @@ func (c *conversation) mainloop() {
 			}
 
 			if conversationClient.Direction() & direction != direction {
-				c.loopbackClient.cancel(base.ErrMismatch)
+				c.loopbackClient.cancel(
+					fmt.Errorf(
+						"%w: direction mismatch (SequenceNumber=%d)",
+						base.ErrMismatch,
+						chunk.SequenceNumber,
+					),
+				)
 				return
 			}
 
@@ -287,7 +311,13 @@ func (c *conversation) mainloop() {
 				}
 
 				if !bytes.Equal(buf[:n], chunk.Data) {
-					c.loopbackClient.cancel(base.ErrMismatch)
+					c.loopbackClient.cancel(
+						fmt.Errorf(
+							"%w: received chunk doesn't match (SequenceNumber=%d)",
+							base.ErrMismatch,
+							chunk.SequenceNumber,
+						),
+					)
 					return
 				}
 			}
@@ -302,7 +332,13 @@ func (c *conversation) mainloop() {
 			}
 
 			if isDone != chunk.EndOfConversation {
-				c.loopbackClient.cancel(ErrChunkInconsistency)
+				c.loopbackClient.cancel(
+					fmt.Errorf(
+						"%w (SequenceNumber=%d)",
+						ErrChunkInconsistency,
+						chunk.SequenceNumber,
+					),
+				)
 				return
 			}
 
