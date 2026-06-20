@@ -12,7 +12,7 @@ import (
 )
 
 // Safe bet for maximum gRPC message size limit (1 MB)
-const maxFragmentSize int = 1024 * 1024
+const replayMaxFragmentSize int = 1024 * 1024
 
 // Represents flow direction (from client's perspective) expected by the replay server.
 // Direction can be checked as bit masks. Multiple directions can be allowed at
@@ -85,7 +85,7 @@ func (client *ConversationReplayClient) Write(buf []byte) (int, error) {
 	client.writeBuf.Write(buf)
 
 	var err error
-	if client.writeBuf.Len() >= maxFragmentSize {
+	if client.writeBuf.Len() >= replayMaxFragmentSize {
 		err = client.Flush(false)
 	}
 
@@ -114,7 +114,7 @@ func (client *ConversationReplayClient) Flush(eof bool) error {
 			return ErrUnexpectedSend
 		}
 
-		fragment := client.writeBuf.Next(maxFragmentSize)
+		fragment := client.writeBuf.Next(replayMaxFragmentSize)
 		isFinalFragment := eof && client.writeBuf.Len() == 0
 
 		if len(fragment) > 0 || isFinalFragment {

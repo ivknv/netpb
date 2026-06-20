@@ -6,12 +6,12 @@ import (
 	"testing"
 
 	"github.com/ivknv/netpb/pkg/database"
-	recordpb "github.com/ivknv/netpb/pkg/api/record/v1"
+	"github.com/ivknv/netpb/pkg/clients/base"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/local"
 )
 
-func setupRecordClient(t *testing.T, addr string) recordpb.RecordServiceClient {
+func setupRecordClient(t *testing.T, addr string, config base.RecordClientConfig) (*base.RecordClient, error) {
 	t.Helper()
 
 	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(local.NewCredentials()))
@@ -23,94 +23,62 @@ func setupRecordClient(t *testing.T, addr string) recordpb.RecordServiceClient {
 		_ = conn.Close()
 	})
 
-	return recordpb.NewRecordServiceClient(conn)
+	return base.StartRecordSession(conn, context.Background(), config)
 }
 
 func TestRecordServerRecording(t *testing.T) {
 	tmpDir := t.TempDir()
 	addr := setupTestServer(t, tmpDir)
-	client := setupRecordClient(t, addr)
 
-	ctx := context.Background()
+	chunkSize := 8
 
-	// First, we'll do a test recording
-	chunkSize := int64(8)
-	startResp, err := client.Start(ctx, &recordpb.StartRequest{
+	client, err := setupRecordClient(t, addr, base.RecordClientConfig{
 		SessionName: "test-session.db",
-		ChunkSize:   &chunkSize,
+		ChunkSize:   chunkSize,
 	})
 	if err != nil {
 		t.Fatalf("Start(): %v", err)
 	}
-	sessionID := startResp.SessionId
+
+	ctx := context.Background()
 
 	for _, conv := range testConversations {
-		convResp, err := client.NewConversation(
-			ctx,
-			&recordpb.NewConversationRequest{
-				SessionId: sessionID,
-			},
-		)
+		convClient, err := client.NewConversation(ctx)
 		if err != nil {
 			t.Fatalf("NewConversation(): %v", err)
 		}
-		conversationID := convResp.ConversationId
 
 		for _, flow := range conv.flows {
-			stream, err := client.RecordFlow(ctx)
+			flowRecorder, err := convClient.RecordFlow(ctx, flow.sender, flow.receiver)
 			if err != nil {
 				t.Fatalf("RecordFlow(): %v", err)
 			}
 
-			err = stream.Send(&recordpb.RecordFlowCommand{
-				Command: &recordpb.RecordFlowCommand_Headers{
-					Headers: &recordpb.FlowHeadersCommand{
-						SessionId:           sessionID,
-						ConversationId:      conversationID,
-						StartOfConversation: flow.start,
-						Sender:              flow.sender,
-						Receiver:            flow.receiver,
-					},
-				},
-			})
+			_, err = flowRecorder.Write([]byte(flow.data))
 			if err != nil {
-				t.Fatalf("RecordFlow.Send(headers): %v", err)
+				t.Fatalf("flowRecorder.Write(): %v", err)
 			}
 
-			err = stream.Send(&recordpb.RecordFlowCommand{
-				Command: &recordpb.RecordFlowCommand_Record{
-					Record: &recordpb.RecordChunkCommand{
-						Chunk: []byte(flow.data),
-					},
-				},
-			})
+			err = flowRecorder.Close()
 			if err != nil {
-				t.Fatalf("RecordFlow.Send(record): %v", err)
-			}
-
-			_, err = stream.CloseAndRecv()
-			if err != nil {
-				t.Fatalf("RecordFlow.CloseAndRecv(): %v", err)
+				t.Fatalf("RecordFlow.Close(): %v", err)
 			}
 		}
 
-		_, err = client.EndConversation(ctx, &recordpb.EndConversationRequest{
-			SessionId:      sessionID,
-			ConversationId: conversationID,
-		})
+		err = convClient.End(ctx)
 		if err != nil {
-			t.Fatalf("EndConversation(): %v", err)
+			t.Fatalf("End(): %v", err)
 		}
 	}
 
-	_, err = client.Save(ctx, &recordpb.SaveRequest{SessionId: sessionID})
+	err = client.Save(ctx)
 	if err != nil {
 		t.Fatalf("Save(): %v", err)
 	}
 
 	// Now check the database contents
 	dbPath := filepath.Join(tmpDir, "test-session.db")
-	db, err := database.OpenChunkDatabase(context.Background(), dbPath, int(chunkSize))
+	db, err := database.OpenChunkDatabase(context.Background(), dbPath, chunkSize)
 	if err != nil {
 		t.Fatalf("OpenChunkDatabase(): %v", err)
 	}
