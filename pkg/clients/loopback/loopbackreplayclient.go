@@ -213,6 +213,16 @@ func (c *conversationReplayHandle) mainloop() {
 		}
 	}()
 
+	cancel := func(chunk *database.Chunk, err error) {
+		c.loopbackClient.cancel(
+			fmt.Errorf(
+				"LoopbackReplayClient (SequenceNumber=%d): %w",
+				chunk.SequenceNumber,
+				err,
+			),
+		)
+	}
+
 	for {
 		select {
 		case <-c.loopbackClient.sessionCtx.Done():
@@ -230,13 +240,7 @@ func (c *conversationReplayHandle) mainloop() {
 
 			if slices.Contains(c.loopbackClient.roles, chunk.Receiver) {
 				if direction != base.FlowDirectionNone {
-					c.loopbackClient.cancel(
-						fmt.Errorf(
-							"%w (SequenceNumber=%d)",
-							ErrAmbiguousDirection,
-							chunk.SequenceNumber,
-						),
-					)
+					cancel(&chunk, ErrAmbiguousDirection)
 					return
 				}
 
@@ -246,25 +250,13 @@ func (c *conversationReplayHandle) mainloop() {
 			}
 
 			if direction == base.FlowDirectionNone {
-				c.loopbackClient.cancel(
-					fmt.Errorf(
-						"%w (SequenceNumber=%d)",
-						ErrNoClientRoleMatched,
-						chunk.SequenceNumber,
-					),
-				)
+				cancel(&chunk, ErrNoClientRoleMatched)
 				return
 			}
 
 			if conversationClient == nil {
 				if !chunk.StartOfConversation {
-					c.loopbackClient.cancel(
-						fmt.Errorf(
-							"%w (SequenceNumber=%d)",
-							ErrChunkInconsistency,
-							chunk.SequenceNumber,
-						),
-					)
+					cancel(&chunk, ErrChunkInconsistency)
 					return
 				}
 
@@ -275,49 +267,37 @@ func (c *conversationReplayHandle) mainloop() {
 					serverRole,
 				)
 				if err != nil {
-					c.loopbackClient.cancel(err)
+					cancel(&chunk, err)
 					return
 				}
 			}
 
 			if conversationClient.Direction()&direction != direction {
-				c.loopbackClient.cancel(
-					fmt.Errorf(
-						"%w: direction mismatch (SequenceNumber=%d)",
-						base.ErrMismatch,
-						chunk.SequenceNumber,
-					),
-				)
+				cancel(&chunk, fmt.Errorf("%w: direction mismatch", ErrAmbiguousDirection))
 				return
 			}
 
 			switch direction {
 			case base.FlowDirectionSend:
 				if _, err := conversationClient.Write(chunk.Data); err != nil {
-					c.loopbackClient.cancel(err)
+					cancel(&chunk, err)
 					return
 				}
 
 				if err := conversationClient.Flush(chunk.Final); err != nil {
-					c.loopbackClient.cancel(err)
+					cancel(&chunk, err)
 					return
 				}
 			case base.FlowDirectionRecv:
 				buf := make([]byte, len(chunk.Data))
 				n, err := conversationClient.Read(buf)
 				if err != nil && err != io.EOF {
-					c.loopbackClient.cancel(err)
+					cancel(&chunk, err)
 					return
 				}
 
 				if !bytes.Equal(buf[:n], chunk.Data) {
-					c.loopbackClient.cancel(
-						fmt.Errorf(
-							"%w: received chunk doesn't match (SequenceNumber=%d)",
-							base.ErrMismatch,
-							chunk.SequenceNumber,
-						),
-					)
+					cancel(&chunk, fmt.Errorf("%w: received chunk doesn't match", base.ErrMismatch))
 					return
 				}
 			}
@@ -332,13 +312,7 @@ func (c *conversationReplayHandle) mainloop() {
 			}
 
 			if isDone != chunk.EndOfConversation {
-				c.loopbackClient.cancel(
-					fmt.Errorf(
-						"%w (SequenceNumber=%d)",
-						ErrChunkInconsistency,
-						chunk.SequenceNumber,
-					),
-				)
+				cancel(&chunk, ErrChunkInconsistency)
 				return
 			}
 
