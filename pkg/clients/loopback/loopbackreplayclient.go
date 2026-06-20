@@ -22,14 +22,14 @@ import (
 // Input chunks are all the chunks from the pre-recorded session, not just the
 // ones matching the client roles.
 type LoopbackReplayClient struct {
-	sessionCtx    context.Context
-	cancel context.CancelCauseFunc
+	sessionCtx context.Context
+	cancel     context.CancelCauseFunc
 
 	mutex sync.Mutex
 	wg    sync.WaitGroup
 
 	replayClient  *base.ReplayClient
-	conversations map[int64]*conversation
+	conversations map[int64]*conversationReplayHandle
 
 	roles []string
 }
@@ -77,7 +77,7 @@ func StartLoopbackReplay(
 		sessionCtx:    sessionCtx,
 		cancel:        cancel,
 		replayClient:  client,
-		conversations: make(map[int64]*conversation),
+		conversations: make(map[int64]*conversationReplayHandle),
 		roles:         config.Roles,
 	}, nil
 }
@@ -100,14 +100,14 @@ func StartLoopbackReplay(
 //   - [base.ErrMismatch] when a chunk mismatch is detected.
 //   - [base.ErrSessionNotFound] when the replay session is not active.
 //   - [ErrAmbiguousDirection] when flow direction is ambiguous because of
-//    misconfigured client roles (sender and seceiver fields both match
-//    configured client roles).
+//     misconfigured client roles (sender and seceiver fields both match
+//     configured client roles).
 //   - [ErrNoClientRoleMatched] when neither chunk's sender nor receiver fields
-//    match any of configured client roles.
+//     match any of configured client roles.
 //   - [ErrChunkInconsistency] when an inconsistency is detected in the input
-//    chunk (e.g. unexpected value of [database.Chunk.StartOfConversation]),
-//    this means the chunk is invalid. Only some inconsistencies are detected
-//    and reported.
+//     chunk (e.g. unexpected value of [database.Chunk.StartOfConversation]),
+//     this means the chunk is invalid. Only some inconsistencies are detected
+//     and reported.
 //   - other gRPC errors.
 func (client *LoopbackReplayClient) Step(ctx context.Context, chunk database.Chunk) error {
 	conv := client.getOrMakeConversation(chunk.ConversationID)
@@ -163,20 +163,20 @@ func (client *LoopbackReplayClient) Close() error {
 	return nil
 }
 
-type conversation struct {
+type conversationReplayHandle struct {
 	id             int64
 	loopbackClient *LoopbackReplayClient
 	inputCh        chan database.Chunk
 	ackCh          chan struct{}
 }
 
-func (client *LoopbackReplayClient) getOrMakeConversation(conversationID int64) *conversation {
+func (client *LoopbackReplayClient) getOrMakeConversation(conversationID int64) *conversationReplayHandle {
 	client.mutex.Lock()
 	defer client.mutex.Unlock()
 
 	conv, ok := client.conversations[conversationID]
 	if !ok {
-		conv = &conversation{
+		conv = &conversationReplayHandle{
 			id:             conversationID,
 			loopbackClient: client,
 			inputCh:        make(chan database.Chunk),
@@ -197,7 +197,7 @@ func (client *LoopbackReplayClient) deleteConversation(conversationID int64) {
 	delete(client.conversations, conversationID)
 }
 
-func (c *conversation) mainloop() {
+func (c *conversationReplayHandle) mainloop() {
 	defer func() {
 		if r := recover(); r != nil {
 			c.loopbackClient.cancel(fmt.Errorf("panic: %v\n%s", r, debug.Stack()))
@@ -280,7 +280,7 @@ func (c *conversation) mainloop() {
 				}
 			}
 
-			if conversationClient.Direction() & direction != direction {
+			if conversationClient.Direction()&direction != direction {
 				c.loopbackClient.cancel(
 					fmt.Errorf(
 						"%w: direction mismatch (SequenceNumber=%d)",

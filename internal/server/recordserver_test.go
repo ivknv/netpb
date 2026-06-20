@@ -7,11 +7,12 @@ import (
 
 	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/clients/base"
+	"github.com/ivknv/netpb/pkg/clients/loopback"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/local"
 )
 
-func setupRecordClient(t *testing.T, addr string, config base.RecordClientConfig) (*base.RecordClient, error) {
+func setupRecordClient(t *testing.T, addr string, config base.RecordClientConfig) (*loopback.LoopbackRecordClient, error) {
 	t.Helper()
 
 	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(local.NewCredentials()))
@@ -23,7 +24,7 @@ func setupRecordClient(t *testing.T, addr string, config base.RecordClientConfig
 		_ = conn.Close()
 	})
 
-	return base.StartRecordSession(conn, context.Background(), config)
+	return loopback.StartLoopbackRecord(context.Background(), conn, config)
 }
 
 func TestRecordServerRecording(t *testing.T) {
@@ -40,40 +41,23 @@ func TestRecordServerRecording(t *testing.T) {
 		t.Fatalf("Start(): %v", err)
 	}
 
+	t.Cleanup(func() {
+		client.Cancel(context.Background())
+		client.Close()
+	})
+
 	ctx := context.Background()
 
-	for _, conv := range testConversations {
-		convClient, err := client.NewConversation(ctx)
+	for _, chunk := range testPlaybook {
+		err := client.Step(ctx, chunk)
 		if err != nil {
-			t.Fatalf("NewConversation(): %v", err)
-		}
-
-		for _, flow := range conv.flows {
-			flowRecorder, err := convClient.RecordFlow(ctx, flow.sender, flow.receiver)
-			if err != nil {
-				t.Fatalf("RecordFlow(): %v", err)
-			}
-
-			_, err = flowRecorder.Write([]byte(flow.data))
-			if err != nil {
-				t.Fatalf("flowRecorder.Write(): %v", err)
-			}
-
-			err = flowRecorder.Close()
-			if err != nil {
-				t.Fatalf("RecordFlow.Close(): %v", err)
-			}
-		}
-
-		err = convClient.End(ctx)
-		if err != nil {
-			t.Fatalf("End(): %v", err)
+			t.Fatalf("client.Step(): %v", err)
 		}
 	}
 
 	err = client.Save(ctx)
 	if err != nil {
-		t.Fatalf("Save(): %v", err)
+		t.Fatalf("client.Save(): %v", err)
 	}
 
 	// Now check the database contents
@@ -91,100 +75,23 @@ func TestRecordServerRecording(t *testing.T) {
 	defer tx.Rollback()
 
 	ch := tx.GetAllChunks(context.Background())
+	chunkCount := 0
 
-	var allChunks []database.Chunk
-	for ce := range ch {
-		if ce.Err != nil {
-			t.Fatalf("GetAllChunks(): %v", ce.Err)
-		}
-		allChunks = append(allChunks, *ce.Chunk)
-	}
-
-	convChunks := make(map[int64][]database.Chunk)
-	var convIDsInOrder []int64
-	for _, c := range allChunks {
-		if _, ok := convChunks[c.ConversationID]; !ok {
-			convIDsInOrder = append(convIDsInOrder, c.ConversationID)
-		}
-		convChunks[c.ConversationID] = append(convChunks[c.ConversationID], c)
-	}
-
-	if len(convIDsInOrder) != len(testConversations) {
-		t.Fatalf("expected %d conversations, got %d", len(testConversations), len(convIDsInOrder))
-	}
-
-	for ci, convID := range convIDsInOrder {
-		expectedConv := testConversations[ci]
-		convChunk := convChunks[convID]
-
-		flowChunks := make(map[int64][]database.Chunk)
-		var flowIDsInOrder []int64
-		for _, c := range convChunk {
-			if _, ok := flowChunks[c.FlowID]; !ok {
-				flowIDsInOrder = append(flowIDsInOrder, c.FlowID)
-			}
-			flowChunks[c.FlowID] = append(flowChunks[c.FlowID], c)
+	for storedChunk := range ch {
+		if storedChunk.Err != nil {
+			t.Fatalf("GetAllChunks(): %v", storedChunk.Err)
 		}
 
-		if len(flowIDsInOrder) != len(expectedConv.flows) {
-			t.Fatalf("conversation %d: expected %d flows, got %d", ci+1, len(expectedConv.flows), len(flowIDsInOrder))
+		chunkCount++
+
+		if chunkCount > len(testPlaybook) {
+			t.Fatalf("store more chunks (%d) than recorded (%d)", chunkCount, len(testPlaybook))
 		}
 
-		for fi, flowID := range flowIDsInOrder {
-			chunks := flowChunks[flowID]
-			expectedFlow := expectedConv.flows[fi]
+		expectedChunk := testPlaybook[chunkCount - 1]
 
-			var data []byte
-			for _, c := range chunks {
-				data = append(data, c.Data...)
-			}
-			if string(data) != expectedFlow.data {
-				t.Errorf(
-					"conversation %d, flow %d (%s->%s): data mismatch",
-					ci+1,
-					fi+1,
-					expectedFlow.sender,
-					expectedFlow.receiver,
-				)
-			}
-
-			if chunks[0].Sender != expectedFlow.sender {
-				t.Errorf(
-					"conversation %d, flow %d: sender expected %q, got %q",
-					ci+1,
-					fi+1,
-					expectedFlow.sender,
-					chunks[0].Sender,
-				)
-			}
-			if chunks[0].Receiver != expectedFlow.receiver {
-				t.Errorf(
-					"conversation %d, flow %d: receiver expected %q, got %q",
-					ci+1,
-					fi+1,
-					expectedFlow.receiver,
-					chunks[0].Receiver,
-				)
-			}
-			if chunks[0].StartOfConversation != expectedFlow.start {
-				t.Errorf(
-					"conversation %d, flow %d: startofconv expected %v, got %v",
-					ci+1,
-					fi+1,
-					expectedFlow.start,
-					chunks[0].StartOfConversation,
-				)
-			}
-			if !chunks[len(chunks)-1].Final {
-				t.Errorf(
-					"conversation %d, flow %d: last chunk not marked final",
-					ci+1,
-					fi+1,
-				)
-			}
-			if fi == len(flowIDsInOrder)-1 && !chunks[len(chunks)-1].EndOfConversation {
-				t.Errorf("conversation %d: last flow not marked endofconv", ci+1)
-			}
+		if !storedChunk.Chunk.Equal(expectedChunk) {
+			t.Fatalf("Stored chunk %d doesn't match the expected", storedChunk.Chunk.SequenceNumber)
 		}
 	}
 }
