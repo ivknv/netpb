@@ -294,6 +294,11 @@ func (s *ReplaySession) ChunkSize() int {
 	return s.chunkdb.ChunkSize
 }
 
+// Get the stall timeout that is used within the replayed session.
+func (s *ReplaySession) StallTimeout() time.Duration {
+	return s.stallDeadline.Timeout()
+}
+
 func (s *ReplaySession) dispatchLoop() {
 	// This is the heart of the whole replay session.
 	// Here we distribute chunks in a strict order of the recorded session to

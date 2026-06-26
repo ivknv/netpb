@@ -91,3 +91,8 @@ func (sd *StallDeadline) Unstall() {
 		sd.timer = nil
 	}
 }
+
+// Returns the stall deadline timeout.
+func (sd *StallDeadline) Timeout() time.Duration {
+	return sd.timeout
+}

@@ -166,6 +166,9 @@ func (s *replayServer) GetReplaySessionStatus(
 	if session.IsDone() {
 		return replayapi.GetReplaySessionStatus200JSONResponse{
 			Status: replayapi.Success,
+			SequenceNumber: session.SequenceNumber(),
+			ChunkSize: int64(session.ChunkSize()),
+			StallTimeoutMs: session.StallTimeout().Milliseconds(),
 		}, nil
 	} else if session.Context().Err() != nil {
 		errorObj := convertReplayError(context.Cause(session.Context()))
@@ -173,11 +176,17 @@ func (s *replayServer) GetReplaySessionStatus(
 		return replayapi.GetReplaySessionStatus200JSONResponse{
 			Status: replayapi.Failed,
 			Error:  &errorObj,
+			SequenceNumber: session.SequenceNumber(),
+			ChunkSize: int64(session.ChunkSize()),
+			StallTimeoutMs: session.StallTimeout().Milliseconds(),
 		}, nil
 	}
 
 	return replayapi.GetReplaySessionStatus200JSONResponse{
 		Status: replayapi.InProgress,
+		SequenceNumber: session.SequenceNumber(),
+		ChunkSize: int64(session.ChunkSize()),
+		StallTimeoutMs: session.StallTimeout().Milliseconds(),
 	}, nil
 }
 

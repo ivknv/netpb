@@ -75,8 +75,17 @@ type ReplayConversationResponse struct {
 
 // ReplaySessionStatus Current status of a replay session
 type ReplaySessionStatus struct {
+	// ChunkSize Chunk size used by the replay session (in bytes)
+	ChunkSize int64 `json:"chunk_size"`
+
 	// Error Object that contains an error code and description
 	Error *externalRef0.Error `json:"error,omitempty"`
+
+	// SequenceNumber Sequence number the replay session is currently at
+	SequenceNumber int64 `json:"sequence_number"`
+
+	// StallTimeoutMs Stall timeout that was configured for the replay session (in milliseconds)
+	StallTimeoutMs int64 `json:"stall_timeout_ms"`
 
 	// Status Current status
 	Status ReplaySessionStatusStatus `json:"status"`

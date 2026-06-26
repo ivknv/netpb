@@ -366,7 +366,7 @@ components:
     ReplaySessionStatus:
       description: Current status of a replay session
       type: object
-      required: [status]
+      required: [status, chunk_size, stall_timeout_ms, sequence_number]
       properties:
         status:
           description: Current status
@@ -375,6 +375,21 @@ components:
         error:
           description: Error that caused the session to fail (included only when status is "failed")
           $ref: "../common/common.yaml#/components/schemas/Error"
+        chunk_size:
+          description: Chunk size used by the replay session (in bytes)
+          type: integer
+          format: int64
+          minimum: 0
+        stall_timeout_ms:
+          description: Stall timeout that was configured for the replay session (in milliseconds)
+          type: integer
+          format: int64
+          minimum: 0
+        sequence_number:
+          description: Sequence number the replay session is currently at
+          type: integer
+          format: int64
+          minimum: 0
       examples:
         Success:
           description: Replay session has succeeded and is now done
