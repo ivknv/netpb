@@ -26,8 +26,8 @@ type Server struct {
 }
 
 func NewServer(config config.ServerConfig) *Server {
-	recordSrv := newRecordServer(config.SessionDirectoryPath)
-	replaySrv := newReplayServer(config.SessionDirectoryPath, config.Logger)
+	recordSrv := newRecordServer(config.PlaybookDirectoryPath)
+	replaySrv := newReplayServer(config.PlaybookDirectoryPath, config.Logger)
 
 	strictRecordHandler := recordapi.NewStrictHandler(recordSrv, nil)
 	strictReplayHandler := replayapi.NewStrictHandler(replaySrv, nil)

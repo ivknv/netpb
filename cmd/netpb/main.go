@@ -12,7 +12,6 @@ import (
 	"github.com/lmittmann/tint"
 )
 
-
 func serve(listenAddress string, port int, outputDir string) {
 	logger := slog.New(tint.NewHandler(os.Stderr, &tint.Options{})).With("service", "http/server")
 	logger.Info("Starting the server", "host", listenAddress, "port", port, "sessionDirectory", outputDir)
@@ -25,8 +24,8 @@ func serve(listenAddress string, port int, outputDir string) {
 	}
 
 	config := config.ServerConfig{
-		SessionDirectoryPath: outputDir,
-		Logger: logger,
+		PlaybookDirectoryPath: outputDir,
+		Logger:                logger,
 	}
 	server := httpserver.NewServer(config)
 

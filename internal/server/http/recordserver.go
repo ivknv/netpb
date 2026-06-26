@@ -15,8 +15,8 @@ import (
 )
 
 type recordServer struct {
-	sessionDirectoryPath string
-	mutex                sync.Mutex
+	playbookDirectoryPath string
+	mutex                 sync.Mutex
 
 	recordSessions map[int64]*record.RecordSession
 	lastSessionID  int64
@@ -28,10 +28,10 @@ var _ recordapi.StrictServerInterface = (*recordServer)(nil)
 // explicit chunk size is configured.
 const defaultChunkSize int = 32 * 1024
 
-func newRecordServer(sessionDirectoryPath string) *recordServer {
+func newRecordServer(playbookDirectoryPath string) *recordServer {
 	return &recordServer{
-		sessionDirectoryPath: sessionDirectoryPath,
-		recordSessions:       make(map[int64]*record.RecordSession),
+		playbookDirectoryPath: playbookDirectoryPath,
+		recordSessions:        make(map[int64]*record.RecordSession),
 	}
 }
 
@@ -67,7 +67,7 @@ func (s *recordServer) StartRecordSession(
 		}, nil
 	}
 
-	dbPath := path.Join(s.sessionDirectoryPath, req.Params.PlaybookName)
+	dbPath := path.Join(s.playbookDirectoryPath, req.Params.PlaybookName)
 	dbUri := fmt.Sprintf("file:%s?mode=rwc", url.QueryEscape(dbPath))
 
 	chunkSize := defaultChunkSize

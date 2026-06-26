@@ -66,7 +66,7 @@ func setupTestServer(t *testing.T, tmpDir string) string {
 	t.Helper()
 
 	config := config.ServerConfig{
-		SessionDirectoryPath: tmpDir,
+		PlaybookDirectoryPath: tmpDir,
 		Logger:               slog.New(
 			tint.NewHandler(
 				os.Stdout,

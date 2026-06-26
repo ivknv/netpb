@@ -21,20 +21,20 @@ import (
 )
 
 type replayServer struct {
-	sessionDirectoryPath string
-	mutex                sync.Mutex
-	replaySessions       map[int64]*replay.ReplaySession
-	lastSessionID        int64
-	logger               *slog.Logger
+	playbookDirectoryPath string
+	mutex                 sync.Mutex
+	replaySessions        map[int64]*replay.ReplaySession
+	lastSessionID         int64
+	logger                *slog.Logger
 }
 
 var _ replayapi.StrictServerInterface = (*replayServer)(nil)
 
-func newReplayServer(sessionDirectoryPath string, logger *slog.Logger) *replayServer {
+func newReplayServer(playbookDirectoryPath string, logger *slog.Logger) *replayServer {
 	return &replayServer{
-		sessionDirectoryPath: sessionDirectoryPath,
-		replaySessions:       make(map[int64]*replay.ReplaySession),
-		logger:               logger,
+		playbookDirectoryPath: playbookDirectoryPath,
+		replaySessions:        make(map[int64]*replay.ReplaySession),
+		logger:                logger,
 	}
 }
 
@@ -70,7 +70,7 @@ func (s *replayServer) StartReplaySession(
 		}, nil
 	}
 
-	dbPath := path.Join(s.sessionDirectoryPath, req.Params.PlaybookName)
+	dbPath := path.Join(s.playbookDirectoryPath, req.Params.PlaybookName)
 	dbUri := fmt.Sprintf("file:%s?mode=ro", url.QueryEscape(dbPath))
 
 	sessionID := s.reserveSessionID()
@@ -165,27 +165,27 @@ func (s *replayServer) GetReplaySessionStatus(
 
 	if session.IsDone() {
 		return replayapi.GetReplaySessionStatus200JSONResponse{
-			Status: replayapi.Success,
+			Status:         replayapi.Success,
 			SequenceNumber: session.SequenceNumber(),
-			ChunkSize: int64(session.ChunkSize()),
+			ChunkSize:      int64(session.ChunkSize()),
 			StallTimeoutMs: session.StallTimeout().Milliseconds(),
 		}, nil
 	} else if session.Context().Err() != nil {
 		errorObj := convertReplayError(context.Cause(session.Context()))
 
 		return replayapi.GetReplaySessionStatus200JSONResponse{
-			Status: replayapi.Failed,
-			Error:  &errorObj,
+			Status:         replayapi.Failed,
+			Error:          &errorObj,
 			SequenceNumber: session.SequenceNumber(),
-			ChunkSize: int64(session.ChunkSize()),
+			ChunkSize:      int64(session.ChunkSize()),
 			StallTimeoutMs: session.StallTimeout().Milliseconds(),
 		}, nil
 	}
 
 	return replayapi.GetReplaySessionStatus200JSONResponse{
-		Status: replayapi.InProgress,
+		Status:         replayapi.InProgress,
 		SequenceNumber: session.SequenceNumber(),
-		ChunkSize: int64(session.ChunkSize()),
+		ChunkSize:      int64(session.ChunkSize()),
 		StallTimeoutMs: session.StallTimeout().Milliseconds(),
 	}, nil
 }
