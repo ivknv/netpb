@@ -68,19 +68,13 @@ func (o *recordSessionFlowWriterOutput) Close() error {
 // Returns a database error if the database cannot be opened, a transaction
 // cannot be started, or the schema cannot be created.
 func OpenRecordSession(ctx context.Context, dbPath string, chunkSize int) (*RecordSession, error) {
-	db, err := database.OpenChunkDatabase(ctx, dbPath, chunkSize)
+	db, err := database.OpenChunkDatabase(ctx, dbPath, chunkSize, true)
 	if err != nil {
 		return nil, err
 	}
 
 	tx, err := db.Begin()
 	if err != nil {
-		db.Close()
-		return nil, err
-	}
-
-	if err := tx.Create(ctx); err != nil {
-		tx.Rollback()
 		db.Close()
 		return nil, err
 	}

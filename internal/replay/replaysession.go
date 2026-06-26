@@ -91,7 +91,7 @@ func OpenReplaySession(
 
 	config.Logger.Info("Opening replay session", "dbPath", dbPath)
 
-	db, err := database.OpenChunkDatabase(ctx, dbPath, 0)
+	db, err := database.OpenChunkDatabase(ctx, dbPath, 0, false)
 	if err != nil {
 		config.Logger.Error("OpenChunkDatabase", "dbPath", dbPath, "err", err)
 
@@ -443,16 +443,11 @@ func (s *ReplaySession) setDone() {
 }
 
 func (s *ReplaySession) makeSendFlowMatcher(sender string, receiver string) (*SendFlowMatcher, error) {
-	tx, err := s.chunkdb.Begin()
-	if err != nil {
-		return nil, err
-	}
-
 	return NewSendFlowMatcher(
 		sender,
 		receiver,
 		s.chunkdb.ChunkSize,
-		newReplaySessionMatcherInterface(s, tx),
+		&replaySessionMatcherInterface{session: s},
 	), nil
 }
 
@@ -519,7 +514,6 @@ type peerPair struct {
 }
 
 type replaySessionMatcherInterface struct {
-	tx      *database.ChunkDatabaseTx
 	session *ReplaySession
 }
 
@@ -542,7 +536,12 @@ func (i *replaySessionMatcherInterface) Match(sig database.SendFlowSignature) (*
 		"Final", sig.Final,
 	)
 
-	chunk, err := i.tx.MatchConversationBySendSig(i.session.Context(), sig)
+	tx, err := i.session.chunkdb.Begin()
+	if err != nil {
+		return nil, err
+	}
+
+	chunk, err := tx.MatchConversationBySendSig(i.session.Context(), sig)
 	if chunk != nil {
 		i.session.logger.Debug(
 			"Found a matching send-flow",
@@ -571,15 +570,15 @@ func (i *replaySessionMatcherInterface) Match(sig database.SendFlowSignature) (*
 		)
 	}
 
+	if err := tx.Rollback(); err != nil {
+		return nil, err
+	}
+
 	return chunk, err
 }
 
 func (i *replaySessionMatcherInterface) Close() error {
-	return i.tx.Rollback()
-}
-
-func newReplaySessionMatcherInterface(session *ReplaySession, tx *database.ChunkDatabaseTx) *replaySessionMatcherInterface {
-	return &replaySessionMatcherInterface{session: session, tx: tx}
+	return nil
 }
 
 type conversationReplayChunkStream struct {

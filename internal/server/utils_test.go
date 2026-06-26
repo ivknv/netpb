@@ -19,7 +19,7 @@ import (
 func createSessionDB(dsn string, chunkSize int, chunks []database.Chunk) error {
 	ctx := context.Background()
 
-	db, err := database.OpenChunkDatabase(ctx, dsn, chunkSize)
+	db, err := database.OpenChunkDatabase(ctx, dsn, chunkSize, true)
 	if err != nil {
 		return err
 	}
@@ -27,11 +27,6 @@ func createSessionDB(dsn string, chunkSize int, chunks []database.Chunk) error {
 
 	tx, err := db.Begin()
 	if err != nil {
-		return err
-	}
-
-	if err := tx.Create(ctx); err != nil {
-		tx.Rollback()
 		return err
 	}
 

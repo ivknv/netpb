@@ -54,7 +54,7 @@ func TestRecordServer(t *testing.T) {
 
 	// Now check the database contents
 	dbPath := filepath.Join(tmpDir, "test-session.db")
-	db, err := database.OpenChunkDatabase(context.Background(), dbPath, chunkSize)
+	db, err := database.OpenChunkDatabase(context.Background(), dbPath, chunkSize, false)
 	if err != nil {
 		t.Fatalf("OpenChunkDatabase(): %v", err)
 	}

@@ -26,16 +26,6 @@ type ChunkDatabase struct {
 	ChunkSize int
 
 	db *sql.DB
-}
-
-// [ChunkDatabaseTx] is a database transaction. All read and write operations
-// on chunks happen within a transaction.
-//
-// [ChunkDatabaseTx] is not safe for concurrent use.
-type ChunkDatabaseTx struct {
-	msgdb *ChunkDatabase
-
-	tx *sql.Tx
 
 	addChunkStmt                    *sql.Stmt
 	finalizeFlowStmt                *sql.Stmt
@@ -45,6 +35,16 @@ type ChunkDatabaseTx struct {
 	getAllChunksStmt                *sql.Stmt
 	getChunkStmt                    *sql.Stmt
 	getChunkCountStmt               *sql.Stmt
+}
+
+// [ChunkDatabaseTx] is a database transaction. All read and write operations
+// on chunks happen within a transaction.
+//
+// [ChunkDatabaseTx] is not safe for concurrent use.
+type ChunkDatabaseTx struct {
+	chunkdb *ChunkDatabase
+
+	tx *sql.Tx
 }
 
 // [Chunk] represents a single fixed-size data unit within a flow. Every chunk
@@ -157,13 +157,14 @@ func getChunkSizeFromMetadata(ctx context.Context, db *sql.DB) (int, error) {
 // Opens a SQLite database at the given path. If the database already contains
 // chunk metadata, the chunk size from that metadata is used instead of
 // defaultChunkSize. Otherwise, defaultChunkSize is stored in the metadata for
-// subsequent sessions.
+// subsequent sessions. If create is true, the database tables will be created
+// after opening.
 //
 // WAL journal mode and normal synchronous mode are configured automatically.
 //
 // Returns a database error if the path cannot be opened or if metadata cannot
 // be read.
-func OpenChunkDatabase(ctx context.Context, path string, defaultChunkSize int) (*ChunkDatabase, error) {
+func OpenChunkDatabase(ctx context.Context, path string, defaultChunkSize int, create bool) (*ChunkDatabase, error) {
 	d := ChunkDatabase{ChunkSize: defaultChunkSize}
 
 	db, err := sql.Open("sqlite", path)
@@ -195,7 +196,124 @@ func OpenChunkDatabase(ctx context.Context, path string, defaultChunkSize int) (
 
 	d.db = db
 
+	if create {
+		if err := d.create(ctx); err != nil {
+			_ = d.Close()
+			return nil, err
+		}
+	}
+
+	if err := d.prepare(ctx); err != nil {
+		_ = d.Close()
+		return nil, err
+	}
+
 	return &d, nil
+}
+
+func (d *ChunkDatabase) prepare(ctx context.Context) error {
+	stmt, err := d.db.PrepareContext(ctx, `
+	INSERT INTO chunks(seqnum, convid, flowid, chunknum, sender, receiver, data, hash, final, startofconv, endofconv)
+	VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11);
+	`)
+	if err != nil {
+		return err
+	}
+
+	d.addChunkStmt = stmt
+
+	stmt, err = d.db.PrepareContext(ctx, `
+	UPDATE chunks SET flowhash=?1 WHERE flowid=?2;
+	`)
+	if err != nil {
+		return err
+	}
+
+	d.finalizeFlowStmt = stmt
+
+	stmt, err = d.db.PrepareContext(ctx, `
+	UPDATE chunks
+	SET endofconv = 1
+	WHERE convid = ?1 AND seqnum=(
+		SELECT seqnum FROM chunks WHERE convid=?1 ORDER BY seqnum DESC LIMIT 1
+	);
+	`)
+	if err != nil {
+		return err
+	}
+
+	d.endConversationStmt = stmt
+
+	stmt, err = d.db.PrepareContext(ctx, `
+	SELECT seqnum, convid, flowid, data, endofconv, flowhash
+	FROM chunks
+	WHERE
+		seqnum>=?1    AND
+		convid>=?2    AND
+		chunknum=?3   AND
+		sender=?4     AND
+		receiver=?5   AND
+		hash=?6       AND
+		final=?7      AND
+		startofconv=1
+	ORDER BY seqnum ASC;
+	`)
+	if err != nil {
+		return err
+	}
+
+	d.identifySendFlowBySignatureStmt = stmt
+
+	stmt, err = d.db.PrepareContext(ctx, `
+	SELECT seqnum, convid, flowid, chunknum, data, hash, final, endofconv
+	FROM chunks
+	WHERE
+		seqnum >= ?1  AND
+		convid >= ?2  AND
+		chunknum=0    AND
+		sender=?3     AND
+		receiver=?4   AND
+		startofconv=1
+	ORDER BY seqnum ASC
+	LIMIT 1;
+	`)
+	if err != nil {
+		return err
+	}
+
+	d.identifyRecvFlowBySignatureStmt = stmt
+
+	stmt, err = d.db.PrepareContext(ctx, `
+	SELECT seqnum, convid, flowid, chunknum, sender, receiver, data, hash, final, startofconv, endofconv
+	FROM chunks
+	ORDER BY seqnum ASC;
+	`)
+	if err != nil {
+		return err
+	}
+
+	d.getAllChunksStmt = stmt
+
+	stmt, err = d.db.PrepareContext(ctx, `
+	SELECT convid, flowid, chunknum, sender, receiver, data, hash, final, startofconv, endofconv
+	FROM chunks
+	WHERE seqnum = ?1
+	LIMIT 1;
+	`)
+	if err != nil {
+		return err
+	}
+
+	d.getChunkStmt = stmt
+
+	stmt, err = d.db.PrepareContext(ctx, `SELECT COUNT(seqnum) FROM chunks;`)
+	if err != nil {
+		return err
+	}
+
+	d.getChunkCountStmt = stmt
+
+	return nil
 }
 
 // Begin starts a new transaction on the database. All chunk read and write
@@ -206,7 +324,7 @@ func OpenChunkDatabase(ctx context.Context, path string, defaultChunkSize int) (
 //
 // Returns a database error if a transaction cannot be started.
 func (d *ChunkDatabase) Begin() (tx *ChunkDatabaseTx, err error) {
-	tx = &ChunkDatabaseTx{msgdb: d}
+	tx = &ChunkDatabaseTx{chunkdb: d}
 	tx.tx, err = d.db.Begin()
 	if err != nil {
 		return nil, err
@@ -215,77 +333,77 @@ func (d *ChunkDatabase) Begin() (tx *ChunkDatabaseTx, err error) {
 	return tx, nil
 }
 
-func (tx *ChunkDatabaseTx) closeStatements() error {
-	if tx.addChunkStmt != nil {
-		err := tx.addChunkStmt.Close()
+func (d *ChunkDatabase) closeStatements() error {
+	if d.addChunkStmt != nil {
+		err := d.addChunkStmt.Close()
 		if err != nil {
 			return err
 		}
 
-		tx.addChunkStmt = nil
+		d.addChunkStmt = nil
 	}
 
-	if tx.finalizeFlowStmt != nil {
-		err := tx.finalizeFlowStmt.Close()
+	if d.finalizeFlowStmt != nil {
+		err := d.finalizeFlowStmt.Close()
 		if err != nil {
 			return err
 		}
 
-		tx.finalizeFlowStmt = nil
+		d.finalizeFlowStmt = nil
 	}
 
-	if tx.endConversationStmt != nil {
-		err := tx.endConversationStmt.Close()
+	if d.endConversationStmt != nil {
+		err := d.endConversationStmt.Close()
 		if err != nil {
 			return err
 		}
 
-		tx.endConversationStmt = nil
+		d.endConversationStmt = nil
 	}
 
-	if tx.identifySendFlowBySignatureStmt != nil {
-		err := tx.identifySendFlowBySignatureStmt.Close()
+	if d.identifySendFlowBySignatureStmt != nil {
+		err := d.identifySendFlowBySignatureStmt.Close()
 		if err != nil {
 			return err
 		}
 
-		tx.identifySendFlowBySignatureStmt = nil
+		d.identifySendFlowBySignatureStmt = nil
 	}
 
-	if tx.identifyRecvFlowBySignatureStmt != nil {
-		err := tx.identifyRecvFlowBySignatureStmt.Close()
+	if d.identifyRecvFlowBySignatureStmt != nil {
+		err := d.identifyRecvFlowBySignatureStmt.Close()
 		if err != nil {
 			return err
 		}
 
-		tx.identifyRecvFlowBySignatureStmt = nil
+		d.identifyRecvFlowBySignatureStmt = nil
 	}
 
-	if tx.getAllChunksStmt != nil {
-		err := tx.getAllChunksStmt.Close()
+	if d.getAllChunksStmt != nil {
+		err := d.getAllChunksStmt.Close()
 		if err != nil {
 			return err
 		}
 
-		tx.getAllChunksStmt = nil
+		d.getAllChunksStmt = nil
 	}
 
-	if tx.getChunkStmt != nil {
-		err := tx.getChunkStmt.Close()
+	if d.getChunkStmt != nil {
+		err := d.getChunkStmt.Close()
 		if err != nil {
 			return err
 		}
 
-		tx.getChunkStmt = nil
+		d.getChunkStmt = nil
 	}
 
-	if tx.getChunkCountStmt != nil {
-		err := tx.getChunkCountStmt.Close()
+	if d.getChunkCountStmt != nil {
+		err := d.getChunkCountStmt.Close()
 		if err != nil {
 			return err
 		}
 
-		tx.getChunkCountStmt = nil
+		d.getChunkCountStmt = nil
 	}
 
 	return nil
@@ -298,10 +416,6 @@ func (tx *ChunkDatabaseTx) closeStatements() error {
 // commit fails.
 func (tx *ChunkDatabaseTx) Commit() error {
 	if tx.tx != nil {
-		if err := tx.closeStatements(); err != nil {
-			return err
-		}
-
 		if err := tx.tx.Commit(); err != nil {
 			return err
 		}
@@ -319,10 +433,6 @@ func (tx *ChunkDatabaseTx) Commit() error {
 // rollback fails.
 func (tx *ChunkDatabaseTx) Rollback() error {
 	if tx.tx != nil {
-		if err := tx.closeStatements(); err != nil {
-			return err
-		}
-
 		if err := tx.tx.Rollback(); err != nil {
 			return err
 		}
@@ -342,14 +452,15 @@ func (d *ChunkDatabase) Close() error {
 		return nil
 	}
 
-	err := d.db.Close()
-	if err != nil {
-		return err
+	firstErr := d.closeStatements()
+
+	if err := d.db.Close(); err != nil && firstErr == nil {
+		firstErr = err
 	}
 
 	d.db = nil
 
-	return nil
+	return firstErr
 }
 
 // Creates the database, its tables and indexes. Can be safely called multiple
@@ -358,8 +469,8 @@ func (d *ChunkDatabase) Close() error {
 // reopened. If there's a mismatch, database queries may fail.
 //
 // Returns a database error if the schema cannot be created.
-func (tx *ChunkDatabaseTx) Create(ctx context.Context) error {
-	_, err := tx.tx.ExecContext(ctx, fmt.Sprintf(`
+func (d *ChunkDatabase) create(ctx context.Context) error {
+	_, err := d.db.ExecContext(ctx, fmt.Sprintf(`
 	CREATE TABLE IF NOT EXISTS chunks(
 		seqnum      INTEGER PRIMARY KEY NOT NULL,
 		convid      INTEGER             NOT NULL,
@@ -396,7 +507,7 @@ func (tx *ChunkDatabaseTx) Create(ctx context.Context) error {
 
 	CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY, value BLOB);
 	INSERT OR IGNORE INTO metadata(key, value) VALUES("chunkSize", %d);
-	`, tx.msgdb.ChunkSize, tx.msgdb.ChunkSize, tx.msgdb.ChunkSize))
+	`, d.ChunkSize, d.ChunkSize, d.ChunkSize))
 	return err
 }
 
@@ -407,19 +518,7 @@ func (tx *ChunkDatabaseTx) Create(ctx context.Context) error {
 //
 // Returns a database error if the insert fails.
 func (tx *ChunkDatabaseTx) AddChunk(ctx context.Context, chunk Chunk) error {
-	if tx.addChunkStmt == nil {
-		stmt, err := tx.tx.PrepareContext(ctx, `
-		INSERT INTO chunks(seqnum, convid, flowid, chunknum, sender, receiver, data, hash, final, startofconv, endofconv)
-		VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11);
-		`)
-		if err != nil {
-			return err
-		}
-
-		tx.addChunkStmt = stmt
-	}
-
-	_, err := tx.addChunkStmt.ExecContext(
+	_, err := tx.tx.StmtContext(ctx, tx.chunkdb.addChunkStmt).ExecContext(
 		ctx,
 		chunk.SequenceNumber,
 		chunk.ConversationID,
@@ -452,18 +551,7 @@ func (tx *ChunkDatabaseTx) finalizeFlow(ctx context.Context, lastFlowChunk Chunk
 		return errors.New("ChunkDatabaseTx.finalizeFlow(): lastFlowChunk must have Final=true")
 	}
 
-	if tx.finalizeFlowStmt == nil {
-		stmt, err := tx.tx.PrepareContext(ctx, `
-		UPDATE chunks SET flowhash=?1 WHERE flowid=?2;
-		`)
-		if err != nil {
-			return err
-		}
-
-		tx.finalizeFlowStmt = stmt
-	}
-
-	_, err := tx.finalizeFlowStmt.ExecContext(
+	_, err := tx.tx.StmtContext(ctx, tx.chunkdb.finalizeFlowStmt).ExecContext(
 		ctx,
 		lastFlowChunk.HashSoFar,
 		lastFlowChunk.FlowID,
@@ -477,22 +565,7 @@ func (tx *ChunkDatabaseTx) finalizeFlow(ctx context.Context, lastFlowChunk Chunk
 //
 // Returns a database error if the update fails.
 func (tx *ChunkDatabaseTx) EndConversation(ctx context.Context, conversationID int64) error {
-	if tx.endConversationStmt == nil {
-		stmt, err := tx.tx.PrepareContext(ctx, `
-		UPDATE chunks
-		SET endofconv = 1
-		WHERE convid = ?1 AND seqnum=(
-			SELECT seqnum FROM chunks WHERE convid=?1 ORDER BY seqnum DESC LIMIT 1
-		);
-		`)
-		if err != nil {
-			return err
-		}
-
-		tx.endConversationStmt = stmt
-	}
-
-	_, err := tx.endConversationStmt.ExecContext(ctx, conversationID)
+	_, err := tx.tx.StmtContext(ctx, tx.chunkdb.endConversationStmt).ExecContext(ctx, conversationID)
 	return err
 }
 
@@ -508,29 +581,7 @@ func (tx *ChunkDatabaseTx) EndConversation(ctx context.Context, conversationID i
 // Returns the matched chunk on success or nil with no error if no match is
 // found.
 func (tx *ChunkDatabaseTx) MatchConversationBySendSig(ctx context.Context, signature SendFlowSignature) (*Chunk, error) {
-	if tx.identifySendFlowBySignatureStmt == nil {
-		stmt, err := tx.tx.PrepareContext(ctx, `
-		SELECT seqnum, convid, flowid, data, endofconv, flowhash
-		FROM chunks
-		WHERE
-			seqnum>=?1    AND
-			convid>=?2    AND
-			chunknum=?3   AND
-			sender=?4     AND
-			receiver=?5   AND
-			hash=?6       AND
-			final=?7      AND
-			startofconv=1
-		ORDER BY seqnum ASC;
-		`)
-		if err != nil {
-			return nil, err
-		}
-
-		tx.identifySendFlowBySignatureStmt = stmt
-	}
-
-	rows, err := tx.identifySendFlowBySignatureStmt.QueryContext(
+	rows, err := tx.tx.StmtContext(ctx, tx.chunkdb.identifySendFlowBySignatureStmt).QueryContext(
 		ctx,
 		signature.MinSequenceNumber,
 		signature.MinConversationID,
@@ -604,28 +655,7 @@ func (tx *ChunkDatabaseTx) MatchConversationBySendSig(ctx context.Context, signa
 // Returns the matched chunk on success. Returns nil with no error if no
 // match is found. Database errors may also be returned.
 func (tx *ChunkDatabaseTx) MatchConversationByRecvSig(ctx context.Context, signature RecvFlowSignature) (*Chunk, error) {
-	if tx.identifyRecvFlowBySignatureStmt == nil {
-		stmt, err := tx.tx.PrepareContext(ctx, `
-		SELECT seqnum, convid, flowid, chunknum, data, hash, final, endofconv
-		FROM chunks
-		WHERE
-			seqnum >= ?1  AND
-			convid >= ?2  AND
-			chunknum=0    AND
-			sender=?3     AND
-			receiver=?4   AND
-			startofconv=1
-		ORDER BY seqnum ASC
-		LIMIT 1;
-		`)
-		if err != nil {
-			return nil, err
-		}
-
-		tx.identifyRecvFlowBySignatureStmt = stmt
-	}
-
-	rows, err := tx.identifyRecvFlowBySignatureStmt.QueryContext(
+	rows, err := tx.tx.StmtContext(ctx, tx.chunkdb.identifyRecvFlowBySignatureStmt).QueryContext(
 		ctx,
 		signature.MinSequenceNumber,
 		signature.MinConversationID,
@@ -694,21 +724,7 @@ func (tx *ChunkDatabaseTx) GetAllChunks(ctx context.Context) <-chan ChunkOrError
 			}
 		}()
 
-		if tx.getAllChunksStmt == nil {
-			stmt, err := tx.tx.PrepareContext(ctx, `
-			SELECT seqnum, convid, flowid, chunknum, sender, receiver, data, hash, final, startofconv, endofconv
-			FROM chunks
-			ORDER BY seqnum ASC;
-			`)
-			if err != nil {
-				trySend(ChunkOrError{Err: err})
-				return
-			}
-
-			tx.getAllChunksStmt = stmt
-		}
-
-		rows, err := tx.getAllChunksStmt.QueryContext(ctx)
+		rows, err := tx.tx.StmtContext(ctx, tx.chunkdb.getAllChunksStmt).QueryContext(ctx)
 		if err != nil {
 			trySend(ChunkOrError{Err: err})
 			return
@@ -753,21 +769,7 @@ func (tx *ChunkDatabaseTx) GetAllChunks(ctx context.Context) <-chan ChunkOrError
 // chunk on success, or nil with no error if no chunk has the given sequence
 // number. Database errors may also be returned.
 func (tx *ChunkDatabaseTx) GetChunk(ctx context.Context, sequenceNumber int64) (*Chunk, error) {
-	if tx.getChunkStmt == nil {
-		stmt, err := tx.tx.PrepareContext(ctx, `
-		SELECT convid, flowid, chunknum, sender, receiver, data, hash, final, startofconv, endofconv
-		FROM chunks
-		WHERE seqnum = ?1
-		LIMIT 1;
-		`)
-		if err != nil {
-			return nil, err
-		}
-
-		tx.getChunkStmt = stmt
-	}
-
-	rows, err := tx.getChunkStmt.QueryContext(ctx, sequenceNumber)
+	rows, err := tx.tx.StmtContext(ctx, tx.chunkdb.getChunkStmt).QueryContext(ctx, sequenceNumber)
 	if err != nil {
 		return nil, err
 	}
@@ -804,16 +806,7 @@ func (tx *ChunkDatabaseTx) GetChunk(ctx context.Context, sequenceNumber int64) (
 // GetChunkCount returns the total number of chunks in the database.
 // Returns a database error if the query fails.
 func (tx *ChunkDatabaseTx) GetChunkCount(ctx context.Context) (int64, error) {
-	if tx.getChunkCountStmt == nil {
-		stmt, err := tx.tx.PrepareContext(ctx, `SELECT COUNT(seqnum) FROM chunks;`)
-		if err != nil {
-			return 0, err
-		}
-
-		tx.getChunkCountStmt = stmt
-	}
-
-	rows, err := tx.getChunkCountStmt.QueryContext(ctx)
+	rows, err := tx.tx.StmtContext(ctx, tx.chunkdb.getChunkCountStmt).QueryContext(ctx)
 	if err != nil {
 		return 0, err
 	}

@@ -11,7 +11,7 @@ func mustOpenDB(t *testing.T) (*ChunkDatabase, *ChunkDatabaseTx) {
 	t.Helper()
 
 	testChunkSize := 4
-	db, err := OpenChunkDatabase(context.Background(), ":memory:", testChunkSize)
+	db, err := OpenChunkDatabase(context.Background(), "file::memory:?cache=shared", testChunkSize, true)
 	if err != nil {
 		t.Fatalf("OpenChunkDatabase(): %v", err)
 	}
@@ -19,10 +19,6 @@ func mustOpenDB(t *testing.T) (*ChunkDatabase, *ChunkDatabaseTx) {
 	tx, err := db.Begin()
 	if err != nil {
 		t.Fatalf("ChunkDatabase.Begin(): %v", err)
-	}
-
-	if err := tx.Create(context.Background()); err != nil {
-		t.Fatalf("ChunkDatabaseTx.Create(): %v", err)
 	}
 
 	t.Cleanup(func() {
