@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -299,6 +300,11 @@ func (s *ReplaySession) dispatchLoop() {
 	// consumers using many channels.
 
 	defer func() {
+		if err := recover(); err != nil {
+			s.logger.Error("Panic in the dispatch loop", "err", err, "stack", debug.Stack())
+			s.cancel(fmt.Errorf("panic: %v\n%s", err, debug.Stack()))
+		}
+
 		if s.ctx.Err() != nil && context.Cause(s.ctx) != context.Canceled {
 			s.logger.Error("Context error", "cause", context.Cause(s.ctx))
 		}
