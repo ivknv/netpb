@@ -3,12 +3,12 @@ package loopback
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"runtime/debug"
 	"sync"
 
 	"github.com/ivknv/netpb/pkg/clients/base"
 	"github.com/ivknv/netpb/pkg/database"
-	"google.golang.org/grpc"
 )
 
 // A netpb record client implementation that simply records input chunks. This
@@ -26,7 +26,7 @@ type LoopbackRecordClient struct {
 }
 
 // Creates a new [LoopbackRecordClient] instance and begins the record session.
-// ctx is used only for sending a gRPC request for starting the session, it is
+// ctx is used only for sending a request for starting the session, it is
 // not used for the rest of the session.
 //
 // After the session is started, it can be stepped through one chunk at
@@ -35,13 +35,14 @@ type LoopbackRecordClient struct {
 // should be called respectively. After all that, [LoopbackRecordClient]
 // must be finalized using [LoopbackRecordClient.Close].
 //
-// Can fail with a gRPC error.
+// Can fail with [base.ErrSession].
 func StartLoopbackRecord(
 	ctx context.Context,
-	conn *grpc.ClientConn,
+	baseURL string,
+	httpclient *http.Client,
 	config base.RecordClientConfig,
 ) (*LoopbackRecordClient, error) {
-	client, err := base.StartRecordSession(conn, ctx, config)
+	client, err := base.StartRecordSession(ctx, baseURL, httpclient, config)
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +74,7 @@ func StartLoopbackRecord(
 //     chunk (e.g. unexpected value of [database.Chunk.StartOfConversation]),
 //     this means the chunk is invalid. Only some inconsistencies are detected
 //     and reported.
-//   - other gRPC errors.
+//   - [base.ErrSession] in other cases.
 func (client *LoopbackRecordClient) Step(ctx context.Context, chunk database.Chunk) error {
 	conv := client.getOrMakeConversation(chunk.ConversationID)
 
@@ -104,7 +105,7 @@ func (client *LoopbackRecordClient) Step(ctx context.Context, chunk database.Chu
 //
 // Possible error codes:
 //   - [base.ErrSessionNotFound] if session is not active.
-//   - other gRPC errors.
+//   - [base.ErrSession] in other cases.
 func (client *LoopbackRecordClient) Save(ctx context.Context) error {
 	return client.recordClient.Save(ctx)
 }
@@ -113,7 +114,7 @@ func (client *LoopbackRecordClient) Save(ctx context.Context) error {
 //
 // Possible error codes:
 //   - [base.ErrSessionNotFound] if session is not active.
-//   - other gRPC errors.
+//   - [base.ErrSession] in other cases.
 func (client *LoopbackRecordClient) Cancel(ctx context.Context) error {
 	return client.recordClient.Cancel(ctx)
 }
@@ -215,16 +216,11 @@ func (c *conversationRecordingHandle) mainloop() {
 					return
 				}
 
-				var err error
-				flowClient, err = conversationClient.RecordFlow(
+				flowClient = conversationClient.RecordFlow(
 					c.loopbackClient.sessionCtx,
 					chunk.Sender,
 					chunk.Receiver,
 				)
-				if err != nil {
-					cancel(&chunk, err)
-					return
-				}
 			} else if chunk.ChunkNumber == 0 {
 				cancel(&chunk, ErrChunkInconsistency)
 				return

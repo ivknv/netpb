@@ -7,13 +7,14 @@ import (
 	"net"
 	"os"
 
-	"github.com/ivknv/netpb/internal/server"
+	config "github.com/ivknv/netpb/internal/server/config"
+	httpserver "github.com/ivknv/netpb/internal/server/http"
 	"github.com/lmittmann/tint"
 )
 
 
 func serve(listenAddress string, port int, outputDir string) {
-	logger := slog.New(tint.NewHandler(os.Stderr, &tint.Options{})).With("service", "gRPC/server")
+	logger := slog.New(tint.NewHandler(os.Stderr, &tint.Options{})).With("service", "http/server")
 	logger.Info("Starting the server", "host", listenAddress, "port", port, "sessionDirectory", outputDir)
 
 	listener, err := net.Listen("tcp", fmt.Sprintf("%s:%d", listenAddress, port))
@@ -23,11 +24,11 @@ func serve(listenAddress string, port int, outputDir string) {
 		os.Exit(1)
 	}
 
-	config := server.ServerConfig{
+	config := config.ServerConfig{
 		SessionDirectoryPath: outputDir,
 		Logger: logger,
 	}
-	server := server.NewServer(config)
+	server := httpserver.NewServer(config)
 
 	if err := server.Serve(listener); err != nil {
 		logger.Error(fmt.Sprintf("netpb.Server.Serve(): %v\n", err))

@@ -1,0 +1,69 @@
+# yaml-language-server: $schema=https://spec.openapis.org/oas/3.1/schema/2025-11-23
+openapi: "3.1.0"
+info:
+  title: "Common OpenAPI definitions for netpb"
+  description: "This service is used for running netpb replay sessions."
+  version: "1.0.0"
+components:
+  schemas:
+    SessionID:
+      description: Session ID
+      type: integer
+      format: int64
+      minimum: 1
+      example: 3
+
+    ConversationID:
+      description: Conversation ID
+      type: integer
+      format: int64
+      minimum: 1
+      example: 7
+
+    PeerName:
+      description: |
+        An arbitrary string that identifies the peer. It's often useful to
+        include the protocol name in the string. The same peer name can be
+        shared by many hosts/users/clients.
+      type: string
+      minLength: 1
+      maxLength: 1024
+      example: http-client
+      examples:
+        HttpClient:
+          description: Example peer name for a generic HTTP client
+          value: http-client
+        HttpServer:
+          description: Example peer name for a generic HTTP server
+          value: http-server
+        GrpcClient:
+          description: Example peer name for a generic gRPC client
+          value: grpc-client
+        SpecificHttpClient:
+          description: |
+            Example peer name for a specific HTTP client. In this case, we
+            include extra information in the name to distinguish it from other
+            clients (my-app-1, as opposed to, say, not-my-app-2). The naming
+            convention is arbitrary.
+          value: http-client-my-app-1
+
+    Error:
+      description: Object that contains an error code and description
+      type: object
+      required: [message, code]
+      properties:
+        message:
+          type: string
+        code:
+          type: string
+          enum:
+            - BadRequest
+            - InvalidPlaybookFilename
+            - SessionNotFound
+            - FlowMismatch
+            - NoMatchingFlow
+            - ReplaySessionStalled
+            - ReplayFailed
+      example:
+        message: Invalid playbook filename
+        code: InvalidPlaybookFilename

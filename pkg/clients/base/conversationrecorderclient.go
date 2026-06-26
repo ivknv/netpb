@@ -3,16 +3,17 @@ package base
 import (
 	"context"
 	"fmt"
+	"io"
+	"net/http"
+	"runtime/debug"
 
-	recordpb "github.com/ivknv/netpb/pkg/api/record/v1"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
+	recordapi "github.com/ivknv/netpb/pkg/api/openapi/record/client"
 )
 
 // High-level client keeps track of the conversation state during a record
 // session.
 type ConversationRecorderClient struct {
-	client recordpb.RecordServiceClient
+	httpclient *recordapi.ClientWithResponses
 	sessionID int64
 	conversationID int64
 	conversationStarted bool
@@ -23,39 +24,47 @@ type ConversationRecorderClient struct {
 // sending the data. Receiver is the peer that receives the data from the
 // sender peer.
 //
-// On success, returns a [FlowRecorderClient] instance.
-//
-// Possible error codes:
-//   - [ErrSessionNotFound] if the session is not active.
-//   - gRPC errors otherwise.
+// Returns a [FlowRecorderClient] instance.
 func (client *ConversationRecorderClient) RecordFlow(
 	ctx context.Context,
 	sender string,
 	receiver string,
-) (*FlowRecorderClient, error) {
-	stream, err := client.client.RecordFlow(ctx)
-	if err != nil {
-		return nil, err
+) *FlowRecorderClient {
+	pipeReader, pipeWriter := io.Pipe()
+
+	startOfConversation := !client.conversationStarted
+
+	params := recordapi.RecordFlowParams{
+		Sender: sender,
+		Receiver: receiver,
+		StartOfConversation: &startOfConversation,
 	}
 
-	err = stream.Send(&recordpb.RecordFlowCommand{
-		Command: &recordpb.RecordFlowCommand_Headers{
-			Headers: &recordpb.FlowHeadersCommand{
-				SessionId: client.sessionID,
-				ConversationId: client.conversationID,
-				StartOfConversation: !client.conversationStarted,
-				Sender: sender,
-				Receiver: receiver,
-			},
-		},
+	flowRecorderClient := FlowRecorderClient{pipeWriter: pipeWriter}
+
+	flowRecorderClient.wg.Go(func() {
+		defer func() {
+			if err := recover(); err != nil {
+				flowRecorderClient.result.Store(&flowRecordResult{Err: fmt.Errorf("panic: %v\n%s", err, debug.Stack())})
+			}
+		}()
+
+		defer pipeReader.Close()
+
+		resp, err := client.httpclient.RecordFlowWithBodyWithResponse(
+			ctx,
+			client.sessionID,
+			client.conversationID,
+			&params,
+			"application/octet-stream",
+			pipeReader,
+		)
+		flowRecorderClient.result.Store(&flowRecordResult{Response: resp, Err: err})
 	})
-	if err != nil {
-		return nil, err
-	}
 
 	client.conversationStarted = true
 
-	return &FlowRecorderClient{stream: stream}, nil
+	return &flowRecorderClient
 }
 
 // End the conversation. This method must be called after the final flow in the
@@ -63,21 +72,29 @@ func (client *ConversationRecorderClient) RecordFlow(
 //
 // Possible error codes:
 //   - [ErrSessionNotFound] if the session is not active.
-//   - gRPC errors otherwise.
+//   - [ErrSession] on any other failure.
 func (client *ConversationRecorderClient) End(ctx context.Context) error {
-	_, err := client.client.EndConversation(ctx, &recordpb.EndConversationRequest{
-		SessionId: client.sessionID,
-		ConversationId: client.conversationID,
-	})
+	resp, err := client.httpclient.EndConversationWithResponse(ctx, client.sessionID, client.conversationID)
 	if err != nil {
-		if st, ok := status.FromError(err); ok {
-			if st.Code() == codes.NotFound {
-				return fmt.Errorf("%w: %v", ErrSessionNotFound, err)
-			}
-		}
+		return fmt.Errorf("ConversationRecorderClient.End: %w: %w", ErrSession, err)
+	}
 
-		return err
+	if resp.JSON404 != nil {
+		return fmt.Errorf("%w: %v", ErrSessionNotFound, resp.JSON404.Message)
+	}
+
+	if resp.StatusCode() != http.StatusNoContent {
+		return fmt.Errorf(
+			"ConversationRecorderClient.End: %w: got unexpected status code %v",
+			ErrSession,
+			resp.StatusCode(),
+		)
 	}
 
 	return nil
+}
+
+type flowRecordResult struct {
+	Response *recordapi.RecordFlowResp
+	Err error
 }

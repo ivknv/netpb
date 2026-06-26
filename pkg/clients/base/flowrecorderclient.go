@@ -1,22 +1,19 @@
 package base
 
 import (
-	"bytes"
 	"fmt"
-
-	recordpb "github.com/ivknv/netpb/pkg/api/record/v1"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
+	"io"
+	"net/http"
+	"sync"
+	"sync/atomic"
 )
-
-// Safe bet for maximum gRPC message size limit (1 MB)
-const flowMaxFragmentSize int = 1024 * 1024
 
 // High-level client for recording invidividual flows within a conversation.
 // Implements an [io.Writer]-like interface.
 type FlowRecorderClient struct {
-	stream recordpb.RecordService_RecordFlowClient
-	buf bytes.Buffer
+	pipeWriter *io.PipeWriter
+	result atomic.Pointer[flowRecordResult]
+	wg sync.WaitGroup
 }
 
 // Write data to the internal buffer. When the buffer size exceeds a certain
@@ -27,48 +24,32 @@ type FlowRecorderClient struct {
 //
 // Possible error codes:
 //   - [ErrSessionNotFound] if the session is not active.
-//   - gRPC errors otherwise.
+//   - [ErrSession] on any other failure.
 func (client *FlowRecorderClient) Write(buf []byte) (int, error) {
-	client.buf.Write(buf)
-
-	var err error
-	if client.buf.Len() >= flowMaxFragmentSize {
-		err = client.Flush()
+	n, err := client.pipeWriter.Write(buf)
+	if err != nil {
+		return n, fmt.Errorf("FlowRecorderClient.Write: %w: %w", ErrSession, err)
 	}
 
-	return len(buf), err
-}
+	if result := client.result.Load(); result != nil {
+		if result.Err != nil {
+			return n, fmt.Errorf("FlowRecorderClient.Write: %w: %w", ErrSession, result.Err)
+		}
 
-// Send all buffered data to the server to be recorded.
-//
-// Possible error codes:
-//   - [ErrSessionNotFound] if the session is not active.
-//   - gRPC errors otherwise.
-func (client *FlowRecorderClient) Flush() error {
-	for client.buf.Len() > 0 {
-		fragment := client.buf.Next(flowMaxFragmentSize)
-		err := client.stream.Send(&recordpb.RecordFlowCommand{
-			Command: &recordpb.RecordFlowCommand_Record{
-				Record: &recordpb.RecordChunkCommand{
-					Chunk: fragment,
-				},
-			},
-		})
+		if result.Response.JSON404 != nil {
+			return n, fmt.Errorf("%w: %v", ErrSessionNotFound, result.Response.JSON404.Message)
+		}
 
-		if err != nil {
-			if st, ok := status.FromError(err); ok {
-				if st.Code() == codes.NotFound {
-					return fmt.Errorf("%w: %v", ErrSessionNotFound, err)
-				}
-			}
-
-			return err
+		if result.Response.StatusCode() != http.StatusNoContent {
+			return n, fmt.Errorf(
+				"FlowRecorderClient.Write: %w: got unexpected status code %v",
+				ErrSession,
+				result.Response.StatusCode(),
+			)
 		}
 	}
 
-	client.buf.Reset()
-
-	return nil
+	return n, nil
 }
 
 // End the flow. If some data is still buffered, [FlowRecorderClient.Flush] will
@@ -76,16 +57,28 @@ func (client *FlowRecorderClient) Flush() error {
 //
 // Possible error codes:
 //   - [ErrSessionNotFound] if the session is not active.
-//   - gRPC errors otherwise.
+//   - [ErrSession] on any other failure.
 func (client *FlowRecorderClient) Close() error {
-	defer client.stream.CloseSend()
+	closeErr := client.pipeWriter.Close()
+	client.wg.Wait()
 
-	if client.buf.Len() > 0 {
-		if err := client.Flush(); err != nil {
-			return err
+	if result := client.result.Load(); result != nil {
+		if result.Err != nil {
+			return fmt.Errorf("FlowRecorderClient.Close: %w: %w", ErrSession, result.Err)
+		}
+
+		if result.Response.JSON404 != nil {
+			return fmt.Errorf("%w: %v", ErrSessionNotFound, result.Response.JSON404.Message)
+		}
+
+		if result.Response.StatusCode() != http.StatusNoContent {
+			return fmt.Errorf(
+				"FlowRecorderClient.Close: %w: got unexpected status code %v",
+				ErrSession,
+				result.Response.StatusCode(),
+			)
 		}
 	}
 
-	_, err := client.stream.CloseAndRecv()
-	return err
+	return closeErr
 }

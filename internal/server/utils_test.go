@@ -5,9 +5,12 @@ import (
 	"encoding/hex"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"testing"
 
+	config "github.com/ivknv/netpb/internal/server/config"
+	httpserver "github.com/ivknv/netpb/internal/server/http"
 	"github.com/ivknv/netpb/pkg/database"
 	"github.com/lmittmann/tint"
 	"github.com/zeebo/xxh3"
@@ -67,17 +70,17 @@ func computeChunkHashes(chunks []database.Chunk) []database.Chunk {
 func setupTestServer(t *testing.T, tmpDir string) string {
 	t.Helper()
 
-	config := ServerConfig{
+	config := config.ServerConfig{
 		SessionDirectoryPath: tmpDir,
 		Logger:               slog.New(
 			tint.NewHandler(
 				os.Stdout,
-				&tint.Options{Level: slog.LevelError, AddSource: false},
+				&tint.Options{Level: slog.LevelDebug, AddSource: true},
 			),
 		),
 	}
 
-	server := NewServer(config)
+	server := httpserver.NewServer(config)
 
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -85,17 +88,18 @@ func setupTestServer(t *testing.T, tmpDir string) string {
 	}
 
 	t.Cleanup(func() {
-		server.Stop()
+		server.Shutdown(context.Background())
 		_ = listener.Close()
 	})
 
 	go func() {
-		if err := server.Serve(listener); err != nil {
+		err := server.Serve(listener)
+		if err != nil && err != http.ErrServerClosed {
 			t.Errorf("server.Serve(): %v", err)
 		}
 	}()
 
-	return listener.Addr().String()
+	return "http://" + listener.Addr().String()
 }
 
 func makeChunk(

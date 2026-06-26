@@ -2,8 +2,10 @@ package replay
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ivknv/netpb/pkg/database"
@@ -50,6 +52,9 @@ type ReplaySession struct {
 	// This cuts down the number of database queries on loop retries to a
 	// minimum.
 	lastClaimedConversations map[peerPair]int64
+
+	lastConversationReplayID atomic.Int64
+	conversationReplays map[int64]*ConversationReplay
 }
 
 // Configuration for [ReplaySession].
@@ -113,6 +118,7 @@ func OpenReplaySession(
 		stallDeadline:            NewStallDeadline(config.StallTimeout, func() { cancel(ErrStall) }),
 		logger:                   config.Logger,
 		lastClaimedConversations: make(map[peerPair]int64),
+		conversationReplays:      make(map[int64]*ConversationReplay),
 	}
 
 	session.wg.Go(session.dispatchLoop)
@@ -187,6 +193,8 @@ func (s *ReplaySession) Close() error {
 	s.cancel(nil)
 	s.wg.Wait()
 
+	s.cleanupConversationReplays()
+
 	if s.tx != nil {
 		err := s.tx.Rollback()
 		if err != nil {
@@ -230,17 +238,45 @@ func (s *ReplaySession) IsDone() bool {
 // used during recording. They will be used for matching by sender and receiver
 // columns in the database.
 //
-// BeginConversation always returns a valid conversation. It does not block.
-func (s *ReplaySession) BeginConversation(clientRole string, serverRole string) *ConversationReplay {
+// Possible errors:
+//   - [ErrNoMatchingFlow] when session is already done
+//   - any other context error
+//
+// On success, returns a new [ConversationReplay] instance.
+func (s *ReplaySession) BeginConversation(clientRole string, serverRole string) (*ConversationReplay, error) {
+	conversationReplayID := s.lastConversationReplayID.Add(1)
 	s.logger.Debug(
-		"Preparing to start a new conversation",
-		"clientRole",
-		clientRole,
-		"serverRole",
-		serverRole,
+		"Starting a new conversation replay",
+		"conversationReplayID", conversationReplayID,
+		"clientRole", clientRole,
+		"serverRole", serverRole,
 	)
 
-	return newConversationReplay(s, clientRole, serverRole)
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	if s.Context().Err() != nil {
+		return nil, context.Cause(s.Context())
+	}
+
+	if s.done {
+		return nil, fmt.Errorf("%w: session is already done", ErrNoMatchingFlow)
+	}
+
+	c := newConversationReplay(s, conversationReplayID, clientRole, serverRole)
+	s.conversationReplays[conversationReplayID] = c
+
+	return c, nil
+}
+
+// Retrieve a [ConversationReplay] instance that was previously created with
+// [ReplaySession.BeginConversation]. If there's no active instance with the
+// specified ID, returns nil.
+func (s *ReplaySession) GetConversationReplay(conversationReplayID int64) *ConversationReplay {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	return s.conversationReplays[conversationReplayID]
 }
 
 // Get sequence number of the last chunk that was retrieved from the database.
@@ -279,6 +315,7 @@ func (s *ReplaySession) dispatchLoop() {
 	for {
 		select {
 		case <-s.Context().Done():
+			s.logger.Info("Dispatch loop: context canceled", "cause", context.Cause(s.Context()))
 			return
 		case chunkOrError, ok := <-chunkCh:
 			if !ok {
@@ -348,12 +385,46 @@ func (s *ReplaySession) closeAndDeleteConversation(conversationID int64) {
 }
 
 func (s *ReplaySession) cleanupConversations() {
+	s.logger.Debug("Cleaning up conversations")
+
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
 	for conversationID, chunkStream := range s.conversations {
 		chunkStream.Close()
 		delete(s.conversations, conversationID)
+	}
+}
+
+func (s *ReplaySession) deleteConversationReplay(conversationReplayID int64) {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	delete(s.conversationReplays, conversationReplayID)
+}
+
+func (s *ReplaySession) cleanupConversationReplays() {
+	s.logger.Debug("Cleaning up conversation replays")
+
+	for {
+		conversationReplays := make([]*ConversationReplay, 0)
+
+		func() {
+			s.mutex.Lock()
+			defer s.mutex.Unlock()
+
+			for _, conversationReplay := range s.conversationReplays {
+				conversationReplays = append(conversationReplays, conversationReplay)
+			}
+		}()
+
+		for _, conversationReplay := range conversationReplays {
+			conversationReplay.Close()
+		}
+
+		if len(conversationReplays) == 0 {
+			break
+		}
 	}
 }
 

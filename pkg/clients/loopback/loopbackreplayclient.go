@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/http"
 	"runtime/debug"
 	"slices"
 	"sync"
@@ -12,15 +13,14 @@ import (
 
 	"github.com/ivknv/netpb/pkg/clients/base"
 	"github.com/ivknv/netpb/pkg/database"
-	"google.golang.org/grpc"
 )
 
-// A gRPC client implementation that uses an existing pre-recorded session and
-// sends chunks matching the configured client roles to the replay server.
-// Chunks received from the replay server are compared against the input chunks.
-// This client is designed primarily for testing netpb's replay capabilities.
-// Input chunks are all the chunks from the pre-recorded session, not just the
-// ones matching the client roles.
+// A netpb replay client implementation that uses an existing pre-recorded
+// playbook and sends chunks matching the configured client roles to the replay
+// server. Chunks received from the replay server are compared against the
+// input chunks. This client is designed primarily for testing netpb's replay
+// capabilities. Input chunks are all the chunks from the pre-recorded
+// playbook, not just the ones matching the client roles.
 type LoopbackReplayClient struct {
 	sessionCtx context.Context
 	cancel     context.CancelCauseFunc
@@ -48,7 +48,7 @@ type LoopbackReplayClientConfig struct {
 }
 
 // Creates a new [LoopbackReplayClient] instance and begins the replay session.
-// ctx is used only for sending a gRPC request for starting the session, it is
+// ctx is used only for sending a request for starting the session, it is
 // not used for the rest of the session.
 //
 // After the replay session is started, it can be stepped through one chunk at
@@ -57,13 +57,14 @@ type LoopbackReplayClientConfig struct {
 // should be called respectively. After all that, [LoopbackReplayClient]
 // must be finalized using [LoopbackReplayClient.Close].
 //
-// Can fail with a gRPC error.
+// Can fail with a [base.ErrSession].
 func StartLoopbackReplay(
 	ctx context.Context,
-	conn *grpc.ClientConn,
+	baseURL string,
+	httpclient *http.Client,
 	config LoopbackReplayClientConfig,
 ) (*LoopbackReplayClient, error) {
-	client, err := base.StartReplaySession(conn, ctx, base.ReplayClientConfig{
+	client, err := base.StartReplaySession(ctx, baseURL, httpclient, base.ReplayClientConfig{
 		SessionName:  config.SessionName,
 		StallTimeout: config.StallTimeout,
 	})
@@ -108,7 +109,7 @@ func StartLoopbackReplay(
 //     chunk (e.g. unexpected value of [database.Chunk.StartOfConversation]),
 //     this means the chunk is invalid. Only some inconsistencies are detected
 //     and reported.
-//   - other gRPC errors.
+//   - [base.ErrSession] in other cases.
 func (client *LoopbackReplayClient) Step(ctx context.Context, chunk database.Chunk) error {
 	conv := client.getOrMakeConversation(chunk.ConversationID)
 
@@ -140,7 +141,7 @@ func (client *LoopbackReplayClient) Step(ctx context.Context, chunk database.Chu
 // Possible error codes:
 //   - [base.ErrSessionNotFound] if session is not active.
 //   - [base.ErrSessionNotDone] if session is not done yet.
-//   - other gRPC errors.
+//   - [base.ErrSession] in other cases.
 func (client *LoopbackReplayClient) End(ctx context.Context) error {
 	return client.replayClient.End(ctx)
 }
@@ -149,7 +150,7 @@ func (client *LoopbackReplayClient) End(ctx context.Context) error {
 //
 // Possible error codes:
 //   - [base.ErrSessionNotFound] if session is not active.
-//   - other gRPC errors.
+//   - [base.ErrSession] in other cases.
 func (client *LoopbackReplayClient) Cancel(ctx context.Context) error {
 	return client.replayClient.Cancel(ctx)
 }
@@ -228,28 +229,28 @@ func (c *conversationReplayHandle) mainloop() {
 		case <-c.loopbackClient.sessionCtx.Done():
 			return
 		case chunk := <-c.inputCh:
-			direction := base.FlowDirectionNone
+			direction := flowDirectionNone
 			var clientRole string
 			var serverRole string
 
 			if slices.Contains(c.loopbackClient.roles, chunk.Sender) {
-				direction |= base.FlowDirectionSend
+				direction |= flowDirectionSend
 				clientRole = chunk.Sender
 				serverRole = chunk.Receiver
 			}
 
 			if slices.Contains(c.loopbackClient.roles, chunk.Receiver) {
-				if direction != base.FlowDirectionNone {
+				if direction != flowDirectionNone {
 					cancel(&chunk, ErrAmbiguousDirection)
 					return
 				}
 
-				direction |= base.FlowDirectionRecv
+				direction |= flowDirectionRecv
 				clientRole = chunk.Receiver
 				serverRole = chunk.Sender
 			}
 
-			if direction == base.FlowDirectionNone {
+			if direction == flowDirectionNone {
 				cancel(&chunk, ErrNoClientRoleMatched)
 				return
 			}
@@ -260,35 +261,27 @@ func (c *conversationReplayHandle) mainloop() {
 					return
 				}
 
-				var err error
-				conversationClient, err = c.loopbackClient.replayClient.ReplayConversation(
+				conversationClient = c.loopbackClient.replayClient.ReplayConversation(
 					c.loopbackClient.sessionCtx,
 					clientRole,
 					serverRole,
 				)
-				if err != nil {
-					cancel(&chunk, err)
-					return
-				}
-			}
-
-			if conversationClient.Direction()&direction != direction {
-				cancel(&chunk, fmt.Errorf("%w: direction mismatch", ErrAmbiguousDirection))
-				return
 			}
 
 			switch direction {
-			case base.FlowDirectionSend:
+			case flowDirectionSend:
 				if _, err := conversationClient.Write(chunk.Data); err != nil {
 					cancel(&chunk, err)
 					return
 				}
 
-				if err := conversationClient.Flush(chunk.Final); err != nil {
-					cancel(&chunk, err)
-					return
+				if chunk.Final {
+					if err := conversationClient.FinalizeWrite(); err != nil {
+						cancel(&chunk, err)
+						return
+					}
 				}
-			case base.FlowDirectionRecv:
+			case flowDirectionRecv:
 				buf := make([]byte, len(chunk.Data))
 				n, err := conversationClient.Read(buf)
 				if err != nil && err != io.EOF {
@@ -302,18 +295,13 @@ func (c *conversationReplayHandle) mainloop() {
 				}
 			}
 
-			isDone := conversationClient.Direction() == base.FlowDirectionNone
+			isDone := chunk.EndOfConversation
 			if isDone {
 				// Delete the conversation early on to avoid a potential
 				// deadlock in [LoopbackReplayClient.Step]. This can only
 				// happen when input chunks are invalid (same conversation
 				// started multiple times).
 				c.loopbackClient.deleteConversation(c.id)
-			}
-
-			if isDone != chunk.EndOfConversation {
-				cancel(&chunk, ErrChunkInconsistency)
-				return
 			}
 
 			select {
@@ -328,3 +316,10 @@ func (c *conversationReplayHandle) mainloop() {
 		}
 	}
 }
+
+type flowDirection uint
+const (
+	flowDirectionNone flowDirection = 0
+	flowDirectionSend flowDirection = 1
+	flowDirectionRecv flowDirection = 2
+)

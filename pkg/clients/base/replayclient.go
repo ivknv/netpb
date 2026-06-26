@@ -3,23 +3,18 @@ package base
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"time"
 
-	replaypb "github.com/ivknv/netpb/pkg/api/replay/v1"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
-	durationpb "google.golang.org/protobuf/types/known/durationpb"
+	replayapi "github.com/ivknv/netpb/pkg/api/openapi/replay/client"
 )
 
-// High-level client for running replay sessions. It generally mirrors the gRPC
-// client for ReplayService but without requiring the use of associated gRPC
-// message types.
+// High-level client for running replay sessions.
 //
 // Each replay session has its own [ReplayClient] instance.
 type ReplayClient struct {
-	client    replaypb.ReplayServiceClient
-	sessionID int64
+	httpclient *replayapi.ClientWithResponses
+	sessionID  int64
 }
 
 // Configuration for [ReplayClient].
@@ -33,123 +28,125 @@ type ReplayClientConfig struct {
 	StallTimeout time.Duration
 }
 
-// Starts the replay session. conn is a gRPC client connection that will be
-// used to send gRPC requests. ctx is the context that will be passed to gRPC
-// method calls. config is the configuration for the replay session.
+// Starts the replay session using the provided HTTP client instance and base
+// URL. ctx is the context that will be passed to HTTP requests. config is the
+// configuration for the replay session.
 //
-// On success, returns a [ReplayClient] instance. On failure, returns the
-// gRPC error unchanged that caused it.
+// On success, returns a [ReplayClient] instance. On failure, returns [ErrSession].
 func StartReplaySession(
-	conn *grpc.ClientConn,
 	ctx context.Context,
+	baseURL string,
+	httpclient *http.Client,
 	config ReplayClientConfig,
 ) (*ReplayClient, error) {
-	client := replaypb.NewReplayServiceClient(conn)
-
-	resp, err := client.Start(ctx, &replaypb.StartRequest{
-		SessionName:  config.SessionName,
-		StallTimeout: durationpb.New(config.StallTimeout),
+	client, err := replayapi.NewClientWithResponses(baseURL, func(c *replayapi.Client) error {
+		c.Client = httpclient
+		return nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("StartReplaySession: %w: %w", ErrSession, err)
 	}
 
-	return &ReplayClient{client: client, sessionID: resp.SessionId}, nil
+	stallTimeout := config.StallTimeout.Milliseconds()
+
+	resp, err := client.StartReplaySessionWithResponse(ctx, &replayapi.StartReplaySessionParams{
+		PlaybookName:   config.SessionName,
+		StallTimeoutMs: &stallTimeout,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("StartReplaySession: %w: %w", ErrSession, err)
+	}
+
+	if resp.JSON201 != nil {
+		return &ReplayClient{httpclient: client, sessionID: resp.JSON201.SessionId}, nil
+	} else {
+		return nil, fmt.Errorf(
+			"StartReplaySession: %w: got unexpected status code %v",
+			ErrSession,
+			resp.StatusCode(),
+		)
+	}
 }
 
 // Ends the replay session. If the replay session is not finished, will fail
-// with an error. ctx is the context that will be passed to gRPC method
-// calls.
+// with an error. ctx is the context that will be passed to HTTP requests.
 //
 // Possible error codes:
 //   - [ErrSessionNotFound] if the session is not active.
 //   - [ErrSessionNotDone] if the session is not done yet.
-//   - gRPC errors otherwise.
+//   - [ErrSession] on any other failure.
 func (client *ReplayClient) End(ctx context.Context) error {
-	_, err := client.client.End(ctx, &replaypb.EndRequest{SessionId: client.sessionID})
+	resp, err := client.httpclient.EndReplaySessionWithResponse(ctx, client.sessionID)
 	if err != nil {
-		if st, ok := status.FromError(err); ok {
-			switch (st.Code()) {
-			case codes.NotFound: 
-				return fmt.Errorf("%w: %v", ErrSessionNotFound, err)
-			case codes.FailedPrecondition:
-				return fmt.Errorf("%w: %v", ErrSessionNotDone, err)
-			}
-		}
+		return fmt.Errorf("ReplayClient.End: %w: %w", ErrSession, err)
 	}
 
-	return err
+	if resp.JSON404 != nil {
+		return convertErrorObject(resp.JSON404)
+	}
+
+	if resp.JSON409 != nil {
+		return convertErrorObject(resp.JSON409)
+	}
+
+	if resp.StatusCode() != http.StatusNoContent {
+		return fmt.Errorf(
+			"ReplayClient.End: %w: got unexpected status code %v",
+			ErrSession,
+			resp.StatusCode(),
+		)
+	}
+
+	return nil
 }
 
-// Cancels the replay session. ctx is the context that will be passed to gRPC
-// method calls.
+// Cancels the replay session. ctx is the context that will be passed to HTTP
+// requests.
 //
 // Possible error codes:
 //   - [ErrSessionNotFound] if the session is not active.
-//   - gRPC errors otherwise.
+//   - [ErrSession] on any other failure.
 func (client *ReplayClient) Cancel(ctx context.Context) error {
-	_, err := client.client.Cancel(ctx, &replaypb.CancelRequest{SessionId: client.sessionID})
+	resp, err := client.httpclient.CancelReplaySessionWithResponse(ctx, client.sessionID)
 	if err != nil {
-		if st, ok := status.FromError(err); ok {
-			if st.Code() == codes.NotFound {
-				return fmt.Errorf("%w: %v", ErrSessionNotFound, err)
-			}
-		}
+		return fmt.Errorf("ReplayClient.Cancel: %w: %w", ErrSession, err)
 	}
 
-	return err
+	if resp.JSON404 != nil {
+		return convertErrorObject(resp.JSON404)
+	}
+
+	if resp.StatusCode() != http.StatusNoContent {
+		return fmt.Errorf(
+			"ReplayClient.Cancel: %w: got unexpected status code %v",
+			ErrSession,
+			resp.StatusCode(),
+		)
+	}
+
+	return nil
 }
 
 // Starts a conversation replay. clientRole and serverRole specify roles of
-// client and server respectively. For example, if the [ReplayClient]
-// acts on behalf of an HTTP client it's role could be "http-client", while the
+// client and server respectively. For example, if the [ReplayClient] acts on
+// behalf of an HTTP client it's role could be "http-client", while the
 // serverRole would be "http-server". The values of these parameters can be
 // arbitrary, but they must correspond to sender and receiver values present in
 // the replayed session database. ctx is the context that will be passed to
-// gRPC method calls.
+// HTTP requests.
 //
-// On success, returns a [ConversationReplayClient] instance.
-//
-// Possible error codes:
-//   - [ErrSessionNotFound] if the session is not active.
-//   - gRPC errors otherwise.
+// Returns a [ConversationReplayClient] instance.
 func (client *ReplayClient) ReplayConversation(
 	ctx context.Context,
 	clientRole string,
 	serverRole string,
-) (*ConversationReplayClient, error) {
-	stream, err := client.client.ReplayConversation(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	err = stream.Send(&replaypb.ReplayCommand{
-		Command: &replaypb.ReplayCommand_Headers{
-			Headers: &replaypb.HeadersCommand{
-				SessionId:  client.sessionID,
-				ClientRole: clientRole,
-				ServerRole: serverRole,
-			},
-		},
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	// We expect an empty acknowledgement or an error from the server after
-	// sending HeadersCommand
-	_, err = stream.Recv()
-	if err != nil {
-		if st, ok := status.FromError(err); ok {
-			if st.Code() == codes.NotFound {
-				return nil, fmt.Errorf("%w: %v", ErrSessionNotFound, err)
-			}
-		}
-		return nil, err
-	}
-
+) *ConversationReplayClient {
 	return &ConversationReplayClient{
-		stream: stream,
-		direction: FlowDirectionEither,
-	}, nil
+		ctx:          ctx,
+		httpclient:   client.httpclient,
+		sessionID:    client.sessionID,
+		clientRole:   clientRole,
+		serverRole:   serverRole,
+		requireMatch: true,
+	}
 }

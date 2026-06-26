@@ -1,0 +1,424 @@
+package http
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"path"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/ivknv/netpb/internal/replay"
+	commonapi "github.com/ivknv/netpb/pkg/api/openapi/common"
+	replayapi "github.com/ivknv/netpb/pkg/api/openapi/replay/server"
+)
+
+type replayServer struct {
+	sessionDirectoryPath string
+	mutex                sync.Mutex
+	replaySessions       map[int64]*replay.ReplaySession
+	lastSessionID        int64
+	logger               *slog.Logger
+}
+
+var _ replayapi.StrictServerInterface = (*replayServer)(nil)
+
+func newReplayServer(sessionDirectoryPath string, logger *slog.Logger) *replayServer {
+	return &replayServer{
+		sessionDirectoryPath: sessionDirectoryPath,
+		replaySessions:       make(map[int64]*replay.ReplaySession),
+		logger:               logger,
+	}
+}
+
+func (s *replayServer) Close() error {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	var firstErr error
+	for sessionID, session := range s.replaySessions {
+		err := session.Close()
+		if firstErr == nil && err != nil {
+			firstErr = err
+		}
+
+		delete(s.replaySessions, sessionID)
+	}
+
+	return firstErr
+}
+
+func (s *replayServer) StartReplaySession(
+	ctx context.Context,
+	req replayapi.StartReplaySessionRequestObject,
+) (replayapi.StartReplaySessionResponseObject, error) {
+	if len(req.Params.PlaybookName) == 0 ||
+		strings.Contains(req.Params.PlaybookName, "/") ||
+		strings.Contains(req.Params.PlaybookName, "\\") ||
+		req.Params.PlaybookName == ".." ||
+		req.Params.PlaybookName == "." {
+		return replayapi.StartReplaySession400JSONResponse{
+			Code:    "InvalidPlaybookFilename",
+			Message: "Invalid playbook filename",
+		}, nil
+	}
+
+	dbPath := path.Join(s.sessionDirectoryPath, req.Params.PlaybookName)
+	dbUri := fmt.Sprintf("file:%s?mode=ro", url.QueryEscape(dbPath))
+
+	sessionID := s.reserveSessionID()
+
+	var stallTimeout time.Duration
+	if req.Params.StallTimeoutMs != nil {
+		stallTimeout = time.Millisecond * time.Duration(*req.Params.StallTimeoutMs)
+	}
+
+	session, err := replay.OpenReplaySession(
+		context.Background(),
+		dbUri,
+		replay.ReplaySessionConfig{
+			StallTimeout: stallTimeout,
+			Logger:       s.logger.With("SessionID", sessionID),
+		},
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	s.addSession(sessionID, session)
+
+	return replayapi.StartReplaySession201JSONResponse{SessionId: sessionID}, nil
+}
+
+func (s *replayServer) EndReplaySession(
+	ctx context.Context,
+	req replayapi.EndReplaySessionRequestObject,
+) (replayapi.EndReplaySessionResponseObject, error) {
+	session := s.getSession(req.SessionId)
+	if session == nil {
+		return replayapi.EndReplaySession404JSONResponse{
+			Code:    "SessionNotFound",
+			Message: "No active replay session found with the requested ID",
+		}, nil
+	}
+
+	if !session.IsDone() {
+		return replayapi.EndReplaySession409JSONResponse{
+			Code:    "SessionIsNotDone",
+			Message: "Session is not done yet",
+		}, nil
+	}
+
+	if err := session.Close(); err != nil {
+		return nil, err
+	}
+
+	s.deleteSession(req.SessionId)
+
+	return replayapi.EndReplaySession204Response{}, nil
+}
+
+func (s *replayServer) CancelReplaySession(
+	ctx context.Context,
+	req replayapi.CancelReplaySessionRequestObject,
+) (replayapi.CancelReplaySessionResponseObject, error) {
+	session := s.getSession(req.SessionId)
+	if session == nil {
+		return replayapi.CancelReplaySession404JSONResponse{
+			Code:    "SessionNotFound",
+			Message: "No active replay session found with the requested ID",
+		}, nil
+	}
+
+	if err := session.Close(); err != nil {
+		return nil, err
+	}
+
+	s.deleteSession(req.SessionId)
+
+	return replayapi.CancelReplaySession204Response{}, nil
+}
+
+func (s *replayServer) GetReplaySessionStatus(
+	ctx context.Context,
+	req replayapi.GetReplaySessionStatusRequestObject,
+) (replayapi.GetReplaySessionStatusResponseObject, error) {
+	session := s.getSession(req.SessionId)
+	if session == nil {
+		return replayapi.GetReplaySessionStatus404JSONResponse{
+			Code:    "SessionNotFound",
+			Message: "No active replay session found with the requested ID",
+		}, nil
+	}
+
+	if session.IsDone() {
+		return replayapi.GetReplaySessionStatus200JSONResponse{
+			Status: replayapi.Success,
+		}, nil
+	} else if session.Context().Err() != nil {
+		errorObj := convertReplayError(context.Cause(session.Context()))
+
+		return replayapi.GetReplaySessionStatus200JSONResponse{
+			Status: replayapi.Failed,
+			Error:  &errorObj,
+		}, nil
+	}
+
+	return replayapi.GetReplaySessionStatus200JSONResponse{
+		Status: replayapi.InProgress,
+	}, nil
+}
+
+func (s *replayServer) ReplayConversation(
+	ctx context.Context,
+	req replayapi.ReplayConversationRequestObject,
+) (replayapi.ReplayConversationResponseObject, error) {
+	session := s.getSession(req.SessionId)
+	if session == nil {
+		return replayapi.ReplayConversation404JSONResponse{
+			Code:    "SessionNotFound",
+			Message: "No active replay session found with the requested ID",
+		}, nil
+	}
+
+	var err error
+	var conversationReplay *replay.ConversationReplay
+
+	handleError := func(err error) (replayapi.ReplayConversationResponseObject, error) {
+		var closeErr error
+		if conversationReplay != nil {
+			closeErr = conversationReplay.Close()
+		}
+
+		requireMatch := true
+		if req.Params.RequireMatch != nil {
+			requireMatch = *req.Params.RequireMatch
+		}
+
+		if !requireMatch {
+			if errors.Is(err, replay.ErrNoMatchingFlow) ||
+				(errors.Is(err, context.Canceled) && session.IsDone()) {
+				if closeErr != nil {
+					session.Cancel(closeErr)
+					return nil, closeErr
+				}
+
+				return replayapi.ReplayConversation204Response{}, nil
+			}
+		}
+
+		session.Cancel(err)
+
+		if replay.IsReplayError(err) {
+			return replayapi.ReplayConversation409JSONResponse(convertReplayError(err)), nil
+		}
+
+		return nil, err
+	}
+
+	conversationReplay, err = session.BeginConversation(req.Params.ClientRole, req.Params.ServerRole)
+	if err != nil {
+		return handleError(err)
+	}
+
+	switch req.Params.InitialFlowDirection {
+	case replayapi.Receive:
+		if err := conversationReplay.BeginRecv(); err != nil {
+			return handleError(err)
+		}
+	case replayapi.Send:
+		if err := conversationReplay.BeginSend(); err != nil {
+			return handleError(err)
+		}
+	default:
+		return replayapi.ReplayConversation400JSONResponse{
+			Code:    commonapi.BadRequest,
+			Message: "initial_flow_direction must be either \"send\" or \"receive\"",
+		}, nil
+	}
+
+	return replayapi.ReplayConversation201JSONResponse{
+		ConversationReplayId: conversationReplay.ConversationReplayID(),
+	}, nil
+}
+
+func (s *replayServer) SendFlow(
+	ctx context.Context,
+	req replayapi.SendFlowRequestObject,
+) (replayapi.SendFlowResponseObject, error) {
+	session := s.getSession(req.SessionId)
+	if session == nil {
+		return replayapi.SendFlow404JSONResponse{
+			Code:    commonapi.SessionNotFound,
+			Message: "No active replay session found with the requested ID",
+		}, nil
+	}
+
+	// Cancel the session if the request fails for an reason
+	completed := atomic.Bool{}
+	context.AfterFunc(ctx, func() {
+		if !completed.Load() {
+			session.Cancel(context.Cause(ctx))
+		}
+	})
+
+	handleError := func(err error) (replayapi.SendFlowResponseObject, error) {
+		session.Cancel(err)
+
+		if replay.IsReplayError(err) {
+			return replayapi.SendFlow409JSONResponse(convertReplayError(err)), nil
+		}
+
+		return nil, err
+	}
+
+	conversationReplay := session.GetConversationReplay(req.ConversationReplayId)
+	if conversationReplay == nil {
+		return handleError(replay.ErrNoMatchingFlow)
+	}
+
+	if conversationReplay.Direction() != replay.ConversationReplayDirectionSend {
+		return handleError(replay.ErrNoMatchingFlow)
+	}
+
+	_, err := io.Copy(conversationReplay, req.Body)
+	if err != nil {
+		return handleError(err)
+	}
+
+	if err := conversationReplay.FinalizeWrite(); err != nil {
+		return handleError(err)
+	}
+
+	completed.Store(true)
+
+	return replayapi.SendFlow204Response{}, nil
+}
+
+type receiveFlowResponse struct {
+	replayapi.ReceiveFlow200ApplicationoctetStreamResponse
+	session   *replay.ReplaySession
+	completed *atomic.Bool
+}
+
+func (r *receiveFlowResponse) VisitReceiveFlowResponse(w http.ResponseWriter) error {
+	err := r.ReceiveFlow200ApplicationoctetStreamResponse.VisitReceiveFlowResponse(w)
+	if err != nil {
+		r.session.Cancel(err)
+	} else {
+		r.completed.Store(true)
+	}
+
+	return err
+}
+
+type readerOnly struct {
+	reader io.Reader
+}
+
+func (r *readerOnly) Read(buf []byte) (int, error) {
+	return r.reader.Read(buf)
+}
+
+func (s *replayServer) ReceiveFlow(
+	ctx context.Context,
+	req replayapi.ReceiveFlowRequestObject,
+) (replayapi.ReceiveFlowResponseObject, error) {
+	session := s.getSession(req.SessionId)
+	if session == nil {
+		return replayapi.ReceiveFlow404JSONResponse{
+			Code:    commonapi.SessionNotFound,
+			Message: "No active replay session found with the requested ID",
+		}, nil
+	}
+
+	completed := atomic.Bool{}
+	context.AfterFunc(ctx, func() {
+		if !completed.Load() {
+			session.Cancel(context.Cause(ctx))
+		}
+	})
+
+	handleError := func(err error) (replayapi.ReceiveFlowResponseObject, error) {
+		session.Cancel(err)
+
+		if replay.IsReplayError(err) {
+			return replayapi.ReceiveFlow409JSONResponse(convertReplayError(err)), nil
+		}
+
+		return nil, err
+	}
+
+	conversationReplay := session.GetConversationReplay(req.ConversationReplayId)
+	if conversationReplay == nil {
+		return handleError(replay.ErrNoMatchingFlow)
+	}
+
+	if conversationReplay.Direction() != replay.ConversationReplayDirectionRecv {
+		return handleError(replay.ErrNoMatchingFlow)
+	}
+
+	return &receiveFlowResponse{
+		ReceiveFlow200ApplicationoctetStreamResponse: replayapi.ReceiveFlow200ApplicationoctetStreamResponse{
+			Body: &readerOnly{reader: conversationReplay},
+		},
+		session:   session,
+		completed: &completed,
+	}, nil
+}
+
+func (s *replayServer) addSession(sessionID int64, session *replay.ReplaySession) {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	s.replaySessions[sessionID] = session
+}
+
+func (s *replayServer) reserveSessionID() int64 {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	s.lastSessionID++
+
+	return s.lastSessionID
+}
+
+func (s *replayServer) getSession(sessionID int64) *replay.ReplaySession {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	if session, ok := s.replaySessions[sessionID]; ok {
+		return session
+	}
+
+	return nil
+}
+
+func (s *replayServer) deleteSession(sessionID int64) {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	delete(s.replaySessions, sessionID)
+}
+
+func convertReplayError(err error) commonapi.Error {
+	var code commonapi.ErrorCode
+	switch {
+	case errors.Is(err, replay.ErrFlowMismatch):
+		code = commonapi.FlowMismatch
+	case errors.Is(err, replay.ErrNoMatchingFlow):
+		code = commonapi.NoMatchingFlow
+	case errors.Is(err, replay.ErrStall):
+		code = commonapi.ReplaySessionStalled
+	default:
+		code = commonapi.ReplayFailed
+	}
+
+	return commonapi.Error{Code: code, Message: err.Error()}
+}

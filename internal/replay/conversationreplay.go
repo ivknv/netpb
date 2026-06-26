@@ -5,21 +5,26 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
+	"sync"
 
 	"github.com/ivknv/netpb/pkg/database"
 )
 
-type ConversationReplayDirection int
+type ConversationReplayDirection int32
 
 const (
-	// [ConverstaionReplay.Read] is expected
-	ConversationReplayDirectionRecv ConversationReplayDirection = -1
-
 	// Neither [ConverstaionReplay.Read] nor [ConverstaionReplay.Write] are expected
 	ConversationReplayDirectionNone ConversationReplayDirection = 0
 
+	// [ConverstaionReplay.Read] is expected
+	ConversationReplayDirectionRecv ConversationReplayDirection = 1
+
 	// [ConverstaionReplay.Write] is expected
-	ConversationReplayDirectionSend ConversationReplayDirection = 1
+	ConversationReplayDirectionSend ConversationReplayDirection = 2
+
+	// [ConverstaionReplay.Write] is expected
+	ConversationReplayDirectionEither ConversationReplayDirection = ConversationReplayDirectionSend | ConversationReplayDirectionRecv
 )
 
 // [ConversationReplay] manages the replay of a single bidirectional conversation.
@@ -39,32 +44,58 @@ const (
 // have been replayed. The caller must call [ConversationReplay.Close] to
 // release resources when done.
 //
+// [ConversationReplay.Close] is called automatically when the end of
+// conversation is detected during reading/writing. If the conversation does
+// not reach the end, it must be closed explicitly.
+//
 // [ConversationReplay] is not safe for concurrent use.
 type ConversationReplay struct {
-	session     *ReplaySession
-	clientRole  string
-	serverRole  string
-	chunkCh     chan database.Chunk
-	sendMatcher *SendFlowMatcher
-	sendBuf     *bytes.Buffer
-	recvBuf     *bytes.Buffer
-	nextChunk   *database.Chunk
-	chunkSize   int
+	mutex                sync.Mutex
+	session              *ReplaySession
+	conversationReplayID int64
+	clientRole           string
+	serverRole           string
+	chunkCh              chan database.Chunk
+	sendMatcher          *SendFlowMatcher
+	sendBuf              *bytes.Buffer
+	recvBuf              *bytes.Buffer
+	nextChunk            *database.Chunk
+	chunkSize            int
+	logger               *slog.Logger
+	started              bool
 }
 
-func newConversationReplay(session *ReplaySession, clientRole string, serverRole string) *ConversationReplay {
+func newConversationReplay(
+	session *ReplaySession,
+	conversationReplayID int64,
+	clientRole string,
+	serverRole string,
+) *ConversationReplay {
 	return &ConversationReplay{
-		session:    session,
-		clientRole: clientRole,
-		serverRole: serverRole,
-		sendBuf:    bytes.NewBuffer(make([]byte, 0)),
-		recvBuf:    bytes.NewBuffer(make([]byte, 0)),
-		chunkSize:  session.ChunkSize(),
+		session:              session,
+		conversationReplayID: conversationReplayID,
+		clientRole:           clientRole,
+		serverRole:           serverRole,
+		sendBuf:              bytes.NewBuffer(make([]byte, 0)),
+		recvBuf:              bytes.NewBuffer(make([]byte, 0)),
+		chunkSize:            session.ChunkSize(),
+		logger:               session.logger.With("conversationReplayID", conversationReplayID),
 	}
 }
 
 // Get current conversation replay's direction.
 func (r *ConversationReplay) Direction() ConversationReplayDirection {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+
+	return r.directionUnsafe()
+}
+
+func (r *ConversationReplay) directionUnsafe() ConversationReplayDirection {
+	if !r.started {
+		return ConversationReplayDirectionEither
+	}
+
 	if r.sendMatcher != nil || r.sendBuf.Len() > 0 || (r.nextChunk != nil && r.nextChunk.Sender == r.clientRole) {
 		return ConversationReplayDirectionSend
 	}
@@ -84,6 +115,11 @@ func (r *ConversationReplay) Direction() ConversationReplayDirection {
 //
 // May return a database error if a read transaction cannot be started.
 func (r *ConversationReplay) BeginSend() error {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+
+	r.started = true
+
 	matcher, err := r.session.makeSendFlowMatcher(r.clientRole, r.serverRole)
 	if err != nil {
 		return err
@@ -91,7 +127,7 @@ func (r *ConversationReplay) BeginSend() error {
 
 	r.sendMatcher = matcher
 
-	r.session.logger.Debug(
+	r.logger.Debug(
 		"Matching conversation by initial send-flow",
 		"clientRole", r.clientRole,
 		"serverRole", r.serverRole,
@@ -108,18 +144,26 @@ func (r *ConversationReplay) BeginSend() error {
 //
 // Possible errors:
 //   - [ErrNoMatchingFlow] if there are no receive-flows available to replay
-//    for the given role pair. Whether or not this is a replay failure is up
-//    for interpretation by the client. This error can be used as a sentinel
-//    value to detect end of data gracefully (nothing more to receive).
+//     for the given role pair. Whether or not this is a replay failure is up
+//     for interpretation by the client. This error can be used as a sentinel
+//     value to detect end of data gracefully (nothing more to receive).
 //   - [ErrStall] if the session has stalled while waiting for chunks.
 //
 // May also return database or context errors.
 func (r *ConversationReplay) BeginRecv() error {
-	r.session.logger.Debug(
+	// Automatically close the [ConversationReplay] instance if we detect it's over
+	defer r.autoClose()
+	
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+
+	r.logger.Debug(
 		"Matching conversation by initial receive-flow",
 		"clientRole", r.clientRole,
 		"serverRole", r.serverRole,
 	)
+
+	r.started = true
 
 	for r.chunkCh == nil {
 		chunk, err := r.session.matchRecvFlow(r.serverRole, r.clientRole)
@@ -130,7 +174,7 @@ func (r *ConversationReplay) BeginRecv() error {
 		r.chunkCh = r.session.ClaimConversation(chunk)
 
 		if r.chunkCh == nil {
-			r.session.logger.Debug(
+			r.logger.Debug(
 				"Retrying receive-flow match due to conflict (conversation already claimed)",
 				"SequenceNumber", chunk.SequenceNumber,
 				"ConversationID", chunk.ConversationID,
@@ -162,6 +206,12 @@ func (r *ConversationReplay) BeginRecv() error {
 // Returns [ErrStall] if the session stalls while waiting for a chunk.
 // May also return context errors from the session.
 func (r *ConversationReplay) Read(buf []byte) (int, error) {
+	// Automatically close the [ConversationReplay] instance if we detect it's over
+	defer r.autoClose()
+
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+
 	offset := 0
 	for {
 		n, err := r.recvBuf.Read(buf[offset:])
@@ -217,15 +267,21 @@ func (r *ConversationReplay) Read(buf []byte) (int, error) {
 //
 // Database and context errors may also be returned at any point.
 func (r *ConversationReplay) Write(buf []byte) (int, error) {
+	// Automatically close the [ConversationReplay] instance if we detect it's over
+	defer r.autoClose()
+
 	// An extra guard just to be sure nothing weird happens when buf is empty
 	if len(buf) == 0 {
 		return 0, nil
 	}
 
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+
 	offset := 0
 
-	if r.ConversationID() == 0 {
-		if r.Direction() != ConversationReplayDirectionSend && r.Direction() != ConversationReplayDirectionNone {
+	if r.nextChunk == nil {
+		if r.directionUnsafe()&ConversationReplayDirectionSend != ConversationReplayDirectionSend {
 			return 0, ErrFlowMismatch
 		}
 
@@ -242,7 +298,7 @@ func (r *ConversationReplay) Write(buf []byte) (int, error) {
 			r.chunkCh = r.session.ClaimConversation(r.sendMatcher.MatchingChunk())
 
 			if r.chunkCh == nil {
-				r.session.logger.Debug(
+				r.logger.Debug(
 					"Retrying send-flow match due to conflict (conversation already claimed)",
 					"SequenceNumber", r.sendMatcher.MatchingChunk().SequenceNumber,
 					"ConversationID", r.sendMatcher.MatchingChunk().ConversationID,
@@ -265,7 +321,7 @@ func (r *ConversationReplay) Write(buf []byte) (int, error) {
 			}
 		}
 
-		r.session.logger.Debug(
+		r.logger.Debug(
 			"Send-flow successfully matched",
 			"SequenceNumber", r.sendMatcher.MatchingChunk().SequenceNumber,
 			"ConversationID", r.sendMatcher.MatchingChunk().ConversationID,
@@ -286,7 +342,7 @@ func (r *ConversationReplay) Write(buf []byte) (int, error) {
 		}
 
 		r.sendMatcher = nil
-	} else if r.Direction() != ConversationReplayDirectionSend {
+	} else if r.directionUnsafe() != ConversationReplayDirectionSend {
 		return 0, ErrFlowMismatch
 	}
 
@@ -340,8 +396,14 @@ func (r *ConversationReplay) skipToMatchingChunk() error {
 //
 // Database and context errors may also be returned.
 func (r *ConversationReplay) FinalizeWrite() error {
-	if r.ConversationID() == 0 {
-		if r.Direction() != ConversationReplayDirectionSend && r.Direction() != ConversationReplayDirectionNone {
+	// Automatically close the [ConversationReplay] instance if we detect it's over
+	defer r.autoClose()
+
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+
+	if r.nextChunk == nil {
+		if r.directionUnsafe()&ConversationReplayDirectionSend != ConversationReplayDirectionSend {
 			return ErrFlowMismatch
 		}
 
@@ -353,7 +415,7 @@ func (r *ConversationReplay) FinalizeWrite() error {
 			r.chunkCh = r.session.ClaimConversation(r.sendMatcher.MatchingChunk())
 
 			if r.chunkCh == nil {
-				r.session.logger.Debug(
+				r.logger.Debug(
 					"Retrying send-flow match due to conflict (conversation already claimed)",
 					"SequenceNumber", r.sendMatcher.MatchingChunk().SequenceNumber,
 					"ConversationID", r.sendMatcher.MatchingChunk().ConversationID,
@@ -372,7 +434,7 @@ func (r *ConversationReplay) FinalizeWrite() error {
 			}
 		}
 
-		r.session.logger.Debug(
+		r.logger.Debug(
 			"Send-flow successfully matched",
 			"SequenceNumber", r.sendMatcher.MatchingChunk().SequenceNumber,
 			"ConversationID", r.sendMatcher.MatchingChunk().ConversationID,
@@ -393,16 +455,25 @@ func (r *ConversationReplay) FinalizeWrite() error {
 		}
 
 		r.sendMatcher = nil
-	} else if r.Direction() != ConversationReplayDirectionSend {
+	} else if r.directionUnsafe() != ConversationReplayDirectionSend {
 		return ErrFlowMismatch
 	}
 
 	return r.checkSentChunks(true)
 }
 
+// Get ID of the conversation replay. This is a separate ID completely unrelated
+// to [ConversationReplay.ConversationID].
+func (r *ConversationReplay) ConversationReplayID() int64 {
+	return r.conversationReplayID
+}
+
 // Get ID of the replayed conversation. If no conversation has been matched yet,
 // will return 0.
 func (r *ConversationReplay) ConversationID() int64 {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+
 	if r.nextChunk == nil {
 		return 0
 	}
@@ -410,9 +481,16 @@ func (r *ConversationReplay) ConversationID() int64 {
 	return r.nextChunk.ConversationID
 }
 
-// Check if the conversation is over (or has not been initialized).
+// Check if the conversation is over.
 func (r *ConversationReplay) IsOver() bool {
-	return r.Direction() == ConversationReplayDirectionNone
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+
+	return r.isOverUnsafe()
+}
+
+func (r *ConversationReplay) isOverUnsafe() bool {
+	return r.directionUnsafe() == ConversationReplayDirectionNone
 }
 
 // Get the server's role in this conversation replay.
@@ -427,6 +505,13 @@ func (r *ConversationReplay) ClientRole() string {
 
 // Close the conversation replay. It should not be used in any way afterwards.
 func (r *ConversationReplay) Close() error {
+	defer r.session.deleteConversationReplay(r.conversationReplayID)
+
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+
+	r.logger.Debug("Closing ConversationReplay")
+
 	if r.sendMatcher != nil {
 		if err := r.sendMatcher.Close(); err != nil {
 			return err
@@ -436,6 +521,13 @@ func (r *ConversationReplay) Close() error {
 	}
 
 	return nil
+}
+
+func (r *ConversationReplay) autoClose() {
+	if r.IsOver() {
+		r.logger.Debug("autoClose() triggered")
+		r.Close()
+	}
 }
 
 func (r *ConversationReplay) checkSentChunks(finalize bool) error {

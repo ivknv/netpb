@@ -1,0 +1,284 @@
+# yaml-language-server: $schema=https://spec.openapis.org/oas/3.1/schema/2025-11-23
+openapi: "3.1.0"
+info:
+  title: "netpb Record Service"
+  description: "This service is used for running netpb recording sessions."
+  version: "1.0.0"
+paths:
+  /record/start:
+    post:
+      description: Begin a new recording session
+      operationId: startRecordSession
+      tags:
+        - session-control
+      parameters:
+        - name: playbook_name
+          description: Name of the output playbook file
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: chunk_size
+          description: Chunk size that will be used for recording the playbook
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+            maximum: 1000000000
+            default: 32768
+      responses:
+        "201":
+          description: New record session has been started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StartRecordSessionResponse"
+        "400":
+          description: "Bad request"
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+
+  /record/sessions/{session_id}/save:
+    post:
+      description: Terminate the recording session and save the playbook
+      operationId: savePlaybook
+      tags:
+        - session-control
+      parameters:
+        - name: session_id
+          description: Session ID that should be terminated and saved
+          in: path
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/SessionID"
+      responses:
+        "204":
+          description: "Playbook has been successfully saved, record session has been terminated"
+        "400":
+          description: "Bad request"
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+        "404":
+          description: "Session was not found"
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+
+  /record/sessions/{session_id}/cancel:
+    post:
+      description: Cancel the recording session
+      operationId: cancelRecordSession
+      tags:
+        - session-control
+      parameters:
+        - name: session_id
+          description: Session ID that should be canceled
+          in: path
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/SessionID"
+      responses:
+        "204":
+          description: "Record session has been successfully canceled"
+        "400":
+          description: "Bad request"
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+        "404":
+          description: "Session was not found"
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+
+  /record/sessions/{session_id}/start-conversation:
+    post:
+      summary: Begin a new conversation, retrieve its ID.
+      description: |
+        Begin a new conversation, retrieve its ID.
+
+        Conversation is a sequence of flows, may include multiple parties. For
+        example, one flow may be an HTTP request, the next flow might be a
+        response from the server to the request. Such conversation would
+        include two parties (client and server) and two flows (request and
+        response).
+   
+        The conversation needs to be terminated afterwards by calling
+        /record/sessions/{session_id}/conversations/{conversation_id}/end.
+      operationId: startConversation
+      tags:
+        - recording
+      parameters:
+        - name: session_id
+          description: Active session ID
+          in: path
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/SessionID"
+      responses:
+        "201":
+          description: New conversation has been started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StartConversationResponse"
+        "400":
+          description: "Bad request"
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+        "404":
+          description: "Session was not found"
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+
+  /record/sessions/{session_id}/conversations/{conversation_id}/end:
+    post:
+      summary: Ends a previously started conversation
+      description: |
+        Ends a previously started conversation. Can be called multiple times for
+        the same conversation ID.
+      operationId: endConversation
+      tags:
+        - recording
+      parameters:
+        - name: session_id
+          description: Active session ID
+          in: path
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/SessionID"
+        - name: conversation_id
+          description: Conversation ID that should be terminated
+          in: path
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/ConversationID"
+      responses:
+        "204":
+          description: "Conversation has been terminated"
+        "400":
+          description: "Bad request"
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+        "404":
+          description: "Session or conversation was not found"
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+
+  /record/sessions/{session_id}/conversations/{conversation_id}/record-flow:
+    post:
+      summary: Record the flow as part of the specified conversation.
+      description: |
+        Record the flow as part of the specified conversation. A flow is a
+        unidirectional stream of data between 2 peers (sender and receiver).
+        It can correspond to a single message or request/response.
+
+        The first flow in a conversation is used for matching during replay.
+        Other than that, it doesn't matter how exactly it is partitioned.
+      operationId: recordFlow
+      tags:
+        - recording
+      parameters:
+        - name: session_id
+          description: Active session ID
+          in: path
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/SessionID"
+        - name: conversation_id
+          description: Conversation ID associated with the recorded flow
+          in: path
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/ConversationID"
+        - name: sender
+          description: |
+            An arbitrary string that identifies the peer that acts as the
+            sender in this flow
+          in: query
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/PeerName"
+            example: http-client
+        - name: receiver
+          description: |
+            An arbitrary string that identifies the peer that acts as the
+            receiver in this flow
+          in: query
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/PeerName"
+            example: http-server
+        - name: start_of_conversation
+          description: Should be set to true, if this is the first flow in the conversation
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+      requestBody:
+        description: |
+          Flow data that should be recorded. Data is expected to be binary,
+          it's not parsed in any way.
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "204":
+          description: "Flow has been successfully recorded"
+        "400":
+          description: "Bad request"
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+        "404":
+          description: "Session or conversation was not found"
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+
+components:
+  schemas:
+    StartRecordSessionResponse:
+      description: Response object for the startRecordSession operation
+      type: object
+      required: [session_id]
+      properties:
+        session_id:
+          $ref: "../common/common.yaml#/components/schemas/SessionID"
+
+    StartConversationResponse:
+      description: Response object for the startConversation operation
+      type: object
+      required: [conversation_id]
+      properties:
+        conversation_id:
+          $ref: "../common/common.yaml#/components/schemas/ConversationID"
+
+tags:
+  - name: session-control
+    description: Operations for session control
+  - name: recording
+    description: Operations for recording data within a session

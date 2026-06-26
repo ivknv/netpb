@@ -1,0 +1,398 @@
+# yaml-language-server: $schema=https://spec.openapis.org/oas/3.1/schema/2025-11-23
+openapi: "3.1.0"
+info:
+  title: "netpb Replay Service"
+  description: "This service is used for running netpb replay sessions."
+  version: "1.0.0"
+paths:
+  /replay/start:
+    post:
+      description: Begin a new replay session
+      operationId: startReplaySession
+      tags:
+        - session-control
+      parameters:
+        - name: playbook_name
+          description: Name of the playbook file to replay
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: stall_timeout_ms
+          description: |
+            Stall timeout in milliseconds. If there is no progress during a
+            conversation replay after this amount of time, the replay session
+            will fail. This is useful for detecting deadlocks. If the timeout
+            is set to 0, it will be disabled, no stalling will be detected.
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+            default: 0
+      responses:
+        "201":
+          description: New replay session has been started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StartReplaySessionResponse"
+        "400":
+          description: "Bad request"
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+
+  /replay/sessions/{session_id}/end:
+    post:
+      description: |
+        Attempt to terminate the replay session. Will fail if the session is
+        not done yet.
+      operationId: endReplaySession
+      tags:
+        - session-control
+      parameters:
+        - name: session_id
+          description: Session ID that should be terminated
+          in: path
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/SessionID"
+      responses:
+        "204":
+          description: Replay session has been terminated
+        "400":
+          description: "Bad request"
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+        "404":
+          description: "Session was not found"
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+        "409":
+          description: |
+            Replay session is not done yet. Unlike with other endpoints, this
+            error does not imply the replay session has failed. This error
+            concerns only this particular request.
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+
+  /replay/sessions/{session_id}/cancel:
+    post:
+      description: Cancel the replay session
+      operationId: cancelReplaySession
+      tags:
+        - session-control
+      parameters:
+        - name: session_id
+          description: Session ID that should be canceled
+          in: path
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/SessionID"
+      responses:
+        "204":
+          description: Replay session has been successfully canceled
+        "400":
+          description: "Bad request"
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+        "404":
+          description: "Session was not found"
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+
+  /replay/sessions/{session_id}/status:
+    get:
+      description: Get current status of an active replay session
+      operationId: getReplaySessionStatus
+      tags:
+        - session-control
+      parameters:
+        - name: session_id
+          description: Session ID
+          in: path
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/SessionID"
+      responses:
+        "200":
+          description: Successfully retrieved replay session's status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReplaySessionStatus"
+        "400":
+          description: "Bad request"
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+        "404":
+          description: "Session was not found"
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+
+  /replay/sessions/{session_id}/replay-conversation:
+    post:
+      description: Start replaying a conversation within the specified session
+      operationId: replayConversation
+      tags:
+        - replay
+      parameters:
+        - name: session_id
+          description: Session ID
+          in: path
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/SessionID"
+        - name: client_role
+          description: A string that identifies the client's role in the conversation
+          in: query
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/PeerName"
+            example: http-client
+        - name: server_role
+          description: A string that identifies the server's role in the conversation
+          in: query
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/PeerName"
+            example: http-server
+        - name: initial_flow_direction
+          description: Initial flow direction of the conversation
+          in: query
+          required: true
+          schema:
+            $ref: "#/components/schemas/InitialFlowDirection"
+        - name: require_match
+          description: |
+            A flag that when set, will cause the request to fail the replay
+            session if no matching flow was found at this stage. This flag
+            works for both send- and receive-flows but makes sense only when
+            initial flow direction is "receive".
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: true
+      responses:
+        "201":
+          description: Conversation replay has been started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReplayConversationResponse"
+        "204":
+          description: |
+            No conversation matched. This status code is returned only if
+            require_match flag is set to false.
+        "400":
+          description: "Bad request"
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+        "404":
+          description: "Session was not found"
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+        "409":
+          description: |
+            Replay session has failed. The exact cause is specified in the
+            returned error object.
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+
+  /replay/sessions/{session_id}/conversations/{conversation_replay_id}/send:
+    post:
+      description: "Initiate a send-flow: client sends chunks of data"
+      operationId: sendFlow
+      tags:
+        - replay
+      parameters:
+        - name: session_id
+          description: Session ID
+          in: path
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/SessionID"
+        - name: conversation_replay_id
+          description: Conversation replay ID
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/ConversationReplayID"
+      requestBody:
+        description: |
+          Flow data that matches the replayed playbook. Data is expected to be
+          binary, it's not parsed in any way.
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "204":
+          description: Sent flow matches the playbook. Client can continue this replay conversation.
+        "400":
+          description: "Bad request"
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+        "404":
+          description: Session/replay conversation was not found.
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+        "409":
+          description: |
+            Replay session has failed. The exact cause is specified in the
+            returned error object.
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+
+  /replay/sessions/{session_id}/conversations/{conversation_replay_id}/receive:
+    post:
+      description: "Initiate a receive-flow: client receives chunks of data"
+      operationId: receiveFlow
+      tags:
+        - replay
+      parameters:
+        - name: session_id
+          description: Session ID
+          in: path
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/SessionID"
+        - name: conversation_replay_id
+          description: Conversation replay ID
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/ConversationReplayID"
+      responses:
+        "200":
+          description: Data has been successfully replayed and sent to the client.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: "Bad request"
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+        "404":
+          description: Session/replay conversation was not found.
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+        "409":
+          description: |
+            Replay session has failed. The exact cause is specified in the
+            returned error object.
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+
+components:
+  schemas:
+    ConversationReplayID:
+      description: |
+        Conversation replay ID. This refers to the replay specifically and is
+        not related to conversation ID. These IDs are allocated every time a
+        new conversation replay is started.
+      type: integer
+      format: int64
+      minimum: 1
+      example: 123
+
+    StartReplaySessionResponse:
+      description: Response for the startReplaySession operation
+      type: object
+      required: [session_id]
+      properties:
+        session_id:
+          $ref: "../common/common.yaml#/components/schemas/SessionID"
+
+    InitialFlowDirection:
+      description: Direction of the first flow in the conversation
+      type: string
+      enum: [send, receive]
+
+    ReplayConversationResponse:
+      description: Response for the replayConversation operation
+      type: object
+      required: [conversation_replay_id]
+      properties:
+        conversation_replay_id:
+          $ref: "#/components/schemas/ConversationReplayID"
+
+    ReplaySessionStatus:
+      description: Current status of a replay session
+      type: object
+      required: [status]
+      properties:
+        status:
+          description: Current status
+          type: string
+          enum: [in-progress, success, failed]
+        error:
+          description: Error that caused the session to fail (included only when status is "failed")
+          $ref: "../common/common.yaml#/components/schemas/Error"
+      examples:
+        Success:
+          description: Replay session has succeeded and is now done
+          value:
+            status: success
+        InProgress:
+          description: Replay sessions is active, it can continue
+          value:
+            status: in-progress
+        Failed:
+          description: Replay session has failed
+          value:
+            status: failed
+            error:
+              code: FlowMismatch
+              message: Flow mismatch, got an unexpected chunk of data
+      example:
+        status: failed
+        error:
+          code: FlowMismatch
+          message: Flow mismatch, got an unexpected chunk of data
+
+tags:
+  - name: session-control
+    description: Operations for session control
+  - name: replay
+    description: Operations for replaying conversations within a session

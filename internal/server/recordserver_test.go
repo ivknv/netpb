@@ -2,32 +2,24 @@ package server
 
 import (
 	"context"
+	"net/http"
 	"path/filepath"
 	"testing"
 
 	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/clients/base"
 	"github.com/ivknv/netpb/pkg/clients/loopback"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/local"
 )
 
 func setupRecordClient(t *testing.T, addr string, config base.RecordClientConfig) (*loopback.LoopbackRecordClient, error) {
 	t.Helper()
 
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(local.NewCredentials()))
-	if err != nil {
-		t.Fatalf("grpc.NewClient(): %v", err)
-	}
+	client := http.Client{}
 
-	t.Cleanup(func() {
-		_ = conn.Close()
-	})
-
-	return loopback.StartLoopbackRecord(context.Background(), conn, config)
+	return loopback.StartLoopbackRecord(context.Background(), addr, &client, config)
 }
 
-func TestRecordServerRecording(t *testing.T) {
+func TestRecordServer(t *testing.T) {
 	tmpDir := t.TempDir()
 	addr := setupTestServer(t, tmpDir)
 

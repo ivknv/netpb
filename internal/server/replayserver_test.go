@@ -3,28 +3,20 @@ package server
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"net/url"
 	"path"
 	"testing"
 	"time"
 
 	"github.com/ivknv/netpb/pkg/clients/loopback"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/local"
 )
 
-func TestReplay(t *testing.T) {
+func TestReplayServer(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	addr := setupTestServer(t, tmpDir)
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(local.NewCredentials()))
-	if err != nil {
-		t.Fatalf("grpc.NewClient(): %v", err)
-	}
-
-	t.Cleanup(func() {
-		_ = conn.Close()
-	})
+	client := http.Client{}
 
 	tests := []struct {
 		name string
@@ -45,7 +37,8 @@ func TestReplay(t *testing.T) {
 
 			client, err := loopback.StartLoopbackReplay(
 				context.Background(),
-				conn,
+				addr,
+				&client,
 				loopback.LoopbackReplayClientConfig{
 					SessionName: test.sessionName,
 					StallTimeout: time.Second * 5,

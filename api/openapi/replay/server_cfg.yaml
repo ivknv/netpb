@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/oapi-codegen/oapi-codegen/HEAD/configuration-schema.json
+package: server
+output: pkg/api/openapi/replay/server/replay.gen.go
+import-mapping:
+  ../common/common.yaml: github.com/ivknv/netpb/pkg/api/openapi/common
+generate:
+  models: true
+  client: false
+  std-http-server: true
+  strict-server: true
