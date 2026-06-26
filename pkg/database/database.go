@@ -8,13 +8,17 @@ import (
 	"fmt"
 	"runtime/debug"
 
-	_ "modernc.org/sqlite"
+	sqlite "modernc.org/sqlite"
+	sqlitelib "modernc.org/sqlite/lib"
 )
 
 // [ErrAmbiguousFlow] is returned when a query matches more than one recorded
 // flow. This occurs when two conversations start with identical data and
 // more information is needed to disambiguate.
 var ErrAmbiguousFlow = errors.New("There are multiple matching flows")
+
+// Returned by [OpenChunkDatabase] when database cannot be opened.
+var ErrCannotOpen = errors.New("Cannot open database")
 
 // [ChunkDatabase] provides read and write access to a recorded session stored
 // in a SQLite database. Use [OpenChunkDatabase] to open an existing database
@@ -162,8 +166,8 @@ func getChunkSizeFromMetadata(ctx context.Context, db *sql.DB) (int, error) {
 //
 // WAL journal mode and normal synchronous mode are configured automatically.
 //
-// Returns a database error if the path cannot be opened or if metadata cannot
-// be read.
+// If the database cannot be opened, returns [ErrCannotOpen]. If there's a
+// different error, returns the it unchanged.
 func OpenChunkDatabase(ctx context.Context, path string, defaultChunkSize int, create bool) (*ChunkDatabase, error) {
 	d := ChunkDatabase{ChunkSize: defaultChunkSize}
 
@@ -174,7 +178,14 @@ func OpenChunkDatabase(ctx context.Context, path string, defaultChunkSize int, c
 
 	_, err = db.Exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=normal;")
 	if err != nil {
-		db.Close()
+		_ = db.Close()
+
+		if sqliteErr, ok := err.(*sqlite.Error); ok {
+			if sqliteErr.Code() == sqlitelib.SQLITE_CANTOPEN {
+				return nil, fmt.Errorf("%w: %w", ErrCannotOpen, err)
+			}
+		}
+
 		return nil, err
 	}
 
