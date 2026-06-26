@@ -6,6 +6,7 @@ package common
 // Defines values for ErrorCode.
 const (
 	BadRequest              ErrorCode = "BadRequest"
+	CannotOpenPlaybook      ErrorCode = "CannotOpenPlaybook"
 	FlowMismatch            ErrorCode = "FlowMismatch"
 	InvalidPlaybookFilename ErrorCode = "InvalidPlaybookFilename"
 	NoMatchingFlow          ErrorCode = "NoMatchingFlow"
@@ -18,6 +19,8 @@ const (
 func (e ErrorCode) Valid() bool {
 	switch e {
 	case BadRequest:
+		return true
+	case CannotOpenPlaybook:
 		return true
 	case FlowMismatch:
 		return true

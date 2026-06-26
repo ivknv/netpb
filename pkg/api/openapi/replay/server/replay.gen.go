@@ -953,6 +953,20 @@ func (response StartReplaySession400JSONResponse) VisitStartReplaySessionRespons
 	return err
 }
 
+type StartReplaySession404JSONResponse externalRef0.Error
+
+func (response StartReplaySession404JSONResponse) VisitStartReplaySessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 

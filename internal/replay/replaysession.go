@@ -80,8 +80,8 @@ type ReplaySessionConfig struct {
 // The session is tied to parentCtx: if parentCtx is cancelled, the session is
 // implicitly cancelled. Use [ReplaySession.Close] to release resources.
 //
-// Returns a database error if the database cannot be opened or a read
-// transaction cannot be started.
+// If the database cannot be opened, returns [database.ErrCannotOpen], otherwise
+// if there was a different error, returns that error unchanged.
 func OpenReplaySession(
 	parentCtx context.Context,
 	dbPath string,

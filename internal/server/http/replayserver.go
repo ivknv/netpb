@@ -17,6 +17,7 @@ import (
 	"github.com/ivknv/netpb/internal/replay"
 	commonapi "github.com/ivknv/netpb/pkg/api/openapi/common"
 	replayapi "github.com/ivknv/netpb/pkg/api/openapi/replay/server"
+	"github.com/ivknv/netpb/pkg/database"
 )
 
 type replayServer struct {
@@ -87,7 +88,12 @@ func (s *replayServer) StartReplaySession(
 			Logger:       s.logger.With("SessionID", sessionID),
 		},
 	)
-	if err != nil {
+	if errors.Is(err, database.ErrCannotOpen) {
+		return replayapi.StartReplaySession404JSONResponse{
+			Code:    commonapi.CannotOpenPlaybook,
+			Message: err.Error(),
+		}, nil
+	} else if err != nil {
 		return nil, err
 	}
 

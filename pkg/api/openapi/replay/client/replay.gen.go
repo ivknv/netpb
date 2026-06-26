@@ -893,6 +893,7 @@ type StartReplaySessionResp struct {
 	HTTPResponse *http.Response
 	JSON201      *StartReplaySessionResponse
 	JSON400      *externalRef0.Error
+	JSON404      *externalRef0.Error
 }
 
 // Status returns HTTPResponse.Status
@@ -1249,6 +1250,13 @@ func ParseStartReplaySessionResp(rsp *http.Response) (*StartReplaySessionResp, e
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest externalRef0.Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
 
 	}
 

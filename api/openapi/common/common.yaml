@@ -64,6 +64,7 @@ components:
             - NoMatchingFlow
             - ReplaySessionStalled
             - ReplayFailed
+            - CannotOpenPlaybook
       example:
         message: Invalid playbook filename
         code: InvalidPlaybookFilename
