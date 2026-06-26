@@ -337,10 +337,6 @@ func (r *ConversationReplay) Write(buf []byte) (int, error) {
 			return offset, err
 		}
 
-		if err := r.sendMatcher.Close(); err != nil {
-			return offset, err
-		}
-
 		r.sendMatcher = nil
 	} else if r.directionUnsafe() != ConversationReplayDirectionSend {
 		return 0, ErrFlowMismatch
@@ -450,10 +446,6 @@ func (r *ConversationReplay) FinalizeWrite() error {
 			return err
 		}
 
-		if err := r.sendMatcher.Close(); err != nil {
-			return err
-		}
-
 		r.sendMatcher = nil
 	} else if r.directionUnsafe() != ConversationReplayDirectionSend {
 		return ErrFlowMismatch
@@ -507,18 +499,12 @@ func (r *ConversationReplay) ClientRole() string {
 func (r *ConversationReplay) Close() error {
 	defer r.session.deleteConversationReplay(r.conversationReplayID)
 
+	r.logger.Debug("Closing ConversationReplay")
+
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 
-	r.logger.Debug("Closing ConversationReplay")
-
-	if r.sendMatcher != nil {
-		if err := r.sendMatcher.Close(); err != nil {
-			return err
-		}
-
-		r.sendMatcher = nil
-	}
+	r.sendMatcher = nil
 
 	return nil
 }

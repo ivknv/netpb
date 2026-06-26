@@ -452,7 +452,7 @@ func (s *ReplaySession) makeSendFlowMatcher(sender string, receiver string) (*Se
 		sender,
 		receiver,
 		s.chunkdb.ChunkSize,
-		&replaySessionMatcherInterface{session: s},
+		s.matchSendFlow,
 	), nil
 }
 
@@ -518,19 +518,15 @@ type peerPair struct {
 	Receiver string
 }
 
-type replaySessionMatcherInterface struct {
-	session *ReplaySession
-}
-
-func (i *replaySessionMatcherInterface) Match(sig database.SendFlowSignature) (*database.Chunk, error) {
+func (s *ReplaySession) matchSendFlow(sig database.SendFlowSignature) (*database.Chunk, error) {
 	func() {
-		i.session.mutex.Lock()
-		defer i.session.mutex.Unlock()
+		s.mutex.Lock()
+		defer s.mutex.Unlock()
 
-		sig.MinSequenceNumber = max(sig.MinSequenceNumber, i.session.sequenceNumber)
+		sig.MinSequenceNumber = max(sig.MinSequenceNumber, s.sequenceNumber)
 	}()
 
-	i.session.logger.Debug(
+	s.logger.Debug(
 		"Matching a send-flow",
 		"MinSequenceNumber", sig.MinSequenceNumber,
 		"MinConversationID", sig.MinConversationID,
@@ -541,14 +537,14 @@ func (i *replaySessionMatcherInterface) Match(sig database.SendFlowSignature) (*
 		"Final", sig.Final,
 	)
 
-	tx, err := i.session.chunkdb.Begin()
+	tx, err := s.chunkdb.Begin()
 	if err != nil {
 		return nil, err
 	}
 
-	chunk, err := tx.MatchConversationBySendSig(i.session.Context(), sig)
+	chunk, err := tx.MatchConversationBySendSig(s.Context(), sig)
 	if chunk != nil {
-		i.session.logger.Debug(
+		s.logger.Debug(
 			"Found a matching send-flow",
 			"MinSequenceNumber", sig.MinSequenceNumber,
 			"MinConversationID", sig.MinConversationID,
@@ -562,7 +558,7 @@ func (i *replaySessionMatcherInterface) Match(sig database.SendFlowSignature) (*
 			"FlowID", chunk.FlowID,
 		)
 	} else {
-		i.session.logger.Debug(
+		s.logger.Debug(
 			"Could not match send-flow",
 			"err", err,
 			"MinSequenceNumber", sig.MinSequenceNumber,
@@ -580,10 +576,6 @@ func (i *replaySessionMatcherInterface) Match(sig database.SendFlowSignature) (*
 	}
 
 	return chunk, err
-}
-
-func (i *replaySessionMatcherInterface) Close() error {
-	return nil
 }
 
 type conversationReplayChunkStream struct {

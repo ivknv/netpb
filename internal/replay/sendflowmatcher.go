@@ -9,17 +9,12 @@ import (
 )
 
 // Underlying interface for matching chunks used by [SendFlowMatcher].
-type SendFlowMatcherInterface interface {
-	// Attempt to find a matching chunk based on the provided signature.
-	// Implementation may alter the signature internally.
-	//
-	// Possible error codes:
-	//   - [database.ErrAmbiguousFlow] if there are multiple possible matches.
-	Match(sig database.SendFlowSignature) (*database.Chunk, error)
-
-	// Finalize and close the matcher interface.
-	Close() error
-}
+// Attempts to find a matching chunk based on the provided signature.
+// Implementation may alter the signature internally.
+//
+// Possible error codes:
+//   - [database.ErrAmbiguousFlow] if there are multiple possible matches.
+type SendFlowMatchFunc func(sig database.SendFlowSignature) (*database.Chunk, error)
 
 // An auxiliary writer-like type for matching send-flows based on one or more
 // chunks. Matching is done using [database.SendFlowSignature], which relies on
@@ -28,7 +23,7 @@ type SendFlowMatcherInterface interface {
 // unambiguously match a send-flow, [SendFlowMatcher.MatchingChunk] can be
 // checked for results.
 type SendFlowMatcher struct {
-	matcherInterface   SendFlowMatcherInterface
+	matchFunc          SendFlowMatchFunc
 	chunkSize          int
 	currentChunkNumber int64
 	sender             string
@@ -44,20 +39,19 @@ type SendFlowMatcher struct {
 // be part of the [database.SendFlowSignature] when matching. chunkSize
 // determines size of the chunks that will be used for matching.
 // matcherInterface is an implementation of [SendFlowMatcherInterface] that
-// does actual matching. After the matcher is no longer needed, it must must be
-// finalized by calling [SendFlowMatcher.Close].
+// does actual matching.
 func NewSendFlowMatcher(
 	sender string,
 	receiver string,
 	chunkSize int,
-	matcherInterface SendFlowMatcherInterface,
+	matchFunc SendFlowMatchFunc,
 ) *SendFlowMatcher {
 	return &SendFlowMatcher{
-		matcherInterface: matcherInterface,
-		chunkSize:        chunkSize,
-		sender:           sender,
-		receiver:         receiver,
-		hasher:           xxh3.New128(),
+		matchFunc: matchFunc,
+		chunkSize: chunkSize,
+		sender:    sender,
+		receiver:  receiver,
+		hasher:    xxh3.New128(),
 	}
 }
 
@@ -76,7 +70,7 @@ func NewSendFlowMatcher(
 // Possible errors:
 //   - [ErrNoMatchingFlow] if there are definitely no matching send-flows.
 func (m *SendFlowMatcher) Write(data []byte) (n int, err error) {
-	if m.matcherInterface == nil {
+	if m.matchFunc == nil {
 		return 0, errors.New("SendFlowMatcher is not open")
 	}
 
@@ -112,19 +106,6 @@ func (m *SendFlowMatcher) Write(data []byte) (n int, err error) {
 	return offset, err
 }
 
-// Close the matcher. Returns an error only if the underlying
-// [SendFlowMatcherInterface.Close] call fails. After closing, the matcher must
-// not be used.
-func (m *SendFlowMatcher) Close() error {
-	if err := m.matcherInterface.Close(); err != nil {
-		return err
-	}
-
-	m.matcherInterface = nil
-
-	return nil
-}
-
 // Queries the database with the current accumulated hash and chunk number to
 // identify which recorded flow the received data belongs to.
 //
@@ -145,7 +126,7 @@ func (m *SendFlowMatcher) Match(eof bool) error {
 
 	hash := m.hasher.Sum128().Bytes()
 
-	chunk, err := m.matcherInterface.Match(database.SendFlowSignature{
+	chunk, err := m.matchFunc(database.SendFlowSignature{
 		MinConversationID: m.minConversationID,
 		ChunkNumber:       m.currentChunkNumber,
 		Sender:            m.sender,
