@@ -237,7 +237,7 @@ func (s *replayServer) ReplayConversation(
 		return nil, err
 	}
 
-	conversationReplay, err = session.BeginConversation(req.Params.ClientRole, req.Params.ServerRole)
+	conversationReplay, err = session.BeginConversation(req.Params.AgentRole, req.Params.ServerRole)
 	if err != nil {
 		return handleError(err)
 	}

@@ -166,8 +166,10 @@ paths:
           required: true
           schema:
             $ref: "../common/common.yaml#/components/schemas/SessionID"
-        - name: client_role
-          description: A string that identifies the client's role in the conversation
+        - name: agent_role
+          description: |
+            A string that identifies the agent's (the API client) role in the
+            conversation
           in: query
           required: true
           schema:
@@ -231,7 +233,9 @@ paths:
 
   /replay/sessions/{session_id}/conversations/{conversation_replay_id}/send:
     post:
-      description: "Initiate a send-flow: client sends chunks of data"
+      description: |
+        Reenact a send-flow: client sends chunks of data that must match the
+        playbook
       operationId: sendFlow
       tags:
         - replay

@@ -100,8 +100,9 @@ type StartReplaySessionResponse struct {
 
 // ReplayConversationParams defines parameters for ReplayConversation.
 type ReplayConversationParams struct {
-	// ClientRole A string that identifies the client's role in the conversation
-	ClientRole externalRef0.PeerName `form:"client_role" json:"client_role"`
+	// AgentRole A string that identifies the agent's (the API client) role in the
+	// conversation
+	AgentRole externalRef0.PeerName `form:"agent_role" json:"agent_role"`
 
 	// ServerRole A string that identifies the server's role in the conversation
 	ServerRole externalRef0.PeerName `form:"server_role" json:"server_role"`
@@ -494,7 +495,7 @@ func NewReplayConversationRequest(server string, sessionId externalRef0.SessionI
 		// per the OpenAPI spec (e.g. "color=blue,black,brown").
 		var rawQueryFragments []string
 
-		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "client_role", params.ClientRole, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "agent_role", params.AgentRole, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 			return nil, err
 		} else {
 			for _, qp := range strings.Split(queryFrag, "&") {

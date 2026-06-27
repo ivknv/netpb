@@ -53,7 +53,7 @@ type ErrorCode string
 
 // PeerName An arbitrary string that identifies the peer. It's often useful to
 // include the protocol name in the string. The same peer name can be
-// shared by many hosts/users/clients.
+// shared by many hosts/users/agents.
 type PeerName = string
 
 // SessionID Session ID

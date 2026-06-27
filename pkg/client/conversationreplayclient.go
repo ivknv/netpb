@@ -235,7 +235,7 @@ func (client *ConversationReplayClient) startConversation(direction replayapi.In
 		client.ctx,
 		client.sessionID,
 		&replayapi.ReplayConversationParams{
-			ClientRole:           client.clientRole,
+			AgentRole:            client.clientRole,
 			ServerRole:           client.serverRole,
 			InitialFlowDirection: direction,
 			RequireMatch:         &requireMatch,

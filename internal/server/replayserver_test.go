@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ivknv/netpb/pkg/clients/loopback"
+	"github.com/ivknv/netpb/pkg/agents/loopback"
 )
 
 func TestReplayServer(t *testing.T) {
@@ -21,10 +21,10 @@ func TestReplayServer(t *testing.T) {
 	tests := []struct {
 		name string
 		sessionName string
-		clientRoles []string
+		agentRoles []string
 	}{
-		{name: "Server mode", sessionName: "test-session-1.db", clientRoles: []string{"client"}},
-		{name: "Client mode", sessionName: "test-session-2.db", clientRoles: []string{"server"}},
+		{name: "Server mode", sessionName: "test-session-1.db", agentRoles: []string{"client"}},
+		{name: "Client mode", sessionName: "test-session-2.db", agentRoles: []string{"server"}},
 	}
 
 	for _, test := range tests {
@@ -35,14 +35,14 @@ func TestReplayServer(t *testing.T) {
 				t.Fatalf("createSessionDB: %v", err)
 			}
 
-			client, err := loopback.StartLoopbackReplay(
+			agent, err := loopback.StartLoopbackReplay(
 				context.Background(),
 				addr,
 				&client,
-				loopback.LoopbackReplayClientConfig{
+				loopback.LoopbackReplayAgentConfig{
 					SessionName: test.sessionName,
 					StallTimeout: time.Second * 5,
-					Roles: test.clientRoles,
+					Roles: test.agentRoles,
 				},
 			)
 
@@ -51,18 +51,18 @@ func TestReplayServer(t *testing.T) {
 			}
 
 			t.Cleanup(func() {
-				_ = client.Cancel(context.Background())
-				_ = client.Close()
+				_ = agent.Cancel(context.Background())
+				_ = agent.Close()
 			})
 
 			for _, chunk := range testPlaybook {
-				err := client.Step(context.Background(), chunk)
+				err := agent.Step(context.Background(), chunk)
 				if err != nil {
 					t.Fatalf("Step: %v", err)
 				}
 			}
 
-			err = client.End(context.Background())
+			err = agent.End(context.Background())
 			if err != nil {
 				t.Fatalf("End: %v", err)
 			}

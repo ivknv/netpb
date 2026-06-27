@@ -11,17 +11,17 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ivknv/netpb/pkg/clients/base"
+	"github.com/ivknv/netpb/pkg/client"
 	"github.com/ivknv/netpb/pkg/database"
 )
 
-// A netpb replay client implementation that uses an existing pre-recorded
-// playbook and sends chunks matching the configured client roles to the replay
+// A netpb replay agent implementation that uses an existing pre-recorded
+// playbook and sends chunks matching the configured agent roles to the replay
 // server. Chunks received from the replay server are compared against the
-// input chunks. This client is designed primarily for testing netpb's replay
+// input chunks. This agent is designed primarily for testing netpb's replay
 // capabilities. Input chunks are all the chunks from the pre-recorded
-// playbook, not just the ones matching the client roles.
-type LoopbackReplayClient struct {
+// playbook, not just the ones matching the agent roles.
+type LoopbackReplayAgent struct {
 	sessionCtx context.Context
 	cancel     context.CancelCauseFunc
 
@@ -34,36 +34,36 @@ type LoopbackReplayClient struct {
 	roles []string
 }
 
-type LoopbackReplayClientConfig struct {
+type LoopbackReplayAgentConfig struct {
 	// See [base.ReplayClientConfig.SessionName]
 	SessionName string
 
 	// See [base.ReplayClientConfig.StallTimeout]
 	StallTimeout time.Duration
 
-	// List if roles the client will assume and act on behalf of. This affects
-	// how the client determines which chunk must be sent or received and
+	// List if roles the agent will assume and act on behalf of. This affects
+	// how the agent determines which chunk must be sent or received and
 	// compared from the server instead.
 	Roles []string
 }
 
-// Creates a new [LoopbackReplayClient] instance and begins the replay session.
+// Creates a new [LoopbackReplayAgent] instance and begins the replay session.
 // ctx is used only for sending a request for starting the session, it is
 // not used for the rest of the session.
 //
 // After the replay session is started, it can be stepped through one chunk at
-// a time using [LoopbackReplayClient.Step]. When the session is done or in a
-// failed state it, [LoopbackReplayClient.End] or [LoopbackReplayClient.Cancel]
-// should be called respectively. After all that, [LoopbackReplayClient]
-// must be finalized using [LoopbackReplayClient.Close].
+// a time using [LoopbackReplayAgent.Step]. When the session is done or in a
+// failed state it, [LoopbackReplayAgent.End] or [LoopbackReplayAgent.Cancel]
+// should be called respectively. After all that, [LoopbackReplayAgent]
+// must be finalized using [LoopbackReplayAgent.Close].
 //
 // Can fail with a [base.ErrSession].
 func StartLoopbackReplay(
 	ctx context.Context,
 	baseURL string,
 	httpclient *http.Client,
-	config LoopbackReplayClientConfig,
-) (*LoopbackReplayClient, error) {
+	config LoopbackReplayAgentConfig,
+) (*LoopbackReplayAgent, error) {
 	client, err := base.StartReplaySession(ctx, baseURL, httpclient, base.ReplayClientConfig{
 		SessionName:  config.SessionName,
 		StallTimeout: config.StallTimeout,
@@ -74,7 +74,7 @@ func StartLoopbackReplay(
 
 	sessionCtx, cancel := context.WithCancelCause(context.Background())
 
-	return &LoopbackReplayClient{
+	return &LoopbackReplayAgent{
 		sessionCtx:    sessionCtx,
 		cancel:        cancel,
 		replayClient:  client,
@@ -85,7 +85,7 @@ func StartLoopbackReplay(
 
 // Steps one chunk through the replay session. Flow direction is determined by
 // comparing the [database.Chunk.Sender]/[database.Chunk.Receiver] fields
-// against the configured client roles ([LoopbackReplayClientConfig.Roles]).
+// against the configured agent roles ([LoopbackReplayAgentConfig.Roles]).
 // ctx can be used to canceling the step.
 //
 // Note: canceling ctx will also cancel whole session's context, which may
@@ -101,36 +101,36 @@ func StartLoopbackReplay(
 //   - [base.ErrMismatch] when a chunk mismatch is detected.
 //   - [base.ErrSessionNotFound] when the replay session is not active.
 //   - [ErrAmbiguousDirection] when flow direction is ambiguous because of
-//     misconfigured client roles (sender and seceiver fields both match
-//     configured client roles).
-//   - [ErrNoClientRoleMatched] when neither chunk's sender nor receiver fields
-//     match any of configured client roles.
+//     misconfigured agent roles (sender and seceiver fields both match
+//     configured agent roles).
+//   - [ErrNoAgentRoleMatched] when neither chunk's sender nor receiver fields
+//     match any of configured agent roles.
 //   - [ErrChunkInconsistency] when an inconsistency is detected in the input
 //     chunk (e.g. unexpected value of [database.Chunk.StartOfConversation]),
 //     this means the chunk is invalid. Only some inconsistencies are detected
 //     and reported.
 //   - [base.ErrSession] in other cases.
-func (client *LoopbackReplayClient) Step(ctx context.Context, chunk database.Chunk) error {
-	conv := client.getOrMakeConversation(chunk.ConversationID)
+func (agent *LoopbackReplayAgent) Step(ctx context.Context, chunk database.Chunk) error {
+	conv := agent.getOrMakeConversation(chunk.ConversationID)
 
 	select {
 	case conv.inputCh <- chunk:
-	case <-client.sessionCtx.Done():
+	case <-agent.sessionCtx.Done():
 	case <-ctx.Done():
-		client.cancel(context.Cause(ctx))
+		agent.cancel(context.Cause(ctx))
 		return ctx.Err()
 	}
 
 	select {
 	case <-conv.ackCh:
-	case <-client.sessionCtx.Done():
+	case <-agent.sessionCtx.Done():
 	case <-ctx.Done():
-		client.cancel(context.Cause(ctx))
+		agent.cancel(context.Cause(ctx))
 		return ctx.Err()
 	}
 
-	if client.sessionCtx.Err() != nil {
-		return context.Cause(client.sessionCtx)
+	if agent.sessionCtx.Err() != nil {
+		return context.Cause(agent.sessionCtx)
 	}
 
 	return nil
@@ -142,8 +142,8 @@ func (client *LoopbackReplayClient) Step(ctx context.Context, chunk database.Chu
 //   - [base.ErrSessionNotFound] if session is not active.
 //   - [base.ErrSessionNotDone] if session is not done yet.
 //   - [base.ErrSession] in other cases.
-func (client *LoopbackReplayClient) End(ctx context.Context) error {
-	return client.replayClient.End(ctx)
+func (agent *LoopbackReplayAgent) End(ctx context.Context) error {
+	return agent.replayClient.End(ctx)
 }
 
 // Cancels the session.
@@ -151,57 +151,57 @@ func (client *LoopbackReplayClient) End(ctx context.Context) error {
 // Possible error codes:
 //   - [base.ErrSessionNotFound] if session is not active.
 //   - [base.ErrSession] in other cases.
-func (client *LoopbackReplayClient) Cancel(ctx context.Context) error {
-	return client.replayClient.Cancel(ctx)
+func (agent *LoopbackReplayAgent) Cancel(ctx context.Context) error {
+	return agent.replayClient.Cancel(ctx)
 }
 
 // Closes the session. Cancels internal context, blocks until all remaining
 // conversations terminate.
-func (client *LoopbackReplayClient) Close() error {
-	client.cancel(nil)
-	client.wg.Wait()
+func (agent *LoopbackReplayAgent) Close() error {
+	agent.cancel(nil)
+	agent.wg.Wait()
 
 	return nil
 }
 
 type conversationReplayHandle struct {
-	id             int64
-	loopbackClient *LoopbackReplayClient
-	inputCh        chan database.Chunk
-	ackCh          chan struct{}
+	id      int64
+	agent   *LoopbackReplayAgent
+	inputCh chan database.Chunk
+	ackCh   chan struct{}
 }
 
-func (client *LoopbackReplayClient) getOrMakeConversation(conversationID int64) *conversationReplayHandle {
-	client.mutex.Lock()
-	defer client.mutex.Unlock()
+func (agent *LoopbackReplayAgent) getOrMakeConversation(conversationID int64) *conversationReplayHandle {
+	agent.mutex.Lock()
+	defer agent.mutex.Unlock()
 
-	conv, ok := client.conversations[conversationID]
+	conv, ok := agent.conversations[conversationID]
 	if !ok {
 		conv = &conversationReplayHandle{
-			id:             conversationID,
-			loopbackClient: client,
-			inputCh:        make(chan database.Chunk),
-			ackCh:          make(chan struct{}),
+			id:      conversationID,
+			agent:   agent,
+			inputCh: make(chan database.Chunk),
+			ackCh:   make(chan struct{}),
 		}
 
-		client.conversations[conversationID] = conv
-		client.wg.Go(conv.mainloop)
+		agent.conversations[conversationID] = conv
+		agent.wg.Go(conv.mainloop)
 	}
 
 	return conv
 }
 
-func (client *LoopbackReplayClient) deleteConversation(conversationID int64) {
-	client.mutex.Lock()
-	defer client.mutex.Unlock()
+func (agent *LoopbackReplayAgent) deleteConversation(conversationID int64) {
+	agent.mutex.Lock()
+	defer agent.mutex.Unlock()
 
-	delete(client.conversations, conversationID)
+	delete(agent.conversations, conversationID)
 }
 
 func (c *conversationReplayHandle) mainloop() {
 	defer func() {
 		if r := recover(); r != nil {
-			c.loopbackClient.cancel(fmt.Errorf("panic: %v\n%s", r, debug.Stack()))
+			c.agent.cancel(fmt.Errorf("panic: %v\n%s", r, debug.Stack()))
 		}
 	}()
 
@@ -215,9 +215,9 @@ func (c *conversationReplayHandle) mainloop() {
 	}()
 
 	cancel := func(chunk *database.Chunk, err error) {
-		c.loopbackClient.cancel(
+		c.agent.cancel(
 			fmt.Errorf(
-				"LoopbackReplayClient (SequenceNumber=%d): %w",
+				"LoopbackReplayAgent (SequenceNumber=%d): %w",
 				chunk.SequenceNumber,
 				err,
 			),
@@ -226,32 +226,32 @@ func (c *conversationReplayHandle) mainloop() {
 
 	for {
 		select {
-		case <-c.loopbackClient.sessionCtx.Done():
+		case <-c.agent.sessionCtx.Done():
 			return
 		case chunk := <-c.inputCh:
 			direction := flowDirectionNone
-			var clientRole string
+			var agentRole string
 			var serverRole string
 
-			if slices.Contains(c.loopbackClient.roles, chunk.Sender) {
+			if slices.Contains(c.agent.roles, chunk.Sender) {
 				direction |= flowDirectionSend
-				clientRole = chunk.Sender
+				agentRole = chunk.Sender
 				serverRole = chunk.Receiver
 			}
 
-			if slices.Contains(c.loopbackClient.roles, chunk.Receiver) {
+			if slices.Contains(c.agent.roles, chunk.Receiver) {
 				if direction != flowDirectionNone {
 					cancel(&chunk, ErrAmbiguousDirection)
 					return
 				}
 
 				direction |= flowDirectionRecv
-				clientRole = chunk.Receiver
+				agentRole = chunk.Receiver
 				serverRole = chunk.Sender
 			}
 
 			if direction == flowDirectionNone {
-				cancel(&chunk, ErrNoClientRoleMatched)
+				cancel(&chunk, ErrNoAgentRoleMatched)
 				return
 			}
 
@@ -261,9 +261,9 @@ func (c *conversationReplayHandle) mainloop() {
 					return
 				}
 
-				conversationClient = c.loopbackClient.replayClient.ReplayConversation(
-					c.loopbackClient.sessionCtx,
-					clientRole,
+				conversationClient = c.agent.replayClient.ReplayConversation(
+					c.agent.sessionCtx,
+					agentRole,
 					serverRole,
 				)
 			}
@@ -298,15 +298,15 @@ func (c *conversationReplayHandle) mainloop() {
 			isDone := chunk.EndOfConversation
 			if isDone {
 				// Delete the conversation early on to avoid a potential
-				// deadlock in [LoopbackReplayClient.Step]. This can only
+				// deadlock in [LoopbackReplayAgent.Step]. This can only
 				// happen when input chunks are invalid (same conversation
 				// started multiple times).
-				c.loopbackClient.deleteConversation(c.id)
+				c.agent.deleteConversation(c.id)
 			}
 
 			select {
 			case c.ackCh <- struct{}{}:
-			case <-c.loopbackClient.sessionCtx.Done():
+			case <-c.agent.sessionCtx.Done():
 				return
 			}
 
@@ -318,6 +318,7 @@ func (c *conversationReplayHandle) mainloop() {
 }
 
 type flowDirection uint
+
 const (
 	flowDirectionNone flowDirection = 0
 	flowDirectionSend flowDirection = 1

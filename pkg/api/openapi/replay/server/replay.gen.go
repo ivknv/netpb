@@ -102,8 +102,9 @@ type StartReplaySessionResponse struct {
 
 // ReplayConversationParams defines parameters for ReplayConversation.
 type ReplayConversationParams struct {
-	// ClientRole A string that identifies the client's role in the conversation
-	ClientRole externalRef0.PeerName `form:"client_role" json:"client_role"`
+	// AgentRole A string that identifies the agent's (the API client) role in the
+	// conversation
+	AgentRole externalRef0.PeerName `form:"agent_role" json:"agent_role"`
 
 	// ServerRole A string that identifies the server's role in the conversation
 	ServerRole externalRef0.PeerName `form:"server_role" json:"server_role"`
@@ -304,15 +305,15 @@ func (siw *ServerInterfaceWrapper) ReplayConversation(w http.ResponseWriter, r *
 	// Parameter object where we will unmarshal all parameters from the context
 	var params ReplayConversationParams
 
-	// ------------- Required query parameter "client_role" -------------
+	// ------------- Required query parameter "agent_role" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", true, true, "client_role", r.URL.Query(), &params.ClientRole, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "agent_role", r.URL.Query(), &params.AgentRole, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "client_role"})
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "agent_role"})
 		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "client_role", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "agent_role", Err: err})
 		}
 		return
 	}

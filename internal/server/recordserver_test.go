@@ -7,11 +7,11 @@ import (
 	"testing"
 
 	"github.com/ivknv/netpb/pkg/database"
-	"github.com/ivknv/netpb/pkg/clients/base"
-	"github.com/ivknv/netpb/pkg/clients/loopback"
+	"github.com/ivknv/netpb/pkg/client"
+	"github.com/ivknv/netpb/pkg/agents/loopback"
 )
 
-func setupRecordClient(t *testing.T, addr string, config base.RecordClientConfig) (*loopback.LoopbackRecordClient, error) {
+func setupRecordAgent(t *testing.T, addr string, config base.RecordClientConfig) (*loopback.LoopbackRecordAgent, error) {
 	t.Helper()
 
 	client := http.Client{}
@@ -25,7 +25,7 @@ func TestRecordServer(t *testing.T) {
 
 	chunkSize := 8
 
-	client, err := setupRecordClient(t, addr, base.RecordClientConfig{
+	agent, err := setupRecordAgent(t, addr, base.RecordClientConfig{
 		SessionName: "test-session.db",
 		ChunkSize:   chunkSize,
 	})
@@ -34,22 +34,22 @@ func TestRecordServer(t *testing.T) {
 	}
 
 	t.Cleanup(func() {
-		_ = client.Cancel(context.Background())
-		_ = client.Close()
+		_ = agent.Cancel(context.Background())
+		_ = agent.Close()
 	})
 
 	ctx := context.Background()
 
 	for _, chunk := range testPlaybook {
-		err := client.Step(ctx, chunk)
+		err := agent.Step(ctx, chunk)
 		if err != nil {
-			t.Fatalf("client.Step(): %v", err)
+			t.Fatalf("agent.Step(): %v", err)
 		}
 	}
 
-	err = client.Save(ctx)
+	err = agent.Save(ctx)
 	if err != nil {
-		t.Fatalf("client.Save(): %v", err)
+		t.Fatalf("agent.Save(): %v", err)
 	}
 
 	// Now check the database contents

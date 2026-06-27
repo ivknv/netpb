@@ -7,14 +7,14 @@ import (
 	"runtime/debug"
 	"sync"
 
-	"github.com/ivknv/netpb/pkg/clients/base"
+	"github.com/ivknv/netpb/pkg/client"
 	"github.com/ivknv/netpb/pkg/database"
 )
 
-// A netpb record client implementation that simply records input chunks. This
+// A netpb record agent implementation that simply records input chunks. This
 // is only useful for testing purposes since it essentially just creates a copy
 // of another existing database.
-type LoopbackRecordClient struct {
+type LoopbackRecordAgent struct {
 	sessionCtx context.Context
 	cancel     context.CancelCauseFunc
 
@@ -25,15 +25,15 @@ type LoopbackRecordClient struct {
 	conversations map[int64]*conversationRecordingHandle
 }
 
-// Creates a new [LoopbackRecordClient] instance and begins the record session.
+// Creates a new [LoopbackRecordAgent] instance and begins the record session.
 // ctx is used only for sending a request for starting the session, it is
 // not used for the rest of the session.
 //
 // After the session is started, it can be stepped through one chunk at
-// a time using [LoopbackRecordClient.Step]. When the session is done or in a
-// failed state it, [LoopbackRecordClient.Save] or [LoopbackRecordClient.Cancel]
-// should be called respectively. After all that, [LoopbackRecordClient]
-// must be finalized using [LoopbackRecordClient.Close].
+// a time using [LoopbackRecordAgent.Step]. When the session is done or in a
+// failed state it, [LoopbackRecordAgent.Save] or [LoopbackRecordAgent.Cancel]
+// should be called respectively. After all that, [LoopbackRecordAgent]
+// must be finalized using [LoopbackRecordAgent.Close].
 //
 // Can fail with [base.ErrSession].
 func StartLoopbackRecord(
@@ -41,7 +41,7 @@ func StartLoopbackRecord(
 	baseURL string,
 	httpclient *http.Client,
 	config base.RecordClientConfig,
-) (*LoopbackRecordClient, error) {
+) (*LoopbackRecordAgent, error) {
 	client, err := base.StartRecordSession(ctx, baseURL, httpclient, config)
 	if err != nil {
 		return nil, err
@@ -49,7 +49,7 @@ func StartLoopbackRecord(
 
 	sessionCtx, cancel := context.WithCancelCause(context.Background())
 
-	return &LoopbackRecordClient{
+	return &LoopbackRecordAgent{
 		sessionCtx:    sessionCtx,
 		cancel:        cancel,
 		recordClient:  client,
@@ -75,27 +75,27 @@ func StartLoopbackRecord(
 //     this means the chunk is invalid. Only some inconsistencies are detected
 //     and reported.
 //   - [base.ErrSession] in other cases.
-func (client *LoopbackRecordClient) Step(ctx context.Context, chunk database.Chunk) error {
-	conv := client.getOrMakeConversation(chunk.ConversationID)
+func (agent *LoopbackRecordAgent) Step(ctx context.Context, chunk database.Chunk) error {
+	conv := agent.getOrMakeConversation(chunk.ConversationID)
 
 	select {
 	case conv.inputCh <- chunk:
-	case <-client.sessionCtx.Done():
+	case <-agent.sessionCtx.Done():
 	case <-ctx.Done():
-		client.cancel(context.Cause(ctx))
+		agent.cancel(context.Cause(ctx))
 		return ctx.Err()
 	}
 
 	select {
 	case <-conv.ackCh:
-	case <-client.sessionCtx.Done():
+	case <-agent.sessionCtx.Done():
 	case <-ctx.Done():
-		client.cancel(context.Cause(ctx))
+		agent.cancel(context.Cause(ctx))
 		return ctx.Err()
 	}
 
-	if client.sessionCtx.Err() != nil {
-		return context.Cause(client.sessionCtx)
+	if agent.sessionCtx.Err() != nil {
+		return context.Cause(agent.sessionCtx)
 	}
 
 	return nil
@@ -106,8 +106,8 @@ func (client *LoopbackRecordClient) Step(ctx context.Context, chunk database.Chu
 // Possible error codes:
 //   - [base.ErrSessionNotFound] if session is not active.
 //   - [base.ErrSession] in other cases.
-func (client *LoopbackRecordClient) Save(ctx context.Context) error {
-	return client.recordClient.Save(ctx)
+func (agent *LoopbackRecordAgent) Save(ctx context.Context) error {
+	return agent.recordClient.Save(ctx)
 }
 
 // Cancels record session.
@@ -115,57 +115,57 @@ func (client *LoopbackRecordClient) Save(ctx context.Context) error {
 // Possible error codes:
 //   - [base.ErrSessionNotFound] if session is not active.
 //   - [base.ErrSession] in other cases.
-func (client *LoopbackRecordClient) Cancel(ctx context.Context) error {
-	return client.recordClient.Cancel(ctx)
+func (agent *LoopbackRecordAgent) Cancel(ctx context.Context) error {
+	return agent.recordClient.Cancel(ctx)
 }
 
 // Closes the session. Cancels internal context, blocks until all remaining
 // conversations terminate.
-func (client *LoopbackRecordClient) Close() error {
-	client.cancel(nil)
-	client.wg.Wait()
+func (agent *LoopbackRecordAgent) Close() error {
+	agent.cancel(nil)
+	agent.wg.Wait()
 
 	return nil
 }
 
-func (client *LoopbackRecordClient) getOrMakeConversation(conversationID int64) *conversationRecordingHandle {
-	client.mutex.Lock()
-	defer client.mutex.Unlock()
+func (agent *LoopbackRecordAgent) getOrMakeConversation(conversationID int64) *conversationRecordingHandle {
+	agent.mutex.Lock()
+	defer agent.mutex.Unlock()
 
-	conv, ok := client.conversations[conversationID]
+	conv, ok := agent.conversations[conversationID]
 	if !ok {
 		conv = &conversationRecordingHandle{
-			id:             conversationID,
-			loopbackClient: client,
-			inputCh:        make(chan database.Chunk),
-			ackCh:          make(chan struct{}),
+			id:      conversationID,
+			agent:   agent,
+			inputCh: make(chan database.Chunk),
+			ackCh:   make(chan struct{}),
 		}
 
-		client.conversations[conversationID] = conv
-		client.wg.Go(conv.mainloop)
+		agent.conversations[conversationID] = conv
+		agent.wg.Go(conv.mainloop)
 	}
 
 	return conv
 }
 
-func (client *LoopbackRecordClient) deleteConversation(conversationID int64) {
-	client.mutex.Lock()
-	defer client.mutex.Unlock()
+func (agent *LoopbackRecordAgent) deleteConversation(conversationID int64) {
+	agent.mutex.Lock()
+	defer agent.mutex.Unlock()
 
-	delete(client.conversations, conversationID)
+	delete(agent.conversations, conversationID)
 }
 
 type conversationRecordingHandle struct {
-	id             int64
-	loopbackClient *LoopbackRecordClient
-	inputCh        chan database.Chunk
-	ackCh          chan struct{}
+	id      int64
+	agent   *LoopbackRecordAgent
+	inputCh chan database.Chunk
+	ackCh   chan struct{}
 }
 
 func (c *conversationRecordingHandle) mainloop() {
 	defer func() {
 		if r := recover(); r != nil {
-			c.loopbackClient.cancel(fmt.Errorf("panic: %v\n%s", r, debug.Stack()))
+			c.agent.cancel(fmt.Errorf("panic: %v\n%s", r, debug.Stack()))
 		}
 	}()
 
@@ -180,9 +180,9 @@ func (c *conversationRecordingHandle) mainloop() {
 	}()
 
 	cancel := func(chunk *database.Chunk, err error) {
-		c.loopbackClient.cancel(
+		c.agent.cancel(
 			fmt.Errorf(
-				"LoopbackRecordClient (SequenceNumber=%d): %w",
+				"LoopbackRecordAgent (SequenceNumber=%d): %w",
 				chunk.SequenceNumber,
 				err,
 			),
@@ -191,7 +191,7 @@ func (c *conversationRecordingHandle) mainloop() {
 
 	for {
 		select {
-		case <-c.loopbackClient.sessionCtx.Done():
+		case <-c.agent.sessionCtx.Done():
 			return
 		case chunk := <-c.inputCh:
 			if conversationClient == nil {
@@ -201,8 +201,8 @@ func (c *conversationRecordingHandle) mainloop() {
 				}
 
 				var err error
-				conversationClient, err = c.loopbackClient.recordClient.NewConversation(
-					c.loopbackClient.sessionCtx,
+				conversationClient, err = c.agent.recordClient.NewConversation(
+					c.agent.sessionCtx,
 				)
 				if err != nil {
 					cancel(&chunk, err)
@@ -217,7 +217,7 @@ func (c *conversationRecordingHandle) mainloop() {
 				}
 
 				flowClient = conversationClient.RecordFlow(
-					c.loopbackClient.sessionCtx,
+					c.agent.sessionCtx,
 					chunk.Sender,
 					chunk.Receiver,
 				)
@@ -247,7 +247,7 @@ func (c *conversationRecordingHandle) mainloop() {
 					return
 				}
 
-				if err := conversationClient.End(c.loopbackClient.sessionCtx); err != nil {
+				if err := conversationClient.End(c.agent.sessionCtx); err != nil {
 					cancel(&chunk, err)
 					return
 				}
@@ -258,12 +258,12 @@ func (c *conversationRecordingHandle) mainloop() {
 				// deadlock in [LoopbackRecordClient.Step]. This can only
 				// happen when input chunks are invalid (same conversation
 				// started multiple times).
-				c.loopbackClient.deleteConversation(c.id)
+				c.agent.deleteConversation(c.id)
 			}
 
 			select {
 			case c.ackCh <- struct{}{}:
-			case <-c.loopbackClient.sessionCtx.Done():
+			case <-c.agent.sessionCtx.Done():
 				return
 			}
 
