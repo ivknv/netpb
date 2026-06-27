@@ -13,8 +13,6 @@ import (
 	commonapi "github.com/ivknv/netpb/pkg/api/openapi/common"
 	recordapi "github.com/ivknv/netpb/pkg/api/openapi/record/server"
 	replayapi "github.com/ivknv/netpb/pkg/api/openapi/replay/server"
-	"golang.org/x/net/http2"
-	"golang.org/x/net/http2/h2c"
 )
 
 type Server struct {
@@ -53,17 +51,20 @@ func NewServer(config config.ServerConfig) *Server {
 		BaseRouter:       mux,
 	})
 
-	handler := h2c.NewHandler(
-		loggingMiddleware(mux, config.Logger),
-		&http2.Server{},
-	)
+	handler := loggingMiddleware(mux, config.Logger)
 
-	return &Server{
+	server := Server{
 		server:    http.Server{Handler: handler},
 		logger:    config.Logger,
 		recordSrv: recordSrv,
 		replaySrv: replaySrv,
 	}
+
+	server.server.Protocols = new(http.Protocols)
+	server.server.Protocols.SetHTTP1(true)
+	server.server.Protocols.SetUnencryptedHTTP2(true)
+
+	return &server
 }
 
 func (s *Server) Serve(listener net.Listener) error {
