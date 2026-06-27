@@ -75,7 +75,7 @@ func OpenRecordSession(ctx context.Context, dbPath string, chunkSize int) (*Reco
 
 	tx, err := db.Begin()
 	if err != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, err
 	}
 
@@ -148,7 +148,7 @@ func (s *RecordSession) Commit() error {
 	defer s.mutex.Unlock()
 
 	if err := s.tx.Commit(); err != nil {
-		s.chunkdb.Close()
+		_ = s.chunkdb.Close()
 		return err
 	}
 
@@ -165,7 +165,7 @@ func (s *RecordSession) Rollback() error {
 	defer s.mutex.Unlock()
 
 	if err := s.tx.Rollback(); err != nil {
-		s.chunkdb.Close()
+		_ = s.chunkdb.Close()
 		return err
 	}
 

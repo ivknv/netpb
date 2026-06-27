@@ -51,8 +51,8 @@ func TestReplayServer(t *testing.T) {
 			}
 
 			t.Cleanup(func() {
-				client.Cancel(context.Background())
-				client.Close()
+				_ = client.Cancel(context.Background())
+				_ = client.Close()
 			})
 
 			for _, chunk := range testPlaybook {

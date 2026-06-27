@@ -124,7 +124,7 @@ func checkIfMetadataExists(ctx context.Context, db *sql.DB) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	if rows.Next() {
 		var exists bool
@@ -143,12 +143,12 @@ func getChunkSizeFromMetadata(ctx context.Context, db *sql.DB) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	if rows.Next() {
 		var chunkSize int
 		if err := rows.Scan(&chunkSize); err != nil {
-			db.Close()
+			_ = db.Close()
 			return 0, err
 		}
 
@@ -191,14 +191,14 @@ func OpenChunkDatabase(ctx context.Context, path string, defaultChunkSize int, c
 
 	metadataExists, err := checkIfMetadataExists(ctx, db)
 	if err != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, err
 	}
 
 	if metadataExists {
 		chunkSize, err := getChunkSizeFromMetadata(ctx, db)
 		if err != nil {
-			db.Close()
+			_ = db.Close()
 			return nil, err
 		}
 
@@ -605,7 +605,7 @@ func (tx *ChunkDatabaseTx) MatchConversationBySendSig(ctx context.Context, signa
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var firstCandidate *Chunk
 	var firstCandidateFlowHash string
@@ -676,7 +676,7 @@ func (tx *ChunkDatabaseTx) MatchConversationByRecvSig(ctx context.Context, signa
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	if !rows.Next() {
 		if err := rows.Err(); err != nil {
@@ -740,7 +740,7 @@ func (tx *ChunkDatabaseTx) GetAllChunks(ctx context.Context) <-chan ChunkOrError
 			trySend(ChunkOrError{Err: err})
 			return
 		}
-		defer rows.Close()
+		defer func() { _ = rows.Close() }()
 
 		for rows.Next() {
 			chunk := Chunk{}
@@ -784,7 +784,7 @@ func (tx *ChunkDatabaseTx) GetChunk(ctx context.Context, sequenceNumber int64) (
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	if !rows.Next() {
 		if err := rows.Err(); err != nil {
@@ -821,7 +821,7 @@ func (tx *ChunkDatabaseTx) GetChunkCount(ctx context.Context) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	if !rows.Next() {
 		if err := rows.Err(); err != nil {

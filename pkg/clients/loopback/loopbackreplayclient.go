@@ -210,7 +210,7 @@ func (c *conversationReplayHandle) mainloop() {
 	var conversationClient *base.ConversationReplayClient
 	defer func() {
 		if conversationClient != nil {
-			conversationClient.Close()
+			_ = conversationClient.Close()
 		}
 	}()
 

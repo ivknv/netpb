@@ -23,7 +23,7 @@ func createSessionDB(dsn string, chunkSize int, chunks []database.Chunk) error {
 	if err != nil {
 		return err
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	tx, err := db.Begin()
 	if err != nil {
@@ -32,7 +32,7 @@ func createSessionDB(dsn string, chunkSize int, chunks []database.Chunk) error {
 
 	for _, chunk := range chunks {
 		if err := tx.AddChunk(ctx, chunk); err != nil {
-			tx.Rollback()
+			_ = tx.Rollback()
 			return err
 		}
 	}
@@ -52,7 +52,7 @@ func computeChunkHashes(chunks []database.Chunk) []database.Chunk {
 		}
 
 		h := flows[chunk.FlowID]
-		h.Write(chunk.Data)
+		_, _ = h.Write(chunk.Data)
 		hash := h.Sum128().Bytes()
 
 		output[i] = *chunk
@@ -83,7 +83,7 @@ func setupTestServer(t *testing.T, tmpDir string) string {
 	}
 
 	t.Cleanup(func() {
-		server.Shutdown(context.Background())
+		_ = server.Shutdown(context.Background())
 		_ = listener.Close()
 	})
 

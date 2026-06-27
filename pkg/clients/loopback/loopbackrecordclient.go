@@ -175,7 +175,7 @@ func (c *conversationRecordingHandle) mainloop() {
 	var flowClient *base.FlowRecorderClient
 	defer func() {
 		if flowClient != nil {
-			flowClient.Close()
+			_ = flowClient.Close()
 		}
 	}()
 

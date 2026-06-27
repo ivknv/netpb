@@ -512,7 +512,7 @@ func (r *ConversationReplay) Close() error {
 func (r *ConversationReplay) autoClose() {
 	if r.IsOver() {
 		r.logger.Debug("autoClose() triggered")
-		r.Close()
+		_ = r.Close()
 	}
 }
 

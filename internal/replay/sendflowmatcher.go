@@ -84,7 +84,7 @@ func (m *SendFlowMatcher) Write(data []byte) (n int, err error) {
 		remaining := max(m.chunkSize-m.currentChunkSize, 0)
 		currentSlice := data[offset:min(len(data), offset+remaining)]
 
-		m.hasher.Write(currentSlice)
+		_, _ = m.hasher.Write(currentSlice)
 		offset += len(currentSlice)
 		m.currentChunkSize += len(currentSlice)
 

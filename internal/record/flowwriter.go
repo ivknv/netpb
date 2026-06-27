@@ -92,7 +92,7 @@ func (w *FlowWriter) Write(dataChunk []byte) (n int, err error) {
 			return offset, err
 		}
 
-		w.hasher.Write(currentSlice)
+		_, _ = w.hasher.Write(currentSlice)
 		offset += n
 
 		if w.buffer.Len() >= w.chunkSize && offset < len(dataChunk) {

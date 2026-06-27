@@ -34,8 +34,8 @@ func TestRecordServer(t *testing.T) {
 	}
 
 	t.Cleanup(func() {
-		client.Cancel(context.Background())
-		client.Close()
+		_ = client.Cancel(context.Background())
+		_ = client.Close()
 	})
 
 	ctx := context.Background()
@@ -58,13 +58,13 @@ func TestRecordServer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OpenChunkDatabase(): %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	tx, err := db.Begin()
 	if err != nil {
 		t.Fatalf("db.Begin(): %v", err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	ch := tx.GetAllChunks(context.Background())
 	chunkCount := 0

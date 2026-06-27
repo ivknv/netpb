@@ -188,7 +188,7 @@ func (s *recordServer) RecordFlow(
 
 	flowHeaders.FlowID = session.NewFlow()
 	flowWriter := session.MakeFlowWriter(flowHeaders)
-	defer flowWriter.Close()
+	defer func() { _ = flowWriter.Close() }()
 
 	buf := make([]byte, 8*1024)
 	for {

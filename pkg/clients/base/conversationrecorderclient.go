@@ -49,7 +49,7 @@ func (client *ConversationRecorderClient) RecordFlow(
 			}
 		}()
 
-		defer pipeReader.Close()
+		defer func() { _ = pipeReader.Close() }()
 
 		resp, err := client.httpclient.RecordFlowWithBodyWithResponse(
 			ctx,

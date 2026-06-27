@@ -69,7 +69,7 @@ func (client *ConversationReplayClient) Write(buf []byte) (int, error) {
 				}
 			}()
 
-			defer pipeReader.Close()
+			defer func() { _ = pipeReader.Close() }()
 
 			resp, err := client.httpclient.SendFlowWithBodyWithResponse(
 				client.ctx,
@@ -183,7 +183,7 @@ func (client *ConversationReplayClient) Read(buf []byte) (int, error) {
 	n, err := client.recvResult.Body.Read(buf)
 	switch err {
 	case io.EOF:
-		client.recvResult.Body.Close()
+		_ = client.recvResult.Body.Close()
 		client.recvResult = nil
 	case io.ErrUnexpectedEOF:
 		if sessionErr := client.getSessionError(); sessionErr != nil {
@@ -274,7 +274,7 @@ func (client *ConversationReplayClient) checkSendResult() error {
 	}
 
 	if client.writer != nil {
-		client.writer.Close()
+		_ = client.writer.Close()
 		client.writer = nil
 	}
 

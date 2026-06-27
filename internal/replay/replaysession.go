@@ -103,7 +103,7 @@ func OpenReplaySession(
 	if err != nil {
 		config.Logger.Error("OpenChunkDatabase.Begin", "dbPath", dbPath, "err", err)
 
-		db.Close()
+		_ = db.Close()
 		cancel(err)
 		return nil, err
 	}
@@ -200,7 +200,7 @@ func (s *ReplaySession) Close() error {
 		err := s.tx.Rollback()
 		if err != nil {
 			if s.chunkdb != nil {
-				s.chunkdb.Close()
+				_ = s.chunkdb.Close()
 				s.chunkdb = nil
 			}
 
@@ -430,7 +430,7 @@ func (s *ReplaySession) cleanupConversationReplays() {
 		}()
 
 		for _, conversationReplay := range conversationReplays {
-			conversationReplay.Close()
+			_ = conversationReplay.Close()
 		}
 
 		if len(conversationReplays) == 0 {
@@ -478,7 +478,7 @@ func (s *ReplaySession) matchRecvFlow(sender string, receiver string) (*database
 
 	chunk, err := tx.MatchConversationByRecvSig(s.Context(), sig)
 	if err != nil {
-		tx.Rollback()
+		_ = tx.Rollback()
 		return nil, err
 	}
 

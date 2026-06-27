@@ -58,7 +58,7 @@ func main() {
 
 	switch os.Args[1] {
 	case "serve":
-		serveCmd.Parse(os.Args[2:])
+		_ = serveCmd.Parse(os.Args[2:])
 		serve(*listenAddress, *port, *sessionDirectory)
 	case "help":
 		flag.Usage()
