@@ -15,10 +15,10 @@ import (
 // [ErrAmbiguousFlow] is returned when a query matches more than one recorded
 // flow. This occurs when two conversations start with identical data and
 // more information is needed to disambiguate.
-var ErrAmbiguousFlow = errors.New("There are multiple matching flows")
+var ErrAmbiguousFlow = errors.New("there are multiple matching flows")
 
 // Returned by [OpenChunkDatabase] when database cannot be opened.
-var ErrCannotOpen = errors.New("Cannot open database")
+var ErrCannotOpen = errors.New("cannot open database")
 
 // [ChunkDatabase] provides read and write access to a recorded session stored
 // in a SQLite database. Use [OpenChunkDatabase] to open an existing database

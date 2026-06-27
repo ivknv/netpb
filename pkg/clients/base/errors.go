@@ -8,11 +8,11 @@ import (
 )
 
 var (
-	ErrMismatch        error = errors.New("Mismatch during replay")
-	ErrSessionNotFound error = errors.New("Session not found")
-	ErrSessionNotDone  error = errors.New("Session is not done")
-	ErrSessionStalled  error = errors.New("Replay session has stalled")
-	ErrSession         error = errors.New("Session error")
+	ErrMismatch        error = errors.New("mismatch during replay")
+	ErrSessionNotFound error = errors.New("session not found")
+	ErrSessionNotDone  error = errors.New("session is not done")
+	ErrSessionStalled  error = errors.New("replay session has stalled")
+	ErrSession         error = errors.New("session error")
 )
 
 func convertErrorObject(errobj *commonapi.Error) error {

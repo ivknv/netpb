@@ -107,7 +107,7 @@ func (w *FlowWriter) Write(dataChunk []byte) (n int, err error) {
 
 func (w *FlowWriter) flush(final bool) error {
 	if w.buffer.Len() > w.chunkSize || (w.buffer.Len() < w.chunkSize && !final) {
-		panic(errors.New("Invalid chunk size in FlowWriter.flush()"))
+		panic(errors.New("invalid chunk size in FlowWriter.flush()"))
 	}
 
 	chunkNumber := w.lastChunkNumber + 1

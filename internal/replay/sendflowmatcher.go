@@ -121,7 +121,7 @@ func (m *SendFlowMatcher) Write(data []byte) (n int, err error) {
 // matcher was created with when eof is set to false.
 func (m *SendFlowMatcher) Match(eof bool) error {
 	if m.currentChunkSize > m.chunkSize || (m.currentChunkSize < m.chunkSize && !eof) {
-		panic(errors.New("Invalid chunk size in SendFlowMatcher.Match()"))
+		panic(errors.New("invalid chunk size in SendFlowMatcher.Match()"))
 	}
 
 	hash := m.hasher.Sum128().Bytes()

@@ -3,10 +3,10 @@ package replay
 import "errors"
 
 var (
-	ErrFlowMismatch   = errors.New("Flow mismatch, got an unexpected chunk of data")
-	ErrNoMatchingFlow = errors.New("No matching flow found")
-	ErrAmbiguousFlow  = errors.New("Multiple possible matching flows, choice is ambiguous")
-	ErrStall          = errors.New("Replay session has stalled")
+	ErrFlowMismatch   = errors.New("flow mismatch, got an unexpected chunk of data")
+	ErrNoMatchingFlow = errors.New("no matching flow found")
+	ErrAmbiguousFlow  = errors.New("multiple possible matching flows, choice is ambiguous")
+	ErrStall          = errors.New("replay session has stalled")
 )
 
 func IsReplayError(err error) bool {
