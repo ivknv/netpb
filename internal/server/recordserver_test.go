@@ -26,7 +26,7 @@ func TestRecordServer(t *testing.T) {
 	chunkSize := 8
 
 	agent, err := setupRecordAgent(t, addr, base.RecordClientConfig{
-		SessionName: "test-session.db",
+		PlaybookName: "test-session.db",
 		ChunkSize:   chunkSize,
 	})
 	if err != nil {

@@ -18,7 +18,7 @@ type RecordClient struct {
 // Configuration for [RecordClient]
 type RecordClientConfig struct {
 	// Output database filename
-	SessionName string
+	PlaybookName string
 
 	// Chunk size that will be used during recording. All recorded data will be
 	// broken down into chunks of this size (in bytes).
@@ -47,7 +47,7 @@ func StartRecordSession(
 	chunkSize := int64(config.ChunkSize)
 
 	resp, err := client.StartRecordSessionWithResponse(ctx, &recordapi.StartRecordSessionParams{
-		PlaybookName: config.SessionName,
+		PlaybookName: config.PlaybookName,
 		ChunkSize: &chunkSize,
 	})
 
