@@ -5,11 +5,9 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"net/http"
 	"runtime/debug"
 	"slices"
 	"sync"
-	"time"
 
 	"github.com/ivknv/netpb/pkg/client"
 	"github.com/ivknv/netpb/pkg/database"
@@ -28,59 +26,35 @@ type LoopbackReplayAgent struct {
 	mutex sync.Mutex
 	wg    sync.WaitGroup
 
-	replayClient  *base.ReplayClient
+	replayClient  *client.ReplayClient
 	conversations map[int64]*conversationReplayHandle
 
-	roles []string
+	sessionID int64
+	roles     []string
 }
 
-type LoopbackReplayAgentConfig struct {
-	// See [base.ReplayClientConfig.SessionName]
-	SessionName string
-
-	// See [base.ReplayClientConfig.StallTimeout]
-	StallTimeout time.Duration
-
-	// List if roles the agent will assume and act on behalf of. This affects
-	// how the agent determines which chunk must be sent or received and
-	// compared from the server instead.
-	Roles []string
-}
-
-// Creates a new [LoopbackReplayAgent] instance and begins the replay session.
-// ctx is used only for sending a request for starting the session, it is
-// not used for the rest of the session.
+// Creates a new [LoopbackReplayAgent] instance. The agent will assume the
+// specified roles during the replay. It will use the provided replay client
+// instance and session ID to interact with the server.
 //
-// After the replay session is started, it can be stepped through one chunk at
-// a time using [LoopbackReplayAgent.Step]. When the session is done or in a
-// failed state it, [LoopbackReplayAgent.End] or [LoopbackReplayAgent.Cancel]
-// should be called respectively. After all that, [LoopbackReplayAgent]
-// must be finalized using [LoopbackReplayAgent.Close].
+// Roles parameter is the list of roles the agent will assume and act on behalf
+// of. This affects how the agent determines which chunk must be sent or
+// received and compared from the server instead.
 //
-// Can fail with a [base.ErrSession].
-func StartLoopbackReplay(
-	ctx context.Context,
-	baseURL string,
-	httpclient *http.Client,
-	config LoopbackReplayAgentConfig,
-) (*LoopbackReplayAgent, error) {
-	client, err := base.StartReplaySession(ctx, baseURL, httpclient, base.ReplayClientConfig{
-		SessionName:  config.SessionName,
-		StallTimeout: config.StallTimeout,
-	})
-	if err != nil {
-		return nil, err
-	}
-
+// After construction, the replay can be stepped through one chunk at a time
+// using [LoopbackReplayAgent.Step]. After the replay is done,
+// [LoopbackReplayAgent] must be finalized using [LoopbackReplayAgent.Close].
+func NewLoopbackReplayAgent(replayClient *client.ReplayClient, sessionID int64, roles []string) *LoopbackReplayAgent {
 	sessionCtx, cancel := context.WithCancelCause(context.Background())
 
 	return &LoopbackReplayAgent{
 		sessionCtx:    sessionCtx,
 		cancel:        cancel,
-		replayClient:  client,
+		replayClient:  replayClient,
 		conversations: make(map[int64]*conversationReplayHandle),
-		roles:         config.Roles,
-	}, nil
+		sessionID:     sessionID,
+		roles:         roles,
+	}
 }
 
 // Steps one chunk through the replay session. Flow direction is determined by
@@ -136,32 +110,10 @@ func (agent *LoopbackReplayAgent) Step(ctx context.Context, chunk database.Chunk
 	return nil
 }
 
-// End the replay session. If the session is not done, the method fails.
-//
-// Possible error codes:
-//   - [base.ErrSessionNotFound] if session is not active.
-//   - [base.ErrSessionNotDone] if session is not done yet.
-//   - [base.ErrSession] in other cases.
-func (agent *LoopbackReplayAgent) End(ctx context.Context) error {
-	return agent.replayClient.End(ctx)
-}
-
-// Cancels the session.
-//
-// Possible error codes:
-//   - [base.ErrSessionNotFound] if session is not active.
-//   - [base.ErrSession] in other cases.
-func (agent *LoopbackReplayAgent) Cancel(ctx context.Context) error {
-	return agent.replayClient.Cancel(ctx)
-}
-
-// Closes the session. Cancels internal context, blocks until all remaining
-// conversations terminate.
-func (agent *LoopbackReplayAgent) Close() error {
+// Cancels internal context, blocks until all remaining conversations terminate.
+func (agent *LoopbackReplayAgent) Close() {
 	agent.cancel(nil)
 	agent.wg.Wait()
-
-	return nil
 }
 
 type conversationReplayHandle struct {
@@ -207,7 +159,7 @@ func (c *conversationReplayHandle) mainloop() {
 
 	defer close(c.ackCh)
 
-	var conversationClient *base.ConversationReplayClient
+	var conversationClient *client.ConversationReplayClient
 	defer func() {
 		if conversationClient != nil {
 			_ = conversationClient.Close()
@@ -263,6 +215,7 @@ func (c *conversationReplayHandle) mainloop() {
 
 				conversationClient = c.agent.replayClient.ReplayConversation(
 					c.agent.sessionCtx,
+					c.agent.sessionID,
 					agentRole,
 					serverRole,
 				)
@@ -290,7 +243,7 @@ func (c *conversationReplayHandle) mainloop() {
 				}
 
 				if !bytes.Equal(buf[:n], chunk.Data) {
-					cancel(&chunk, fmt.Errorf("%w: received chunk doesn't match", base.ErrMismatch))
+					cancel(&chunk, fmt.Errorf("%w: received chunk doesn't match", client.ErrMismatch))
 					return
 				}
 			}

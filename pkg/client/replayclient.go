@@ -1,4 +1,4 @@
-package base
+package client
 
 import (
 	"context"
@@ -13,55 +13,59 @@ import (
 //
 // Each replay session has its own [ReplayClient] instance.
 type ReplayClient struct {
-	httpclient *replayapi.ClientWithResponses
-	sessionID  int64
+	httpClient *replayapi.ClientWithResponses
 }
 
 // Configuration for [ReplayClient].
-type ReplayClientConfig struct {
-	// Session name (database filename) of the previously recorded session that
+type ReplaySessionConfig struct {
+	// Playbook name (database filename) of the previously recorded session that
 	// should be replayed
-	SessionName string
+	PlaybookName string
 
 	// Maximum amount of time the session is allowed to stall while blocked by
 	// the dispatch loop.
 	StallTimeout time.Duration
 }
 
-// Starts the replay session using the provided HTTP client instance and base
-// URL. ctx is the context that will be passed to HTTP requests. config is the
-// configuration for the replay session.
-//
-// On success, returns a [ReplayClient] instance. On failure, returns [ErrSession].
-func StartReplaySession(
-	ctx context.Context,
-	baseURL string,
-	httpclient *http.Client,
-	config ReplayClientConfig,
-) (*ReplayClient, error) {
+// Creates a new [ReplayClient] instance that will use the provided HTTP client
+// and base URL for interacting with netpb replay API.
+func NewReplayClient(baseURL string, httpclient *http.Client) *ReplayClient {
 	client, err := replayapi.NewClientWithResponses(baseURL, func(c *replayapi.Client) error {
 		c.Client = httpclient
 		return nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("StartReplaySession: %w: %w", ErrSession, err)
+		// Should never happen
+		panic(err)
 	}
 
+	return &ReplayClient{httpClient: client}
+}
+
+// Starts the replay session with parameters specified by the passed config and
+// using the provided context for sending the HTTP request.
+//
+// On success, returns ID of the started replay session. On failure,
+// returns [ErrSession].
+func (client *ReplayClient) StartSession(
+	ctx context.Context,
+	config ReplaySessionConfig,
+) (int64, error) {
 	stallTimeout := config.StallTimeout.Milliseconds()
 
-	resp, err := client.StartReplaySessionWithResponse(ctx, &replayapi.StartReplaySessionParams{
-		PlaybookName:   config.SessionName,
+	resp, err := client.httpClient.StartReplaySessionWithResponse(ctx, &replayapi.StartReplaySessionParams{
+		PlaybookName:   config.PlaybookName,
 		StallTimeoutMs: &stallTimeout,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("StartReplaySession: %w: %w", ErrSession, err)
+		return 0, fmt.Errorf("ReplayClient.StartSession: %w: %w", ErrSession, err)
 	}
 
 	if resp.JSON201 != nil {
-		return &ReplayClient{httpclient: client, sessionID: resp.JSON201.SessionId}, nil
+		return resp.JSON201.SessionId, nil
 	} else {
-		return nil, fmt.Errorf(
-			"StartReplaySession: %w: got unexpected status code %v",
+		return 0, fmt.Errorf(
+			"ReplayClient.StartSession: %w: got unexpected status code %v",
 			ErrSession,
 			resp.StatusCode(),
 		)
@@ -75,10 +79,10 @@ func StartReplaySession(
 //   - [ErrSessionNotFound] if the session is not active.
 //   - [ErrSessionNotDone] if the session is not done yet.
 //   - [ErrSession] on any other failure.
-func (client *ReplayClient) End(ctx context.Context) error {
-	resp, err := client.httpclient.EndReplaySessionWithResponse(ctx, client.sessionID)
+func (client *ReplayClient) EndSession(ctx context.Context, sessionID int64) error {
+	resp, err := client.httpClient.EndReplaySessionWithResponse(ctx, sessionID)
 	if err != nil {
-		return fmt.Errorf("ReplayClient.End: %w: %w", ErrSession, err)
+		return fmt.Errorf("ReplayClient.EndSession: %w: %w", ErrSession, err)
 	}
 
 	if resp.JSON404 != nil {
@@ -91,7 +95,7 @@ func (client *ReplayClient) End(ctx context.Context) error {
 
 	if resp.StatusCode() != http.StatusNoContent {
 		return fmt.Errorf(
-			"ReplayClient.End: %w: got unexpected status code %v",
+			"ReplayClient.EndSession: %w: got unexpected status code %v",
 			ErrSession,
 			resp.StatusCode(),
 		)
@@ -106,10 +110,10 @@ func (client *ReplayClient) End(ctx context.Context) error {
 // Possible error codes:
 //   - [ErrSessionNotFound] if the session is not active.
 //   - [ErrSession] on any other failure.
-func (client *ReplayClient) Cancel(ctx context.Context) error {
-	resp, err := client.httpclient.CancelReplaySessionWithResponse(ctx, client.sessionID)
+func (client *ReplayClient) CancelSession(ctx context.Context, sessionID int64) error {
+	resp, err := client.httpClient.CancelReplaySessionWithResponse(ctx, sessionID)
 	if err != nil {
-		return fmt.Errorf("ReplayClient.Cancel: %w: %w", ErrSession, err)
+		return fmt.Errorf("ReplayClient.CancelSession: %w: %w", ErrSession, err)
 	}
 
 	if resp.JSON404 != nil {
@@ -118,7 +122,7 @@ func (client *ReplayClient) Cancel(ctx context.Context) error {
 
 	if resp.StatusCode() != http.StatusNoContent {
 		return fmt.Errorf(
-			"ReplayClient.Cancel: %w: got unexpected status code %v",
+			"ReplayClient.CancelSession: %w: got unexpected status code %v",
 			ErrSession,
 			resp.StatusCode(),
 		)
@@ -127,9 +131,9 @@ func (client *ReplayClient) Cancel(ctx context.Context) error {
 	return nil
 }
 
-// Starts a conversation replay. clientRole and serverRole specify roles of
-// client and server respectively. For example, if the [ReplayClient] acts on
-// behalf of an HTTP client it's role could be "http-client", while the
+// Starts a conversation replay. agentRole and serverRole specify roles of the
+// agent (client) and server respectively. For example, if the [ReplayClient]
+// acts on behalf of an HTTP client it's role could be "http-client", while the
 // serverRole would be "http-server". The values of these parameters can be
 // arbitrary, but they must correspond to sender and receiver values present in
 // the replayed session database. ctx is the context that will be passed to
@@ -138,14 +142,15 @@ func (client *ReplayClient) Cancel(ctx context.Context) error {
 // Returns a [ConversationReplayClient] instance.
 func (client *ReplayClient) ReplayConversation(
 	ctx context.Context,
-	clientRole string,
+	sessionID int64,
+	agentRole string,
 	serverRole string,
 ) *ConversationReplayClient {
 	return &ConversationReplayClient{
 		ctx:          ctx,
-		httpclient:   client.httpclient,
-		sessionID:    client.sessionID,
-		clientRole:   clientRole,
+		httpclient:   client.httpClient,
+		sessionID:    sessionID,
+		agentRole:    agentRole,
 		serverRole:   serverRole,
 		requireMatch: true,
 	}

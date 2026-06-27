@@ -1,4 +1,4 @@
-package base
+package client
 
 import (
 	"context"
@@ -25,7 +25,7 @@ type ConversationReplayClient struct {
 	conversationReplayID int64
 	requireMatch         bool
 
-	clientRole string
+	agentRole  string
 	serverRole string
 
 	sendResult atomic.Pointer[flowSendResult]
@@ -235,7 +235,7 @@ func (client *ConversationReplayClient) startConversation(direction replayapi.In
 		client.ctx,
 		client.sessionID,
 		&replayapi.ReplayConversationParams{
-			AgentRole:            client.clientRole,
+			AgentRole:            client.agentRole,
 			ServerRole:           client.serverRole,
 			InitialFlowDirection: direction,
 			RequireMatch:         &requireMatch,

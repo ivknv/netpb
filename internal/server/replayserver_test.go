@@ -10,61 +10,59 @@ import (
 	"time"
 
 	"github.com/ivknv/netpb/pkg/agents/loopback"
+	"github.com/ivknv/netpb/pkg/client"
 )
 
 func TestReplayServer(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	addr := setupTestServer(t, tmpDir)
-	client := http.Client{}
 
 	tests := []struct {
-		name string
-		sessionName string
-		agentRoles []string
+		name         string
+		playbookName string
+		agentRoles   []string
 	}{
-		{name: "Server mode", sessionName: "test-session-1.db", agentRoles: []string{"client"}},
-		{name: "Client mode", sessionName: "test-session-2.db", agentRoles: []string{"server"}},
+		{name: "Server mode", playbookName: "test-session-1.db", agentRoles: []string{"client"}},
+		{name: "Client mode", playbookName: "test-session-2.db", agentRoles: []string{"server"}},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			dsn := fmt.Sprintf("file:%s?mode=rwc", url.QueryEscape(path.Join(tmpDir, test.sessionName)))
-			err := createSessionDB(dsn, 8, testPlaybook)
+			dsn := fmt.Sprintf("file:%s?mode=rwc", url.QueryEscape(path.Join(tmpDir, test.playbookName)))
+			chunkSize := 8
+			err := createSessionDB(dsn, chunkSize, testPlaybook)
 			if err != nil {
 				t.Fatalf("createSessionDB: %v", err)
 			}
 
-			agent, err := loopback.StartLoopbackReplay(
+			replayClient := client.NewReplayClient(addr, &http.Client{})
+			sessionID, err := replayClient.StartSession(
 				context.Background(),
-				addr,
-				&client,
-				loopback.LoopbackReplayAgentConfig{
-					SessionName: test.sessionName,
+				client.ReplaySessionConfig{
+					PlaybookName: test.playbookName,
 					StallTimeout: time.Second * 5,
-					Roles: test.agentRoles,
 				},
 			)
-
 			if err != nil {
-				t.Fatalf("StartLoopbackReplay: %v", err)
+				t.Fatalf("replayClient.StartSession: %v", err)
 			}
 
-			t.Cleanup(func() {
-				_ = agent.Cancel(context.Background())
-				_ = agent.Close()
-			})
+			defer func() { _ = replayClient.CancelSession(context.Background(), sessionID) }()
+
+			agent := loopback.NewLoopbackReplayAgent(replayClient, sessionID, test.agentRoles)
+			defer agent.Close()
 
 			for _, chunk := range testPlaybook {
 				err := agent.Step(context.Background(), chunk)
 				if err != nil {
-					t.Fatalf("Step: %v", err)
+					t.Fatalf("agent.Step: %v", err)
 				}
 			}
 
-			err = agent.End(context.Background())
+			err = replayClient.EndSession(context.Background(), sessionID)
 			if err != nil {
-				t.Fatalf("End: %v", err)
+				t.Fatalf("replayClient.EndSession: %v", err)
 			}
 		})
 	}

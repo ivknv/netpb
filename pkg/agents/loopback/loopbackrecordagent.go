@@ -3,7 +3,6 @@ package loopback
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"runtime/debug"
 	"sync"
 
@@ -15,46 +14,29 @@ import (
 // is only useful for testing purposes since it essentially just creates a copy
 // of another existing database.
 type LoopbackRecordAgent struct {
+	sessionID  int64
 	sessionCtx context.Context
 	cancel     context.CancelCauseFunc
 
 	mutex sync.Mutex
 	wg    sync.WaitGroup
 
-	recordClient  *base.RecordClient
+	recordClient  *client.RecordClient
 	conversations map[int64]*conversationRecordingHandle
 }
 
-// Creates a new [LoopbackRecordAgent] instance and begins the record session.
-// ctx is used only for sending a request for starting the session, it is
-// not used for the rest of the session.
-//
-// After the session is started, it can be stepped through one chunk at
-// a time using [LoopbackRecordAgent.Step]. When the session is done or in a
-// failed state it, [LoopbackRecordAgent.Save] or [LoopbackRecordAgent.Cancel]
-// should be called respectively. After all that, [LoopbackRecordAgent]
-// must be finalized using [LoopbackRecordAgent.Close].
-//
-// Can fail with [base.ErrSession].
-func StartLoopbackRecord(
-	ctx context.Context,
-	baseURL string,
-	httpclient *http.Client,
-	config base.RecordClientConfig,
-) (*LoopbackRecordAgent, error) {
-	client, err := base.StartRecordSession(ctx, baseURL, httpclient, config)
-	if err != nil {
-		return nil, err
-	}
-
+// Creates a new [LoopbackRecordAgent] instance that will use the provided
+// record client and session ID to interact with the server.
+func NewLoopbackRecordAgent(recordClient *client.RecordClient, sessionID int64) *LoopbackRecordAgent {
 	sessionCtx, cancel := context.WithCancelCause(context.Background())
 
 	return &LoopbackRecordAgent{
+		sessionID:     sessionID,
 		sessionCtx:    sessionCtx,
 		cancel:        cancel,
-		recordClient:  client,
+		recordClient:  recordClient,
 		conversations: make(map[int64]*conversationRecordingHandle),
-	}, nil
+	}
 }
 
 // Steps one chunk through the session. ctx can be used to canceling the step.
@@ -101,31 +83,19 @@ func (agent *LoopbackRecordAgent) Step(ctx context.Context, chunk database.Chunk
 	return nil
 }
 
-// Ends and saves the record session.
+// Ends and saves the recorded playbook.
 //
 // Possible error codes:
 //   - [base.ErrSessionNotFound] if session is not active.
 //   - [base.ErrSession] in other cases.
-func (agent *LoopbackRecordAgent) Save(ctx context.Context) error {
-	return agent.recordClient.Save(ctx)
+func (agent *LoopbackRecordAgent) SavePlaybook(ctx context.Context) error {
+	return agent.recordClient.SavePlaybook(ctx, agent.sessionID)
 }
 
-// Cancels record session.
-//
-// Possible error codes:
-//   - [base.ErrSessionNotFound] if session is not active.
-//   - [base.ErrSession] in other cases.
-func (agent *LoopbackRecordAgent) Cancel(ctx context.Context) error {
-	return agent.recordClient.Cancel(ctx)
-}
-
-// Closes the session. Cancels internal context, blocks until all remaining
-// conversations terminate.
-func (agent *LoopbackRecordAgent) Close() error {
+// Cancels internal context, blocks until all remaining conversations terminate.
+func (agent *LoopbackRecordAgent) Close() {
 	agent.cancel(nil)
 	agent.wg.Wait()
-
-	return nil
 }
 
 func (agent *LoopbackRecordAgent) getOrMakeConversation(conversationID int64) *conversationRecordingHandle {
@@ -171,8 +141,8 @@ func (c *conversationRecordingHandle) mainloop() {
 
 	defer close(c.ackCh)
 
-	var conversationClient *base.ConversationRecorderClient
-	var flowClient *base.FlowRecorderClient
+	var conversationClient *client.ConversationRecorderClient
+	var flowClient *client.FlowRecorderClient
 	defer func() {
 		if flowClient != nil {
 			_ = flowClient.Close()
@@ -203,6 +173,7 @@ func (c *conversationRecordingHandle) mainloop() {
 				var err error
 				conversationClient, err = c.agent.recordClient.NewConversation(
 					c.agent.sessionCtx,
+					c.agent.sessionID,
 				)
 				if err != nil {
 					cancel(&chunk, err)

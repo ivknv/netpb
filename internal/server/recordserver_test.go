@@ -6,18 +6,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/ivknv/netpb/pkg/database"
-	"github.com/ivknv/netpb/pkg/client"
 	"github.com/ivknv/netpb/pkg/agents/loopback"
+	"github.com/ivknv/netpb/pkg/client"
+	"github.com/ivknv/netpb/pkg/database"
 )
-
-func setupRecordAgent(t *testing.T, addr string, config base.RecordClientConfig) (*loopback.LoopbackRecordAgent, error) {
-	t.Helper()
-
-	client := http.Client{}
-
-	return loopback.StartLoopbackRecord(context.Background(), addr, &client, config)
-}
 
 func TestRecordServer(t *testing.T) {
 	tmpDir := t.TempDir()
@@ -25,18 +17,22 @@ func TestRecordServer(t *testing.T) {
 
 	chunkSize := 8
 
-	agent, err := setupRecordAgent(t, addr, base.RecordClientConfig{
-		PlaybookName: "test-session.db",
-		ChunkSize:   chunkSize,
-	})
+	recordClient := client.NewRecordClient(addr, &http.Client{})
+	sessionID, err := recordClient.StartSession(
+		context.Background(),
+		client.RecordSessionConfig{
+			PlaybookName: "test-session.db",
+			ChunkSize:    chunkSize,
+		},
+	)
 	if err != nil {
-		t.Fatalf("Start(): %v", err)
+		t.Fatalf("recordClient.StartSession(): %v", err)
 	}
 
-	t.Cleanup(func() {
-		_ = agent.Cancel(context.Background())
-		_ = agent.Close()
-	})
+	defer func() { _ = recordClient.CancelSession(context.Background(), sessionID) }()
+
+	agent := loopback.NewLoopbackRecordAgent(recordClient, sessionID)
+	defer agent.Close()
 
 	ctx := context.Background()
 
@@ -47,9 +43,9 @@ func TestRecordServer(t *testing.T) {
 		}
 	}
 
-	err = agent.Save(ctx)
+	err = recordClient.SavePlaybook(ctx, sessionID)
 	if err != nil {
-		t.Fatalf("agent.Save(): %v", err)
+		t.Fatalf("recordClient.SavePlaybook(): %v", err)
 	}
 
 	// Now check the database contents
@@ -80,7 +76,7 @@ func TestRecordServer(t *testing.T) {
 			t.Fatalf("store more chunks (%d) than recorded (%d)", chunkCount, len(testPlaybook))
 		}
 
-		expectedChunk := testPlaybook[chunkCount - 1]
+		expectedChunk := testPlaybook[chunkCount-1]
 
 		if !storedChunk.Chunk.Equal(expectedChunk) {
 			t.Fatalf("Stored chunk %d doesn't match the expected", storedChunk.Chunk.SequenceNumber)
