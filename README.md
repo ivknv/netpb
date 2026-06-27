@@ -25,8 +25,9 @@ deadlock.
 
 ## Core Concepts
 
-- **Session** — A top-level recording of network traffic, stored as a single
-  database file. A session contains one or more conversations.
+- **Session** — An active recording or replay process. A recording session
+  captures data into a playbook; a replay session reads a playbook to reproduce
+  the traffic. Each session contains one or more conversations.
 
 - **Conversation** — A bidirectional exchange between two peers. For example,
   an HTTP request (client → server) together with its response (server →
@@ -58,9 +59,9 @@ atomically.
 
 ## How Replay Works
 
-A replay session loads a recorded database and makes all chunks available to a
+A replay session loads a playbook and makes all chunks available to a
 dispatcher that fans them out to individual conversations. Each conversation is
-then replayed through an alternating send/receive gRPC-based protocol.
+then replayed through an alternating send/receive protocol.
 
 **Send-flows.** The application under test sends requests. As the data arrives,
 the replay engine computes the rolling hash incrementally for each chunk.
@@ -80,20 +81,20 @@ accordance with the recorded chunk-level order of events.
 If a request arrives too early, it is buffered and delivered later. This allows
 the application some freedom in request ordering. However, if requests that
 depend on each other's responses arrive in a reversed order, the session may
-deadlock — a configurable timeout is planned for future releases.
+deadlock — a configurable stall timeout detects this and fails the session.
 
 ## Integration
 
-netpb runs as a standalone gRPC server. Protocol-specific clients (e.g., for
+netpb runs as a standalone HTTP server. Protocol agents (e.g., for
 HTTP, WebSockets, or custom protocols) connect to this server as separate
 processes. The server itself is protocol-agnostic — it stores and replays raw
 binary data without interpreting it.
 
-gRPC clients are intended to act as proxies or gateways for the application
-under test, during both recording and replay. Multiple clients can interact
+Protocol agents act as proxies or gateways for the application
+under test, during both recording and replay. Multiple agents can interact
 with the same server concurrently, each recording or replaying their own
-sessions. Users can implement custom clients for any protocol by speaking the
-gRPC API. Reference client implementations for common protocols are planned.
+sessions. Users can implement custom protocol agents for any protocol using the
+HTTP API. Reference agent implementations for common protocols are planned.
 
 ## Usage
 
@@ -104,11 +105,4 @@ go build ./cmd/netpb
 ./netpb serve -p 8080 -o ./sessions
 ```
 
-The server exposes two gRPC services:
-
-- **RecordService** — start/cancel/save sessions, create/end conversations,
-  record flows.
-- **ReplayService** — start/cancel/end sessions, replay conversations.
-
-See `api/proto/v1/` for the full protobuf definitions. Example scripts using
-`grpcurl` can be found in `grpc-record-test.sh` and `grpc-replay-test.sh`.
+See `api/openapi/` for the full API specification.
