@@ -5,6 +5,7 @@ go 1.26.2
 require (
 	github.com/lmittmann/tint v1.1.3
 	github.com/oapi-codegen/runtime v1.4.2
+	github.com/urfave/cli/v3 v3.10.1
 	github.com/zeebo/xxh3 v1.1.0
 	modernc.org/sqlite v1.50.0
 )

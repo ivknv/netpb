@@ -1,7 +1,7 @@
 package main
 
 import (
-	"flag"
+	"context"
 	"fmt"
 	"log/slog"
 	"net"
@@ -10,6 +10,8 @@ import (
 	config "github.com/ivknv/netpb/internal/server/config"
 	httpserver "github.com/ivknv/netpb/internal/server/http"
 	"github.com/lmittmann/tint"
+
+	"github.com/urfave/cli/v3"
 )
 
 func serve(listenAddress string, port int, outputDir string) {
@@ -36,36 +38,40 @@ func serve(listenAddress string, port int, outputDir string) {
 }
 
 func main() {
-	serveCmd := flag.NewFlagSet("serve", flag.ExitOnError)
-	listenAddress := serveCmd.String("listen", "0.0.0.0", "Address on which to listen for connections")
-	port := serveCmd.Int("p", 8080, "Port number for the server")
-	sessionDirectory := serveCmd.String("o", ".", "Output directory for storing recorded sessions")
-
-	flag.Usage = func() {
-		fmt.Println("netpb is a utility for recording/replaying network traffic")
-		fmt.Println("\nAvailable commands:")
-		fmt.Println("  serve")
-		fmt.Println("  help")
-		flag.PrintDefaults()
+	cmd := &cli.Command{
+		Commands: []*cli.Command{
+			{
+				Name: "serve",
+				Usage: "Run a netpb HTTP server",
+				Flags: []cli.Flag{
+					&cli.StringFlag{
+						Name: "listen",
+						Aliases: []string{"l"},
+						Value: "0.0.0.0",
+						Usage: "Address on which to listen for connections",
+					},
+					&cli.Int16Flag{
+						Name: "port",
+						Aliases: []string{"p"},
+						Value: 8080,
+						Usage: "Port number for the server",
+					},
+					&cli.StringFlag{
+						Name: "output",
+						Aliases: []string{"o"},
+						Value: ".",
+						Usage: "Directory where all the playbooks will be stored and loaded from",
+					},
+				},
+				Action: func(ctx context.Context, cmd *cli.Command) error {
+					serve(cmd.String("listen"), int(cmd.Int16("port")), cmd.String("output"))
+					return nil
+				},
+			},
+		},
 	}
 
-	flag.Parse()
-
-	if len(os.Args) < 2 {
-		flag.Usage()
-		os.Exit(1)
-	}
-
-	switch os.Args[1] {
-	case "serve":
-		_ = serveCmd.Parse(os.Args[2:])
-		serve(*listenAddress, *port, *sessionDirectory)
-	case "help":
-		flag.Usage()
-		os.Exit(0)
-	default:
-		fmt.Printf("Unknown command: %s\n", os.Args[1])
-		flag.Usage()
-		os.Exit(1)
+	if err := cmd.Run(context.Background(), os.Args); err != nil {
+		panic(err)
 	}
 }
