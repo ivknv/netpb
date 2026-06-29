@@ -23,7 +23,7 @@ const (
 	// [ConverstaionReplay.Write] is expected
 	ConversationReplayDirectionSend ConversationReplayDirection = 2
 
-	// [ConverstaionReplay.Write] is expected
+	// Either [Conversation.Read] or [ConverstaionReplay.Write] are expected
 	ConversationReplayDirectionEither ConversationReplayDirection = ConversationReplayDirectionSend | ConversationReplayDirectionRecv
 )
 
