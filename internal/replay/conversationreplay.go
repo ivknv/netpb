@@ -63,6 +63,11 @@ type ConversationReplay struct {
 	chunkSize            int
 	logger               *slog.Logger
 	started              bool
+
+	// Flag that is used to help determine the direction after
+	// [ConversationReplay.BeginRecv] was called but no chunks were read from
+	// the channel yet.
+	awaitingRecv bool 
 }
 
 func newConversationReplay(
@@ -101,6 +106,11 @@ func (r *ConversationReplay) directionUnsafe() ConversationReplayDirection {
 	}
 
 	if r.recvBuf.Len() > 0 || (r.nextChunk != nil && r.nextChunk.Sender == r.serverRole) {
+		return ConversationReplayDirectionRecv
+	}
+
+	if r.awaitingRecv {
+		// [ConversationReplay.BeginRecv] was called but no reading was done yet
 		return ConversationReplayDirectionRecv
 	}
 
@@ -188,9 +198,7 @@ func (r *ConversationReplay) BeginRecv() error {
 		}
 	}
 
-	if err := r.advanceChunk(); err != nil {
-		return err
-	}
+	r.awaitingRecv = true
 
 	return nil
 }
@@ -218,7 +226,7 @@ func (r *ConversationReplay) Read(buf []byte) (int, error) {
 		offset += n
 		if err != io.EOF {
 			return offset, err
-		} else if r.nextChunk == nil || r.nextChunk.Sender != r.serverRole {
+		} else if !r.awaitingRecv && (r.nextChunk == nil || r.nextChunk.Sender != r.serverRole) {
 			return offset, io.EOF
 		}
 
@@ -563,6 +571,8 @@ func (r *ConversationReplay) checkSentChunks(finalize bool) error {
 }
 
 func (r *ConversationReplay) advanceChunk() error {
+	r.awaitingRecv = false
+
 	r.session.stallDeadline.Stall()
 	defer r.session.stallDeadline.Unstall()
 
