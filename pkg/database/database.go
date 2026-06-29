@@ -36,6 +36,7 @@ type ChunkDatabase struct {
 	endConversationStmt             *sql.Stmt
 	identifySendFlowBySignatureStmt *sql.Stmt
 	identifyRecvFlowBySignatureStmt *sql.Stmt
+	identifyConversationByRoles     *sql.Stmt
 	getAllChunksStmt                *sql.Stmt
 	getChunkStmt                    *sql.Stmt
 	getChunkCountStmt               *sql.Stmt
@@ -117,6 +118,18 @@ type RecvFlowSignature struct {
 	MinConversationID int64  // Minimum conversation ID to match
 	Sender            string // Exact sender string to match
 	Receiver          string // Exact receiver string to match
+}
+
+// [AnyFlowSignature] is a query used to match the next conversation
+// (or rather its first flow) based on roles. Unlike [RecvFlowSignature], this
+// one can match either send or receive flows. This is useful in cases when the
+// protocol agent has no way of knowing of what the initial direction of the
+// conversation is supposed to be.
+type AnyFlowSignature struct {
+	MinSequenceNumber int64  // Minimum sequence number to match
+	MinConversationID int64  // Minimum conversation ID to match
+	AgentRole         string // Agent's role
+	ServerRole        string // Server's role
 }
 
 func checkIfMetadataExists(ctx context.Context, db *sql.DB) (bool, error) {
@@ -295,6 +308,25 @@ func (d *ChunkDatabase) prepare(ctx context.Context) error {
 	d.identifyRecvFlowBySignatureStmt = stmt
 
 	stmt, err = d.db.PrepareContext(ctx, `
+	SELECT seqnum, convid, flowid, chunknum, sender, receiver, data, hash, final, endofconv
+	FROM chunks
+	WHERE
+		seqnum >= ?1 AND
+		convid >= ?2 AND
+		chunknum=0   AND
+		sender   IN (?3, ?4) AND
+		receiver IN (?3, ?4) AND
+		startofconv=1
+	ORDER BY seqnum ASC
+	LIMIT 1;
+	`)
+	if err != nil {
+		return err
+	}
+
+	d.identifyConversationByRoles = stmt
+
+	stmt, err = d.db.PrepareContext(ctx, `
 	SELECT seqnum, convid, flowid, chunknum, sender, receiver, data, hash, final, startofconv, endofconv
 	FROM chunks
 	ORDER BY seqnum ASC;
@@ -388,6 +420,15 @@ func (d *ChunkDatabase) closeStatements() error {
 		}
 
 		d.identifyRecvFlowBySignatureStmt = nil
+	}
+
+	if d.identifyConversationByRoles != nil {
+		err := d.identifyConversationByRoles.Close()
+		if err != nil {
+			return err
+		}
+
+		d.identifyConversationByRoles = nil
 	}
 
 	if d.getAllChunksStmt != nil {
@@ -707,6 +748,58 @@ func (tx *ChunkDatabaseTx) MatchConversationByRecvSig(ctx context.Context, signa
 
 	return &chunk, nil
 }
+
+// Queries the database for the first matching conversation starting flow based
+// on the specified roles. The direction of the matching flow can be either
+// send or receive. This method is useful for cases when the protocol agent
+// doesn't have a way to tell what the initial direction of the conversation is
+// supposed to be. Like the other Match* methods, it can also filter by minimum
+// sequence number and minimum conversation ID. Results are sorted by sequence
+// number in ascending order.
+//
+// Returns the matched chunk on success. Returns nil with no error if no match
+// is found. Database errors may also be returned.
+func (tx *ChunkDatabaseTx) MatchFlowByRoles(ctx context.Context, signature AnyFlowSignature) (*Chunk, error) {
+	rows, err := tx.tx.StmtContext(ctx, tx.chunkdb.identifyConversationByRoles).QueryContext(
+		ctx,
+		signature.MinSequenceNumber,
+		signature.MinConversationID,
+		signature.AgentRole,
+		signature.ServerRole,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+
+		return nil, nil
+	}
+
+	chunk := Chunk{StartOfConversation: true}
+	err = rows.Scan(
+		&chunk.SequenceNumber,
+		&chunk.ConversationID,
+		&chunk.FlowID,
+		&chunk.ChunkNumber,
+		&chunk.Sender,
+		&chunk.Receiver,
+		&chunk.Data,
+		&chunk.HashSoFar,
+		&chunk.Final,
+		&chunk.EndOfConversation,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	return &chunk, nil
+}
+
 
 // Reads all chunks from the database in sequence order and sends them to the
 // channel as [ChunkOrError] values. The channel is closed when all chunks have
