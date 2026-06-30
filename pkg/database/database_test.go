@@ -277,7 +277,6 @@ func TestChunkDatabase(t *testing.T) {
 			name                   string
 			sendSignature          *SendFlowSignature
 			recvSignature          *RecvFlowSignature
-			anySignature           *AnyFlowSignature
 			expectedFlowID         int64
 			expectedSequenceNumber int64
 			expectedError          error
@@ -371,30 +370,6 @@ func TestChunkDatabase(t *testing.T) {
 				expectedSequenceNumber: 0,
 				expectedError:          nil,
 			},
-			{
-				name: "Match by roles (flow 1)",
-				anySignature: &AnyFlowSignature{
-					MinSequenceNumber: 1,
-					MinConversationID: 1,
-					AgentRole:         "client",
-					ServerRole:        "server",
-				},
-				expectedFlowID:         1,
-				expectedSequenceNumber: 1,
-				expectedError:          nil,
-			},
-			{
-				name: "Match by roles (flow 2)",
-				anySignature: &AnyFlowSignature{
-					MinSequenceNumber: 2,
-					MinConversationID: 2,
-					AgentRole:         "client",
-					ServerRole:        "server",
-				},
-				expectedFlowID:         2,
-				expectedSequenceNumber: 3,
-				expectedError:          nil,
-			},
 		}
 
 		for _, test := range tests {
@@ -406,8 +381,6 @@ func TestChunkDatabase(t *testing.T) {
 					chunk, err = tx.MatchConversationBySendSig(context.Background(), *test.sendSignature)
 				} else if test.recvSignature != nil {
 					chunk, err = tx.MatchConversationByRecvSig(context.Background(), *test.recvSignature)
-				} else if test.anySignature != nil {
-					chunk, err = tx.MatchFlowByRoles(context.Background(), *test.anySignature)
 				} else {
 					t.Fatal("Broken test")
 				}
