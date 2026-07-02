@@ -88,11 +88,20 @@ func (s *Server) Shutdown(ctx context.Context) error {
 type statusRecorder struct {
 	http.ResponseWriter
 	statusCode int
+	errorMessage []byte
 }
 
 func (w *statusRecorder) WriteHeader(statusCode int) {
 	w.statusCode = statusCode
 	w.ResponseWriter.WriteHeader(statusCode)
+}
+
+func (w *statusRecorder) Write(buf []byte) (int, error) {
+	if w.statusCode >= 400 {
+		w.errorMessage = append(w.errorMessage, buf...)
+	}
+
+	return w.ResponseWriter.Write(buf)
 }
 
 func loggingMiddleware(next http.Handler, logger *slog.Logger) http.Handler {
@@ -110,14 +119,39 @@ func loggingMiddleware(next http.Handler, logger *slog.Logger) http.Handler {
 		next.ServeHTTP(middlewareWriter, r)
 
 		duration := time.Since(startTime)
-		logger.Info(
-			"response",
-			"proto", r.Proto,
-			"method", r.Method,
-			"path", r.URL.Path,
-			"query", r.URL.RawQuery,
-			"status", middlewareWriter.statusCode,
-			"duration", fmt.Sprintf("%dms", duration.Abs().Milliseconds()),
-		)
+
+		if middlewareWriter.statusCode >= 500 {
+			logger.Error(
+				"response",
+				"proto", r.Proto,
+				"method", r.Method,
+				"path", r.URL.Path,
+				"query", r.URL.RawQuery,
+				"status", middlewareWriter.statusCode,
+				"body", string(middlewareWriter.errorMessage),
+				"duration", fmt.Sprintf("%dms", duration.Abs().Milliseconds()),
+			)
+		} else if middlewareWriter.statusCode >= 400 {
+			logger.Warn(
+				"response",
+				"proto", r.Proto,
+				"method", r.Method,
+				"path", r.URL.Path,
+				"query", r.URL.RawQuery,
+				"status", middlewareWriter.statusCode,
+				"body", string(middlewareWriter.errorMessage),
+				"duration", fmt.Sprintf("%dms", duration.Abs().Milliseconds()),
+			)
+		} else {
+			logger.Info(
+				"response",
+				"proto", r.Proto,
+				"method", r.Method,
+				"path", r.URL.Path,
+				"query", r.URL.RawQuery,
+				"status", middlewareWriter.statusCode,
+				"duration", fmt.Sprintf("%dms", duration.Abs().Milliseconds()),
+			)
+		}
 	})
 }
