@@ -1,0 +1,340 @@
+package replay
+
+import (
+	"bytes"
+	"errors"
+	"log/slog"
+	"sync"
+
+	"github.com/ivknv/netpb/pkg/database"
+)
+
+type conversationReplaySendSide struct {
+	mutex       sync.Mutex
+	buf         *bytes.Buffer
+	sendMatcher *SendFlowMatcher
+	nextChunk   *database.Chunk
+
+	clientRole string
+	serverRole string
+	chunkSize  int
+	logger     *slog.Logger
+	session    *ReplaySession
+
+	onNextChunkRequested func() (*database.Chunk, error)
+	onMatch func(chan database.Chunk)
+}
+
+func (s *conversationReplaySendSide) IsActive() bool {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	return s.isActiveUnsafe()
+}
+
+func (s *conversationReplaySendSide) isActiveUnsafe() bool {
+	return s.sendMatcher != nil || s.buf.Len() > 0 || (s.nextChunk != nil && s.nextChunk.Sender == s.clientRole)
+}
+
+func (s *conversationReplaySendSide) Begin() error {
+	matcher, err := s.session.makeSendFlowMatcher(s.clientRole, s.serverRole)
+	if err != nil {
+		return err
+	}
+
+	s.mutex.Lock()
+	s.sendMatcher = matcher
+	s.mutex.Unlock()
+
+	s.logger.Debug(
+		"Matching conversation by initial send-flow",
+		"clientRole", s.clientRole,
+		"serverRole", s.serverRole,
+	)
+
+	return nil
+}
+
+func (s *conversationReplaySendSide) Close() error {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	s.sendMatcher = nil
+
+	return nil
+}
+
+func (s *conversationReplaySendSide) writeMatchPhase(buf []byte) (int, *database.Chunk, error) {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	offset := 0
+
+	if s.nextChunk != nil {
+		if !s.isActiveUnsafe() {
+			return 0, nil, ErrFlowMismatch
+		}
+
+		return 0, nil, nil
+	}
+
+	if !s.isActiveUnsafe() {
+		return 0, nil, ErrFlowMismatch
+	}
+
+	matcher := s.sendMatcher
+
+	for {
+		// We have to identify the conversation based on sent data chunks first.
+		n, err := matcher.Write(buf)
+		offset += n
+		buf = buf[n:]
+
+		if err != nil || matcher.MatchingChunk() == nil {
+			return offset, nil, err
+		}
+
+		chunkCh := s.session.ClaimConversation(matcher.MatchingChunk())
+		if chunkCh == nil {
+			s.logger.Debug(
+				"Retrying send-flow match due to conflict (conversation already claimed)",
+				"SequenceNumber", matcher.MatchingChunk().SequenceNumber,
+				"ConversationID", matcher.MatchingChunk().ConversationID,
+				"FlowID", matcher.MatchingChunk().FlowID,
+				"ChunkNumber", matcher.MatchingChunk().ChunkNumber,
+				"Sender", matcher.MatchingChunk().Sender,
+				"Receiver", matcher.MatchingChunk().Receiver,
+				"clientRole", s.clientRole,
+				"serverRole", s.serverRole,
+			)
+			matcher.SetMinConversationID(matcher.MatchingChunk().ConversationID + 1)
+			matcher.ResetMatch()
+
+			err = matcher.Match(false)
+			if err != nil && !errors.Is(err, ErrAmbiguousFlow) {
+				return offset, nil, err
+			}
+		} else {
+			s.onMatch(chunkCh)
+			break
+		}
+	}
+
+	s.logger.Debug(
+		"Send-flow successfully matched",
+		"SequenceNumber", matcher.MatchingChunk().SequenceNumber,
+		"ConversationID", matcher.MatchingChunk().ConversationID,
+		"FlowID", matcher.MatchingChunk().FlowID,
+		"ChunkNumber", matcher.MatchingChunk().ChunkNumber,
+		"Sender", matcher.MatchingChunk().Sender,
+		"Receiver", matcher.MatchingChunk().Receiver,
+		"clientRole", s.clientRole,
+		"serverRole", s.serverRole,
+	)
+
+	s.sendMatcher = nil
+
+	return offset, matcher.MatchingChunk(), nil
+}
+
+func (s *conversationReplaySendSide) Write(buf []byte) (int, error) {
+	// An extra guard just to be sure nothing weird happens when buf is empty
+	if len(buf) == 0 {
+		return 0, nil
+	}
+
+	offset, matchedChunk, err := s.writeMatchPhase(buf)
+	if err != nil {
+		return offset, err
+	}
+
+	if matchedChunk != nil {
+		if err := s.skipToMatchingChunk(matchedChunk.SequenceNumber); err != nil {
+			return offset, err
+		}
+	}
+
+	n, err := func() (int, error) {
+		s.mutex.Lock()
+		defer s.mutex.Unlock()
+
+		return s.buf.Write(buf[offset:])
+	}()
+
+	offset += n
+	if err != nil {
+		return offset, err
+	}
+
+	return offset, s.checkSentChunks(false)
+}
+
+func (s *conversationReplaySendSide) finalizeWriteMatchPhase() (*database.Chunk, error) {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	if !s.isActiveUnsafe() {
+		return nil, ErrFlowMismatch
+	}
+
+	if s.nextChunk != nil {
+		return nil, nil
+	}
+
+	matcher := s.sendMatcher
+
+	for {
+		if err := matcher.Match(true); err != nil {
+			return nil, err
+		}
+
+		chunkCh := s.session.ClaimConversation(matcher.MatchingChunk())
+		if chunkCh == nil {
+			s.logger.Debug(
+				"Retrying send-flow match due to conflict (conversation already claimed)",
+				"SequenceNumber", matcher.MatchingChunk().SequenceNumber,
+				"ConversationID", matcher.MatchingChunk().ConversationID,
+				"FlowID", matcher.MatchingChunk().FlowID,
+				"ChunkNumber", matcher.MatchingChunk().ChunkNumber,
+				"Sender", matcher.MatchingChunk().Sender,
+				"Receiver", matcher.MatchingChunk().Receiver,
+				"clientRole", s.clientRole,
+				"serverRole", s.serverRole,
+			)
+
+			matcher.SetMinConversationID(matcher.MatchingChunk().ConversationID + 1)
+			matcher.ResetMatch()
+		} else {
+			s.onMatch(chunkCh)
+			break
+		}
+	}
+
+	s.logger.Debug(
+		"Send-flow successfully matched",
+		"SequenceNumber", matcher.MatchingChunk().SequenceNumber,
+		"ConversationID", matcher.MatchingChunk().ConversationID,
+		"FlowID", matcher.MatchingChunk().FlowID,
+		"ChunkNumber", matcher.MatchingChunk().ChunkNumber,
+		"Sender", matcher.MatchingChunk().Sender,
+		"Receiver", matcher.MatchingChunk().Receiver,
+		"clientRole", s.clientRole,
+		"serverRole", s.serverRole,
+	)
+
+	s.sendMatcher = nil
+
+	return matcher.MatchingChunk(), nil
+}
+
+func (s *conversationReplaySendSide) FinalizeWrite() error {
+	matchingChunk, err := s.finalizeWriteMatchPhase()
+	if err != nil {
+		return err
+	}
+
+	if matchingChunk != nil {
+		if err := s.skipToMatchingChunk(matchingChunk.SequenceNumber); err != nil {
+			return err
+		}
+	}
+
+	return s.checkSentChunks(true)
+}
+
+func (s *conversationReplaySendSide) skipToMatchingChunk(sequenceNumber int64) error {
+	for {
+		chunk, err := s.onNextChunkRequested()
+		if err != nil {
+			return err
+		}
+
+		if chunk == nil || chunk.SequenceNumber > sequenceNumber {
+			break
+		}
+	}
+
+	return nil
+}
+
+func (s *conversationReplaySendSide) checkSentChunks(finalize bool) error {
+	for {
+		bufLen, nextChunk, loopCondition := func() (int, *database.Chunk, bool) {
+			s.mutex.Lock()
+			defer s.mutex.Unlock()
+
+			bufLen := s.buf.Len()
+
+			if !finalize && bufLen < s.chunkSize {
+				return 0, nil, false
+			}
+
+			return s.buf.Len(), s.nextChunk, finalize || s.buf.Len() >= s.chunkSize
+		}()
+
+		if !loopCondition {
+			break
+		}
+
+		// We want to get the next chunk from the database and then see if it
+		// matches what we have in the buffer.
+		// If it doesn't, the function will fail with ErrFlowMismatch
+		if nextChunk == nil || nextChunk.Sender != s.clientRole {
+			// No more chunks are expected
+			if bufLen != 0 {
+				return ErrFlowMismatch
+			}
+
+			break
+		}
+
+		bufferedChunk, bufLen := func() ([]byte, int) {
+			s.mutex.Lock()
+			defer s.mutex.Unlock()
+
+			bufferedChunk := s.buf.Next(s.chunkSize)
+			bufLen = s.buf.Len()
+
+			return bufferedChunk, bufLen
+		}()
+
+		if !bytes.Equal(bufferedChunk, nextChunk.Data) {
+			return ErrFlowMismatch
+		}
+
+		if len(bufferedChunk) <= s.chunkSize && bufLen == 0 && finalize {
+			// This looks like the final chunk in the flow
+
+			if !nextChunk.Final {
+				return ErrFlowMismatch
+			}
+
+			if _, err := s.onNextChunkRequested(); err != nil {
+				return err
+			}
+			break
+		}
+
+		// Get the next chunk. We are always one chunk ahead of the input
+		if _, err := s.onNextChunkRequested(); err != nil {
+			return err
+		}
+	}
+
+	// Shrink the buffer
+	func() {
+		s.mutex.Lock()
+		defer s.mutex.Unlock()
+
+		s.buf = bytes.NewBuffer(bytes.Clone(s.buf.Bytes()))
+	}()
+
+	return nil
+}
+
+func (s *conversationReplaySendSide) AcceptChunk(chunk *database.Chunk) {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	s.nextChunk = chunk
+}
