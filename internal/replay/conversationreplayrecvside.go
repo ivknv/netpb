@@ -2,6 +2,7 @@ package replay
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"log/slog"
 	"sync"
@@ -120,6 +121,12 @@ func (r *conversationReplayRecvSide) Close() error {
 }
 
 func (r *conversationReplayRecvSide) AcceptChunk(chunk *database.Chunk) {
+	if chunk != nil {
+		r.logger.Debug("Accepting chunk", "sequenceNumber", chunk.SequenceNumber)
+	} else {
+		r.logger.Debug("Accepting nil chunk")
+	}
+
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 
@@ -129,4 +136,23 @@ func (r *conversationReplayRecvSide) AcceptChunk(chunk *database.Chunk) {
 	if chunk != nil && chunk.Receiver == r.clientRole {
 		_, _ = r.buf.Write(chunk.Data)
 	}
+}
+
+func (r *conversationReplayRecvSide) AckChunk() error {
+	r.mutex.Lock()
+	lastChunk := r.currentChunk
+	r.mutex.Unlock()
+
+	if lastChunk != nil && lastChunk.Receiver == r.clientRole {
+		r.logger.Debug("Sending ACK to ReplaySession", "sequenceNumber", lastChunk.SequenceNumber)
+
+		select {
+		case r.session.getAckChannel() <- lastChunk.SequenceNumber:
+			return nil
+		case <-r.session.Context().Done():
+			return context.Cause(r.session.Context())
+		}
+	}
+
+	return nil
 }

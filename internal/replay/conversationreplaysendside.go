@@ -2,6 +2,7 @@ package replay
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"log/slog"
 	"sync"
@@ -243,6 +244,8 @@ func (s *conversationReplaySendSide) FinalizeWrite() error {
 }
 
 func (s *conversationReplaySendSide) skipToMatchingChunk(sequenceNumber int64) error {
+	s.logger.Debug("Skipping to matching chunk", "sequenceNumber", sequenceNumber)
+
 	for {
 		chunk, err := s.onNextChunkRequested()
 		if err != nil {
@@ -333,8 +336,33 @@ func (s *conversationReplaySendSide) checkSentChunks(finalize bool) error {
 }
 
 func (s *conversationReplaySendSide) AcceptChunk(chunk *database.Chunk) {
+	if chunk != nil {
+		s.logger.Debug("Accepting chunk", "sequenceNumber", chunk.SequenceNumber)
+	} else {
+		s.logger.Debug("Accepting nil chunk")
+	}
+
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
 	s.nextChunk = chunk
+}
+
+func (s *conversationReplaySendSide) AckChunk() error {
+	s.mutex.Lock()
+	lastChunk := s.nextChunk
+	s.mutex.Unlock()
+
+	if lastChunk != nil && lastChunk.Sender == s.clientRole {
+		s.logger.Debug("Sending ACK to ReplaySession", "sequenceNumber", lastChunk.SequenceNumber)
+
+		select {
+		case s.session.getAckChannel() <- lastChunk.SequenceNumber:
+			return nil
+		case <-s.session.Context().Done():
+			return context.Cause(s.session.Context())
+		}
+	}
+
+	return nil
 }

@@ -83,7 +83,7 @@ func newConversationReplay(
 			clientRole: clientRole,
 			serverRole: serverRole,
 			chunkSize: session.ChunkSize(),
-			logger: logger,
+			logger: logger.With("side", "send"),
 			session: session,
 		},
 		recvSide: conversationReplayRecvSide{
@@ -91,7 +91,7 @@ func newConversationReplay(
 			clientRole: clientRole,
 			serverRole: serverRole,
 			chunkSize: session.ChunkSize(),
-			logger: logger,
+			logger: logger.With("side", "recv"),
 			session: session,
 		},
 	}
@@ -281,8 +281,18 @@ func (r *ConversationReplay) onMatch(chunkCh chan database.Chunk) {
 }
 
 func (r *ConversationReplay) onNextChunkRequested() (*database.Chunk, error) {
+	r.logger.Debug("Next chunk requested")
+
 	r.session.stallDeadline.Stall()
 	defer r.session.stallDeadline.Unstall()
+
+	if err := r.sendSide.AckChunk(); err != nil {
+		return nil, err
+	}
+
+	if err := r.recvSide.AckChunk(); err != nil {
+		return nil, err
+	}
 
 	chunk, ok := <-r.getChunkChannel();
 

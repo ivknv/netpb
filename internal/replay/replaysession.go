@@ -48,6 +48,10 @@ type ReplaySession struct {
 	stallDeadline  *StallDeadline
 	logger         *slog.Logger
 
+	// Channel used for confirming that the dispatched chunks have been fully
+	// processed
+	ackCh chan int64
+
 	// This is used to accelerate conversation claim loops in
 	// [ConversationReplay] when first conversation flow is a receive-flow.
 	// This cuts down the number of database queries on loop retries to a
@@ -118,6 +122,7 @@ func OpenReplaySession(
 		conversations:            make(map[int64]*conversationReplayChunkStream),
 		stallDeadline:            NewStallDeadline(config.StallTimeout, func() { cancel(ErrStall) }),
 		logger:                   config.Logger,
+		ackCh:                    make(chan int64),
 		lastClaimedConversations: make(map[peerPair]int64),
 		conversationReplays:      make(map[int64]*ConversationReplay),
 	}
@@ -365,14 +370,41 @@ func (s *ReplaySession) dispatchLoop() {
 
 			select {
 			case conv.ChunkChannel() <- *chunkOrError.Chunk:
-				if chunkOrError.Chunk.EndOfConversation {
-					s.closeAndDeleteConversation(chunkOrError.Chunk.ConversationID)
+			case <-s.Context().Done():
+				s.logger.Info("Dispatch loop: context canceled", "cause", context.Cause(s.Context()))
+				return
+			}
+
+			s.logger.Debug("Waiting for ACK", "sequenceNumber", chunkOrError.Chunk.SequenceNumber)
+
+			select {
+			case ackSeqNum := <-s.ackCh:
+				s.logger.Debug("ACK", "sequenceNumber", ackSeqNum)
+
+				if ackSeqNum != chunkOrError.Chunk.SequenceNumber {
+					s.cancel(
+						fmt.Errorf(
+							"replay dispatch loop: got ACK for the wrong sequence number (expected %d, got %d)",
+							chunkOrError.Chunk.SequenceNumber,
+							ackSeqNum,
+						),
+					)
+					return
 				}
 			case <-s.Context().Done():
+				s.logger.Info("Dispatch loop: context canceled", "cause", context.Cause(s.Context()))
 				return
+			}
+
+			if chunkOrError.Chunk.EndOfConversation {
+				s.closeAndDeleteConversation(chunkOrError.Chunk.ConversationID)
 			}
 		}
 	}
+}
+
+func (s *ReplaySession) getAckChannel() chan<- int64 {
+	return s.ackCh
 }
 
 func (s *ReplaySession) getConversation(conversationID int64) *conversationReplayChunkStream {
