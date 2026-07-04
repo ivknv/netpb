@@ -72,13 +72,16 @@ func (r *conversationReplayRecvSide) Begin() error {
 		}
 	}
 
-	r.mutex.Lock()
-	r.awaitingRecv = true
-	r.mutex.Unlock()
-
+	r.OnPostMatchPhase()
 	r.onMatch(chunkCh)
 
 	return nil
+}
+
+func (r *conversationReplayRecvSide) OnPostMatchPhase() {
+	r.mutex.Lock()
+	r.awaitingRecv = true
+	r.mutex.Unlock()
 }
 
 func (r *conversationReplayRecvSide) Read(buf []byte) (int, error) {

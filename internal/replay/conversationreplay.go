@@ -135,8 +135,7 @@ func (r *ConversationReplay) BeginSend() error {
 }
 
 // Prepares the conversation for a receive-flow. It queries the
-// database for a receive-flow matching the (server, client) role pair
-// and blocks until the first chunk is available for reading.
+// database for a receive-flow matching the (server, agent) role pair.
 //
 // Must be called before the first [ConversationReplay.Read].
 //
@@ -145,7 +144,6 @@ func (r *ConversationReplay) BeginSend() error {
 //     for the given role pair. Whether or not this is a replay failure is up
 //     for interpretation by the client. This error can be used as a sentinel
 //     value to detect end of data gracefully (nothing more to receive).
-//   - [ErrStall] if the session has stalled while waiting for chunks.
 //
 // May also return database or context errors.
 func (r *ConversationReplay) BeginRecv() error {
@@ -155,6 +153,70 @@ func (r *ConversationReplay) BeginRecv() error {
 	r.started.Store(true)
 
 	return r.recvSide.Begin()
+}
+
+// Prepares the conversation for either send- or receive-flow. It queries the
+// database for a flow matching the (server, agent) role pair.
+//
+// Possible errors:
+//   - [ErrNoMatchingFlow] if there are no flows available to replay for the
+//   given role pair. Whether or not this is a replay failure is up for
+//   interpretation by the client. This error can be used as a sentinel value
+//   to detect end of data gracefully (nothing more to receive).
+//
+// May also return database or context errors.
+func (r *ConversationReplay) BeginAny() error {
+	// Automatically close the [ConversationReplay] instance if we detect it's over
+	defer r.autoClose()
+
+	r.started.Store(true)
+
+	r.logger.Debug(
+		"Matching conversation by initial roles",
+		"clientRole", r.clientRole,
+		"serverRole", r.serverRole,
+	)
+
+	sig := database.AnyFlowSignature{ServerRole: r.serverRole, AgentRole: r.clientRole}
+
+	var chunkCh chan database.Chunk
+	for {
+		chunk, err := r.session.matchAnyFlow(sig)
+		if err != nil {
+			return err
+		}
+
+		chunkCh = r.session.ClaimConversation(sig, chunk)
+
+		if chunkCh == nil {
+			r.logger.Debug(
+				"Retrying any flow match due to conflict (conversation already claimed)",
+				"SequenceNumber", chunk.SequenceNumber,
+				"ConversationID", chunk.ConversationID,
+				"FlowID", chunk.FlowID,
+				"ChunkNumber", chunk.ChunkNumber,
+				"Sender", chunk.Sender,
+				"Receiver", chunk.Receiver,
+				"clientRole", r.clientRole,
+				"serverRole", r.serverRole,
+			)
+
+			sig.MinConversationID = chunk.ConversationID + 1
+		} else {
+			r.onMatch(chunkCh)
+
+			if chunk.Sender == r.clientRole {
+				if err := r.sendSide.OnPostMatchPhase(chunk); err != nil {
+					return err
+				}
+			} else {
+				r.recvSide.OnPostMatchPhase()
+			}
+			break
+		}
+	}
+
+	return nil
 }
 
 // Reads replayed response data into buf. It behaves similarly to

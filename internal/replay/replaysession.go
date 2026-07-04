@@ -538,6 +538,62 @@ func (s *ReplaySession) matchRecvFlow(sig database.RecvFlowSignature) (*database
 	return nil, ErrNoMatchingFlow
 }
 
+func (s *ReplaySession) matchAnyFlow(sig database.AnyFlowSignature) (*database.Chunk, error) {
+	func() {
+		s.mutex.Lock()
+		defer s.mutex.Unlock()
+
+		sig.MinSequenceNumber = s.sequenceNumber
+
+		lastClaimedID := s.lastClaimedConversations.GetLastClaimedID(sig)
+		sig.MinConversationID = max(sig.MinConversationID, lastClaimedID + 1)
+
+		if lastClaimedID > 0 && sig.MinConversationID == lastClaimedID + 1 {
+			s.logger.Debug("matchAnyFlow(): used claim cache", "minConversationID", sig.MinConversationID)
+		}
+	}()
+
+	tx, err := s.chunkdb.Begin()
+	if err != nil {
+		return nil, err
+	}
+
+	chunk, err := tx.MatchFlowByRoles(s.Context(), sig)
+	if err != nil {
+		_ = tx.Rollback()
+		return nil, err
+	}
+
+	if err := tx.Rollback(); err != nil {
+		return nil, err
+	}
+
+	if chunk != nil {
+		s.logger.Debug(
+			"Found matching flow",
+			"MinSequenceNumber", sig.MinSequenceNumber,
+			"MinConversationID", sig.MinConversationID,
+			"ServerRole", sig.ServerRole,
+			"AgentRole", sig.AgentRole,
+			"SequenceNumber", chunk.SequenceNumber,
+			"ConversationID", chunk.ConversationID,
+			"FlowID", chunk.FlowID,
+			"HashSoFar", chunk.HashSoFar,
+		)
+		return chunk, nil
+	}
+
+	s.logger.Debug(
+		"No matching flow was found",
+		"MinSequenceNumber", sig.MinSequenceNumber,
+		"MinConversationID", sig.MinConversationID,
+		"ServerRole", sig.ServerRole,
+		"AgentRole", sig.AgentRole,
+	)
+
+	return nil, ErrNoMatchingFlow
+}
+
 func (s *ReplaySession) matchSendFlow(sig database.SendFlowSignature) (*database.Chunk, error) {
 	func() {
 		s.mutex.Lock()

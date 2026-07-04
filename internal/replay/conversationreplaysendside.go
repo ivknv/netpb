@@ -147,7 +147,7 @@ func (s *conversationReplaySendSide) Write(buf []byte) (int, error) {
 	}
 
 	if matchedChunk != nil {
-		if err := s.skipToMatchingChunk(matchedChunk.SequenceNumber); err != nil {
+		if err := s.OnPostMatchPhase(matchedChunk); err != nil {
 			return offset, err
 		}
 	}
@@ -165,6 +165,10 @@ func (s *conversationReplaySendSide) Write(buf []byte) (int, error) {
 	}
 
 	return offset, s.checkSentChunks(false)
+}
+
+func (s *conversationReplaySendSide) OnPostMatchPhase(matchedChunk *database.Chunk) error {
+	return s.skipToMatchingChunk(matchedChunk.SequenceNumber)
 }
 
 func (s *conversationReplaySendSide) finalizeWriteMatchPhase() (*database.Chunk, error) {
@@ -232,7 +236,7 @@ func (s *conversationReplaySendSide) FinalizeWrite() error {
 	}
 
 	if matchingChunk != nil {
-		if err := s.skipToMatchingChunk(matchingChunk.SequenceNumber); err != nil {
+		if err := s.OnPostMatchPhase(matchingChunk); err != nil {
 			return err
 		}
 	}
