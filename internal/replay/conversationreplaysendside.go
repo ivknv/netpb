@@ -38,10 +38,7 @@ func (s *conversationReplaySendSide) isActiveUnsafe() bool {
 }
 
 func (s *conversationReplaySendSide) Begin() error {
-	matcher, err := s.session.makeSendFlowMatcher(s.clientRole, s.serverRole)
-	if err != nil {
-		return err
-	}
+	matcher := s.session.makeSendFlowMatcher(s.clientRole, s.serverRole)
 
 	s.mutex.Lock()
 	s.sendMatcher = matcher

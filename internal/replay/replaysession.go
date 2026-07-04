@@ -473,13 +473,13 @@ func (s *ReplaySession) setDone() {
 	s.logger.Info("Replay session is done")
 }
 
-func (s *ReplaySession) makeSendFlowMatcher(sender string, receiver string) (*SendFlowMatcher, error) {
+func (s *ReplaySession) makeSendFlowMatcher(sender string, receiver string) *SendFlowMatcher {
 	return NewSendFlowMatcher(
 		sender,
 		receiver,
 		s.chunkdb.ChunkSize,
 		s.matchSendFlow,
-	), nil
+	)
 }
 
 func (s *ReplaySession) matchRecvFlow(sig database.RecvFlowSignature) (*database.Chunk, error) {
