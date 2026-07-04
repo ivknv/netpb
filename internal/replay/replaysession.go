@@ -489,12 +489,13 @@ func (s *ReplaySession) matchRecvFlow(sig database.RecvFlowSignature) (*database
 
 		sig.MinSequenceNumber = s.sequenceNumber
 
-		sig.MinConversationID = s.lastClaimedConversations.GetLastClaimedID(sig) + 1
-	}()
+		lastClaimedID := s.lastClaimedConversations.GetLastClaimedID(sig)
+		sig.MinConversationID = max(sig.MinConversationID, lastClaimedID + 1)
 
-	if sig.MinConversationID > 1 {
-		s.logger.Debug("matchRecvFlow(): used claim cache", "minConversationID", sig.MinConversationID)
-	}
+		if lastClaimedID > 0 && sig.MinConversationID == lastClaimedID + 1 {
+			s.logger.Debug("matchRecvFlow(): used claim cache", "minConversationID", sig.MinConversationID)
+		}
+	}()
 
 	tx, err := s.chunkdb.Begin()
 	if err != nil {

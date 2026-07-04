@@ -44,9 +44,10 @@ func (r *conversationReplayRecvSide) Begin() error {
 		"serverRole", r.serverRole,
 	)
 
+	sig := database.RecvFlowSignature{Sender: r.serverRole, Receiver: r.clientRole}
+
 	var chunkCh chan database.Chunk
 	for chunkCh == nil {
-		sig := database.RecvFlowSignature{Sender: r.serverRole, Receiver: r.clientRole}
 		chunk, err := r.session.matchRecvFlow(sig)
 		if err != nil {
 			return err
@@ -66,6 +67,8 @@ func (r *conversationReplayRecvSide) Begin() error {
 				"clientRole", r.clientRole,
 				"serverRole", r.serverRole,
 			)
+
+			sig.MinConversationID = chunk.ConversationID + 1
 		}
 	}
 
