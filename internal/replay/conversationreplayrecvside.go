@@ -46,12 +46,13 @@ func (r *conversationReplayRecvSide) Begin() error {
 
 	var chunkCh chan database.Chunk
 	for chunkCh == nil {
-		chunk, err := r.session.matchRecvFlow(r.serverRole, r.clientRole)
+		sig := database.RecvFlowSignature{Sender: r.serverRole, Receiver: r.clientRole}
+		chunk, err := r.session.matchRecvFlow(sig)
 		if err != nil {
 			return err
 		}
 
-		chunkCh = r.session.ClaimConversation(chunk)
+		chunkCh = r.session.ClaimConversation(sig, chunk)
 
 		if chunkCh == nil {
 			r.logger.Debug(

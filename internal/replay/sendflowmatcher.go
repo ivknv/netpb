@@ -124,16 +124,7 @@ func (m *SendFlowMatcher) Match(eof bool) error {
 		panic(errors.New("invalid chunk size in SendFlowMatcher.Match()"))
 	}
 
-	hash := m.hasher.Sum128().Bytes()
-
-	chunk, err := m.matchFunc(database.SendFlowSignature{
-		MinConversationID: m.minConversationID,
-		ChunkNumber:       m.currentChunkNumber,
-		Sender:            m.sender,
-		Receiver:          m.receiver,
-		HashSoFar:         hex.EncodeToString(hash[:]),
-		Final:             eof,
-	})
+	chunk, err := m.matchFunc(m.Signature(eof))
 
 	if err != nil {
 		if errors.Is(err, database.ErrAmbiguousFlow) {
@@ -150,6 +141,20 @@ func (m *SendFlowMatcher) Match(eof bool) error {
 	m.matchingChunk = chunk
 
 	return nil
+}
+
+// Returns the signature that can be used for running a database query.
+func (m *SendFlowMatcher) Signature(eof bool) database.SendFlowSignature {
+	hash := m.hasher.Sum128().Bytes()
+
+	return database.SendFlowSignature{
+		MinConversationID: m.minConversationID,
+		ChunkNumber:       m.currentChunkNumber,
+		Sender:            m.sender,
+		Receiver:          m.receiver,
+		HashSoFar:         hex.EncodeToString(hash[:]),
+		Final:             eof,
+	}
 }
 
 // Resets the currently matched chunk to nil

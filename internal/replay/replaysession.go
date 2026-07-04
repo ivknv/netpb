@@ -52,11 +52,7 @@ type ReplaySession struct {
 	// processed
 	ackCh chan int64
 
-	// This is used to accelerate conversation claim loops in
-	// [ConversationReplay] when first conversation flow is a receive-flow.
-	// This cuts down the number of database queries on loop retries to a
-	// minimum.
-	lastClaimedConversations map[peerPair]int64
+	lastClaimedConversations conversationClaimCache
 
 	lastConversationReplayID atomic.Int64
 	conversationReplays map[int64]*ConversationReplay
@@ -123,7 +119,7 @@ func OpenReplaySession(
 		stallDeadline:            NewStallDeadline(config.StallTimeout, func() { cancel(ErrStall) }),
 		logger:                   config.Logger,
 		ackCh:                    make(chan int64),
-		lastClaimedConversations: make(map[peerPair]int64),
+		lastClaimedConversations: newConversationClaimCache(),
 		conversationReplays:      make(map[int64]*ConversationReplay),
 	}
 
@@ -146,11 +142,12 @@ func (s *ReplaySession) Cancel(cause error) {
 // conversation's channel can be claimed only once. If successful, returns the
 // chunk channel. If the channel has already been claimed, returns nil.
 //
-// sender and receiver parameters are used for keeping track of the last
-// claimed conversation ID per sender-receiver pair. This is used for reducing
-// the number of database queries due to claim loop retries in
-// [ConversationReplay].
-func (s *ReplaySession) ClaimConversation(chunk *database.Chunk) chan database.Chunk {
+// The signature is used for keeping track of the last claimed conversation ID
+// per signature. This is used for reducing the number of database queries due
+// to claim loop retries in [ConversationReplay]. It must be one of
+// [database.SendFlowSignature], [database.RecvFlowSignature], or
+// [database.AnyFlowSignature].
+func (s *ReplaySession) ClaimConversation(signature any, chunk *database.Chunk) chan database.Chunk {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
@@ -182,11 +179,8 @@ func (s *ReplaySession) ClaimConversation(chunk *database.Chunk) chan database.C
 
 	conversation.SetInUse()
 
-	// Keep track of last claimed conversation ID for this pair of peers.
-	k := peerPair{Sender: chunk.Sender, Receiver: chunk.Receiver}
-	lastClaimedID := s.lastClaimedConversations[k]
-
-	s.lastClaimedConversations[k] = max(lastClaimedID, chunk.ConversationID)
+	lastClaimedID := s.lastClaimedConversations.GetLastClaimedID(signature)
+	s.lastClaimedConversations.SetLastClaimedID(signature, max(lastClaimedID, chunk.ConversationID))
 
 	return conversation.ChunkChannel()
 }
@@ -488,20 +482,19 @@ func (s *ReplaySession) makeSendFlowMatcher(sender string, receiver string) (*Se
 	), nil
 }
 
-func (s *ReplaySession) matchRecvFlow(sender string, receiver string) (*database.Chunk, error) {
-	sig := func() database.RecvFlowSignature {
+func (s *ReplaySession) matchRecvFlow(sig database.RecvFlowSignature) (*database.Chunk, error) {
+	func() {
 		s.mutex.Lock()
 		defer s.mutex.Unlock()
 
-		minConversationID := s.lastClaimedConversations[peerPair{Sender: sender, Receiver: receiver}] + 1
+		sig.MinSequenceNumber = s.sequenceNumber
 
-		return database.RecvFlowSignature{
-			MinSequenceNumber: s.sequenceNumber,
-			MinConversationID: minConversationID,
-			Sender:            sender,
-			Receiver:          receiver,
-		}
+		sig.MinConversationID = s.lastClaimedConversations.GetLastClaimedID(sig) + 1
 	}()
+
+	if sig.MinConversationID > 1 {
+		s.logger.Debug("matchRecvFlow(): used claim cache", "minConversationID", sig.MinConversationID)
+	}
 
 	tx, err := s.chunkdb.Begin()
 	if err != nil {
@@ -523,8 +516,8 @@ func (s *ReplaySession) matchRecvFlow(sender string, receiver string) (*database
 			"Found matching receive-flow",
 			"MinSequenceNumber", sig.MinSequenceNumber,
 			"MinConversationID", sig.MinConversationID,
-			"Sender", sender,
-			"Receiver", receiver,
+			"Sender", sig.Sender,
+			"Receiver", sig.Receiver,
 			"SequenceNumber", chunk.SequenceNumber,
 			"ConversationID", chunk.ConversationID,
 			"FlowID", chunk.FlowID,
@@ -537,17 +530,11 @@ func (s *ReplaySession) matchRecvFlow(sender string, receiver string) (*database
 		"No matching receive-flow was found",
 		"MinSequenceNumber", sig.MinSequenceNumber,
 		"MinConversationID", sig.MinConversationID,
-		"Sender", sender,
-		"Receiver", receiver,
+		"Sender", sig.Sender,
+		"Receiver", sig.Receiver,
 	)
 
 	return nil, ErrNoMatchingFlow
-}
-
-// This is for [ReplaySession.lastClaimedConversations]
-type peerPair struct {
-	Sender   string
-	Receiver string
 }
 
 func (s *ReplaySession) matchSendFlow(sig database.SendFlowSignature) (*database.Chunk, error) {
@@ -555,7 +542,14 @@ func (s *ReplaySession) matchSendFlow(sig database.SendFlowSignature) (*database
 		s.mutex.Lock()
 		defer s.mutex.Unlock()
 
+		lastClaimedID := s.lastClaimedConversations.GetLastClaimedID(sig)
+
 		sig.MinSequenceNumber = max(sig.MinSequenceNumber, s.sequenceNumber)
+		sig.MinConversationID = max(sig.MinConversationID, lastClaimedID + 1)
+
+		if lastClaimedID > 0 && sig.MinConversationID == lastClaimedID + 1 {
+			s.logger.Debug("matchSendFlow(): used claim cache", "minConversationID", sig.MinConversationID)
+		}
 	}()
 
 	s.logger.Debug(

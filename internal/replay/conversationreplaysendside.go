@@ -95,7 +95,7 @@ func (s *conversationReplaySendSide) writeMatchPhase(buf []byte) (int, *database
 			return offset, nil, err
 		}
 
-		chunkCh := s.session.ClaimConversation(matcher.MatchingChunk())
+		chunkCh := s.session.ClaimConversation(matcher.Signature(false), matcher.MatchingChunk())
 		if chunkCh == nil {
 			s.logger.Debug(
 				"Retrying send-flow match due to conflict (conversation already claimed)",
@@ -189,7 +189,7 @@ func (s *conversationReplaySendSide) finalizeWriteMatchPhase() (*database.Chunk,
 			return nil, err
 		}
 
-		chunkCh := s.session.ClaimConversation(matcher.MatchingChunk())
+		chunkCh := s.session.ClaimConversation(matcher.Signature(true), matcher.MatchingChunk())
 		if chunkCh == nil {
 			s.logger.Debug(
 				"Retrying send-flow match due to conflict (conversation already claimed)",
