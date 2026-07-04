@@ -18,6 +18,7 @@ type conversationReplaySendSide struct {
 
 	clientRole string
 	serverRole string
+	label      string
 	chunkSize  int
 	logger     *slog.Logger
 	session    *ReplaySession
@@ -38,7 +39,7 @@ func (s *conversationReplaySendSide) isActiveUnsafe() bool {
 }
 
 func (s *conversationReplaySendSide) Begin() error {
-	matcher := s.session.makeSendFlowMatcher(s.clientRole, s.serverRole)
+	matcher := s.session.makeSendFlowMatcher(s.clientRole, s.serverRole, s.label)
 
 	s.mutex.Lock()
 	s.sendMatcher = matcher
@@ -48,6 +49,7 @@ func (s *conversationReplaySendSide) Begin() error {
 		"Matching conversation by initial send-flow",
 		"clientRole", s.clientRole,
 		"serverRole", s.serverRole,
+		"label", s.label,
 	)
 
 	return nil
@@ -102,6 +104,7 @@ func (s *conversationReplaySendSide) writeMatchPhase(buf []byte) (int, *database
 				"ChunkNumber", matcher.MatchingChunk().ChunkNumber,
 				"Sender", matcher.MatchingChunk().Sender,
 				"Receiver", matcher.MatchingChunk().Receiver,
+				"Label", matcher.MatchingChunk().Label,
 				"clientRole", s.clientRole,
 				"serverRole", s.serverRole,
 			)
@@ -126,6 +129,7 @@ func (s *conversationReplaySendSide) writeMatchPhase(buf []byte) (int, *database
 		"ChunkNumber", matcher.MatchingChunk().ChunkNumber,
 		"Sender", matcher.MatchingChunk().Sender,
 		"Receiver", matcher.MatchingChunk().Receiver,
+		"Label", matcher.MatchingChunk().Label,
 		"clientRole", s.clientRole,
 		"serverRole", s.serverRole,
 	)
@@ -200,6 +204,7 @@ func (s *conversationReplaySendSide) finalizeWriteMatchPhase() (*database.Chunk,
 				"ChunkNumber", matcher.MatchingChunk().ChunkNumber,
 				"Sender", matcher.MatchingChunk().Sender,
 				"Receiver", matcher.MatchingChunk().Receiver,
+				"Label", matcher.MatchingChunk().Label,
 				"clientRole", s.clientRole,
 				"serverRole", s.serverRole,
 			)
@@ -220,6 +225,7 @@ func (s *conversationReplaySendSide) finalizeWriteMatchPhase() (*database.Chunk,
 		"ChunkNumber", matcher.MatchingChunk().ChunkNumber,
 		"Sender", matcher.MatchingChunk().Sender,
 		"Receiver", matcher.MatchingChunk().Receiver,
+		"Label", matcher.MatchingChunk().Label,
 		"clientRole", s.clientRole,
 		"serverRole", s.serverRole,
 	)

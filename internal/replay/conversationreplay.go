@@ -53,6 +53,7 @@ type ConversationReplay struct {
 	conversationReplayID int64
 	clientRole           string
 	serverRole           string
+	label                string
 	chunkCh              atomic.Value
 	chunkSize            int
 	logger               *slog.Logger
@@ -67,6 +68,7 @@ func newConversationReplay(
 	conversationReplayID int64,
 	clientRole string,
 	serverRole string,
+	label string,
 ) *ConversationReplay {
 	logger := session.logger.With("conversationReplayID", conversationReplayID)
 
@@ -75,24 +77,27 @@ func newConversationReplay(
 		conversationReplayID: conversationReplayID,
 		clientRole:           clientRole,
 		serverRole:           serverRole,
+		label:                label,
 		chunkSize:            session.ChunkSize(),
 		logger:               logger,
 
 		sendSide: conversationReplaySendSide{
-			buf: bytes.NewBuffer(make([]byte, 0)),
+			buf:        bytes.NewBuffer(make([]byte, 0)),
 			clientRole: clientRole,
 			serverRole: serverRole,
-			chunkSize: session.ChunkSize(),
-			logger: logger.With("side", "send"),
-			session: session,
+			label:      label,
+			chunkSize:  session.ChunkSize(),
+			logger:     logger.With("side", "send"),
+			session:    session,
 		},
 		recvSide: conversationReplayRecvSide{
-			buf: bytes.NewBuffer(make([]byte, 0)),
+			buf:        bytes.NewBuffer(make([]byte, 0)),
 			clientRole: clientRole,
 			serverRole: serverRole,
-			chunkSize: session.ChunkSize(),
-			logger: logger.With("side", "recv"),
-			session: session,
+			label:      label,
+			chunkSize:  session.ChunkSize(),
+			logger:     logger.With("side", "recv"),
+			session:    session,
 		},
 	}
 
@@ -160,9 +165,9 @@ func (r *ConversationReplay) BeginRecv() error {
 //
 // Possible errors:
 //   - [ErrNoMatchingFlow] if there are no flows available to replay for the
-//   given role pair. Whether or not this is a replay failure is up for
-//   interpretation by the client. This error can be used as a sentinel value
-//   to detect end of data gracefully (nothing more to receive).
+//     given role pair. Whether or not this is a replay failure is up for
+//     interpretation by the client. This error can be used as a sentinel value
+//     to detect end of data gracefully (nothing more to receive).
 //
 // May also return database or context errors.
 func (r *ConversationReplay) BeginAny() error {
@@ -177,7 +182,11 @@ func (r *ConversationReplay) BeginAny() error {
 		"serverRole", r.serverRole,
 	)
 
-	sig := database.AnyFlowSignature{ServerRole: r.serverRole, AgentRole: r.clientRole}
+	sig := database.AnyFlowSignature{
+		ServerRole: r.serverRole,
+		AgentRole:  r.clientRole,
+		Label:      r.label,
+	}
 
 	var chunkCh chan database.Chunk
 	for {
@@ -356,7 +365,7 @@ func (r *ConversationReplay) onNextChunkRequested() (*database.Chunk, error) {
 		return nil, err
 	}
 
-	chunk, ok := <-r.getChunkChannel();
+	chunk, ok := <-r.getChunkChannel()
 
 	if !ok {
 		err := context.Cause(r.session.Context())

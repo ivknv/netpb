@@ -113,6 +113,12 @@ func (w *FlowWriter) flush(final bool) error {
 	chunkNumber := w.lastChunkNumber + 1
 
 	hash := w.hasher.Sum128().Bytes()
+	info := w.flowHeaders.Info
+
+	// Store info only for the first chunk
+	if chunkNumber != 0 {
+		info = ""
+	}
 
 	err := w.output.WriteChunk(database.Chunk{
 		ConversationID:      w.flowHeaders.ConversationID,
@@ -124,6 +130,8 @@ func (w *FlowWriter) flush(final bool) error {
 		HashSoFar:           hex.EncodeToString(hash[:]),
 		Final:               final,
 		StartOfConversation: w.flowHeaders.StartOfConversation,
+		Label:               w.flowHeaders.Label,
+		Info:                info,
 	})
 	if err != nil {
 		return err

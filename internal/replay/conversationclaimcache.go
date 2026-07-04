@@ -78,6 +78,7 @@ type signatureKey struct {
 	Peer2       string
 	HashSoFar   string
 	Final       bool
+	Label       string
 }
 
 func convertSendSignatureToKey(sendSig database.SendFlowSignature) signatureKey {
@@ -88,6 +89,7 @@ func convertSendSignatureToKey(sendSig database.SendFlowSignature) signatureKey 
 		Peer2:       sendSig.Receiver,
 		HashSoFar:   sendSig.HashSoFar,
 		Final:       sendSig.Final,
+		Label:       sendSig.Label,
 	}
 }
 
@@ -96,6 +98,7 @@ func convertRecvSignatureToKey(recvSig database.RecvFlowSignature) signatureKey 
 		Type:  signatureTypeRecv,
 		Peer1: recvSig.Sender,
 		Peer2: recvSig.Receiver,
+		Label: recvSig.Label,
 	}
 }
 
@@ -104,5 +107,6 @@ func convertAnySignatureToKey(anySig database.AnyFlowSignature) signatureKey {
 		Type:  signatureTypeAny,
 		Peer1: anySig.AgentRole,
 		Peer2: anySig.ServerRole,
+		Label: anySig.Label,
 	}
 }

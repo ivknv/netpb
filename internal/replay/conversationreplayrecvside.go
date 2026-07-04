@@ -22,6 +22,7 @@ type conversationReplayRecvSide struct {
 
 	clientRole string
 	serverRole string
+	label      string
 	chunkSize  int
 	logger     *slog.Logger
 	session    *ReplaySession
@@ -42,9 +43,14 @@ func (r *conversationReplayRecvSide) Begin() error {
 		"Matching conversation by initial receive-flow",
 		"clientRole", r.clientRole,
 		"serverRole", r.serverRole,
+		"label", r.label,
 	)
 
-	sig := database.RecvFlowSignature{Sender: r.serverRole, Receiver: r.clientRole}
+	sig := database.RecvFlowSignature{
+		Sender: r.serverRole,
+		Receiver: r.clientRole,
+		Label: r.label,
+	}
 
 	var chunkCh chan database.Chunk
 	for chunkCh == nil {
@@ -64,6 +70,7 @@ func (r *conversationReplayRecvSide) Begin() error {
 				"ChunkNumber", chunk.ChunkNumber,
 				"Sender", chunk.Sender,
 				"Receiver", chunk.Receiver,
+				"Label", chunk.Label,
 				"clientRole", r.clientRole,
 				"serverRole", r.serverRole,
 			)

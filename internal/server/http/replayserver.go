@@ -237,7 +237,8 @@ func (s *replayServer) ReplayConversation(
 		return nil, err
 	}
 
-	conversationReplay, err = session.BeginConversation(req.Params.AgentRole, req.Params.ServerRole)
+	// TODO: get label from request parameters
+	conversationReplay, err = session.BeginConversation(req.Params.AgentRole, req.Params.ServerRole, "")
 	if err != nil {
 		return handleError(err)
 	}

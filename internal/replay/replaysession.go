@@ -158,6 +158,7 @@ func (s *ReplaySession) ClaimConversation(signature any, chunk *database.Chunk) 
 		"conversationID", chunk.ConversationID,
 		"sender", chunk.Sender,
 		"receiver", chunk.Receiver,
+		"label", chunk.Label,
 	)
 
 	if conversation.IsInUse() {
@@ -166,6 +167,7 @@ func (s *ReplaySession) ClaimConversation(signature any, chunk *database.Chunk) 
 			"conversationID", chunk.ConversationID,
 			"sender", chunk.Sender,
 			"receiver", chunk.Receiver,
+			"label", chunk.Label,
 		)
 		return nil
 	}
@@ -175,6 +177,7 @@ func (s *ReplaySession) ClaimConversation(signature any, chunk *database.Chunk) 
 		"conversationID", chunk.ConversationID,
 		"sender", chunk.Sender,
 		"receiver", chunk.Receiver,
+		"label", chunk.Label,
 	)
 
 	conversation.SetInUse()
@@ -243,13 +246,18 @@ func (s *ReplaySession) IsDone() bool {
 //   - any other context error
 //
 // On success, returns a new [ConversationReplay] instance.
-func (s *ReplaySession) BeginConversation(clientRole string, serverRole string) (*ConversationReplay, error) {
+func (s *ReplaySession) BeginConversation(
+	clientRole string,
+	serverRole string,
+	label string,
+) (*ConversationReplay, error) {
 	conversationReplayID := s.lastConversationReplayID.Add(1)
 	s.logger.Debug(
 		"Starting a new conversation replay",
 		"conversationReplayID", conversationReplayID,
 		"clientRole", clientRole,
 		"serverRole", serverRole,
+		"label", label,
 	)
 
 	s.mutex.Lock()
@@ -263,7 +271,7 @@ func (s *ReplaySession) BeginConversation(clientRole string, serverRole string) 
 		return nil, fmt.Errorf("%w: session is already done", ErrNoMatchingFlow)
 	}
 
-	c := newConversationReplay(s, conversationReplayID, clientRole, serverRole)
+	c := newConversationReplay(s, conversationReplayID, clientRole, serverRole, label)
 	s.conversationReplays[conversationReplayID] = c
 
 	return c, nil
@@ -344,6 +352,7 @@ func (s *ReplaySession) dispatchLoop() {
 				"ChunkNumber", chunkOrError.Chunk.ChunkNumber,
 				"Sender", chunkOrError.Chunk.Sender,
 				"Receiver", chunkOrError.Chunk.Receiver,
+				"Label", chunkOrError.Chunk.Label,
 			)
 
 			var conv *conversationReplayChunkStream
@@ -473,10 +482,11 @@ func (s *ReplaySession) setDone() {
 	s.logger.Info("Replay session is done")
 }
 
-func (s *ReplaySession) makeSendFlowMatcher(sender string, receiver string) *SendFlowMatcher {
+func (s *ReplaySession) makeSendFlowMatcher(sender string, receiver string, label string) *SendFlowMatcher {
 	return NewSendFlowMatcher(
 		sender,
 		receiver,
+		label,
 		s.chunkdb.ChunkSize,
 		s.matchSendFlow,
 	)
@@ -519,6 +529,7 @@ func (s *ReplaySession) matchRecvFlow(sig database.RecvFlowSignature) (*database
 			"MinConversationID", sig.MinConversationID,
 			"Sender", sig.Sender,
 			"Receiver", sig.Receiver,
+			"Label", sig.Label,
 			"SequenceNumber", chunk.SequenceNumber,
 			"ConversationID", chunk.ConversationID,
 			"FlowID", chunk.FlowID,
@@ -533,6 +544,7 @@ func (s *ReplaySession) matchRecvFlow(sig database.RecvFlowSignature) (*database
 		"MinConversationID", sig.MinConversationID,
 		"Sender", sig.Sender,
 		"Receiver", sig.Receiver,
+		"Label", sig.Label,
 	)
 
 	return nil, ErrNoMatchingFlow
@@ -575,6 +587,7 @@ func (s *ReplaySession) matchAnyFlow(sig database.AnyFlowSignature) (*database.C
 			"MinConversationID", sig.MinConversationID,
 			"ServerRole", sig.ServerRole,
 			"AgentRole", sig.AgentRole,
+			"Label", sig.Label,
 			"SequenceNumber", chunk.SequenceNumber,
 			"ConversationID", chunk.ConversationID,
 			"FlowID", chunk.FlowID,
@@ -589,6 +602,7 @@ func (s *ReplaySession) matchAnyFlow(sig database.AnyFlowSignature) (*database.C
 		"MinConversationID", sig.MinConversationID,
 		"ServerRole", sig.ServerRole,
 		"AgentRole", sig.AgentRole,
+		"Label", sig.Label,
 	)
 
 	return nil, ErrNoMatchingFlow
@@ -615,6 +629,7 @@ func (s *ReplaySession) matchSendFlow(sig database.SendFlowSignature) (*database
 		"MinConversationID", sig.MinConversationID,
 		"Sender", sig.Sender,
 		"Receiver", sig.Receiver,
+		"Label", sig.Label,
 		"ChunkNumber", sig.ChunkNumber,
 		"HashSoFar", sig.HashSoFar,
 		"Final", sig.Final,
@@ -633,6 +648,7 @@ func (s *ReplaySession) matchSendFlow(sig database.SendFlowSignature) (*database
 			"MinConversationID", sig.MinConversationID,
 			"Sender", sig.Sender,
 			"Receiver", sig.Receiver,
+			"Label", sig.Label,
 			"ChunkNumber", sig.ChunkNumber,
 			"HashSoFar", sig.HashSoFar,
 			"Final", sig.Final,
@@ -648,6 +664,7 @@ func (s *ReplaySession) matchSendFlow(sig database.SendFlowSignature) (*database
 			"MinConversationID", sig.MinConversationID,
 			"Sender", sig.Sender,
 			"Receiver", sig.Receiver,
+			"Label", sig.Label,
 			"ChunkNumber", sig.ChunkNumber,
 			"HashSoFar", sig.HashSoFar,
 			"Final", sig.Final,

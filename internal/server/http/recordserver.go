@@ -176,10 +176,13 @@ func (s *recordServer) RecordFlow(
 		}, nil
 	}
 
+	// TODO: get Label and Info from the request parameters
 	flowHeaders := record.FlowHeaders{
 		ConversationID: req.ConversationId,
 		Sender:         req.Params.Sender,
 		Receiver:       req.Params.Receiver,
+		Label:          "",
+		Info:           "",
 	}
 
 	if req.Params.StartOfConversation != nil {
