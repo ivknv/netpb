@@ -60,6 +60,7 @@ components:
             - BadRequest
             - InvalidPlaybookFilename
             - SessionNotFound
+            - SessionNotDone
             - FlowMismatch
             - NoMatchingFlow
             - ReplaySessionStalled

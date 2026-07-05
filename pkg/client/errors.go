@@ -23,6 +23,8 @@ func convertErrorObject(errobj *commonapi.Error) error {
 	switch errobj.Code {
 	case commonapi.SessionNotFound:
 		return fmt.Errorf("%w: %v", ErrSessionNotFound, errobj.Message)
+	case commonapi.SessionNotDone:
+		return fmt.Errorf("%w: %v", ErrSessionNotDone, errobj.Message)
 	case commonapi.FlowMismatch:
 		return fmt.Errorf("%w: %v", ErrMismatch, errobj.Message)
 	case commonapi.NoMatchingFlow:

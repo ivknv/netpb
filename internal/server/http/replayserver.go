@@ -65,7 +65,7 @@ func (s *replayServer) StartReplaySession(
 		req.Params.PlaybookName == ".." ||
 		req.Params.PlaybookName == "." {
 		return replayapi.StartReplaySession400JSONResponse{
-			Code:    "InvalidPlaybookFilename",
+			Code:    commonapi.InvalidPlaybookFilename,
 			Message: "Invalid playbook filename",
 		}, nil
 	}
@@ -109,14 +109,14 @@ func (s *replayServer) EndReplaySession(
 	session := s.getSession(req.SessionId)
 	if session == nil {
 		return replayapi.EndReplaySession404JSONResponse{
-			Code:    "SessionNotFound",
+			Code:    commonapi.SessionNotFound,
 			Message: "No active replay session found with the requested ID",
 		}, nil
 	}
 
 	if !session.IsDone() {
 		return replayapi.EndReplaySession409JSONResponse{
-			Code:    "SessionIsNotDone",
+			Code:    commonapi.SessionNotDone,
 			Message: "Session is not done yet",
 		}, nil
 	}
@@ -137,7 +137,7 @@ func (s *replayServer) CancelReplaySession(
 	session := s.getSession(req.SessionId)
 	if session == nil {
 		return replayapi.CancelReplaySession404JSONResponse{
-			Code:    "SessionNotFound",
+			Code:    commonapi.SessionNotFound,
 			Message: "No active replay session found with the requested ID",
 		}, nil
 	}
@@ -158,7 +158,7 @@ func (s *replayServer) GetReplaySessionStatus(
 	session := s.getSession(req.SessionId)
 	if session == nil {
 		return replayapi.GetReplaySessionStatus404JSONResponse{
-			Code:    "SessionNotFound",
+			Code:    commonapi.SessionNotFound,
 			Message: "No active replay session found with the requested ID",
 		}, nil
 	}
@@ -197,7 +197,7 @@ func (s *replayServer) ReplayConversation(
 	session := s.getSession(req.SessionId)
 	if session == nil {
 		return replayapi.ReplayConversation404JSONResponse{
-			Code:    "SessionNotFound",
+			Code:    commonapi.SessionNotFound,
 			Message: "No active replay session found with the requested ID",
 		}, nil
 	}

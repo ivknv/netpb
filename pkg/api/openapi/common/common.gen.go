@@ -12,6 +12,7 @@ const (
 	NoMatchingFlow          ErrorCode = "NoMatchingFlow"
 	ReplayFailed            ErrorCode = "ReplayFailed"
 	ReplaySessionStalled    ErrorCode = "ReplaySessionStalled"
+	SessionNotDone          ErrorCode = "SessionNotDone"
 	SessionNotFound         ErrorCode = "SessionNotFound"
 )
 
@@ -31,6 +32,8 @@ func (e ErrorCode) Valid() bool {
 	case ReplayFailed:
 		return true
 	case ReplaySessionStalled:
+		return true
+	case SessionNotDone:
 		return true
 	case SessionNotFound:
 		return true
