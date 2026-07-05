@@ -498,3 +498,100 @@ func TestChunkDatabase(t *testing.T) {
 		}
 	})
 }
+
+func TestMarkConversationStart(t *testing.T) {
+	_, tx := mustOpenDB(t)
+	chunks := []Chunk{
+		{SequenceNumber: 1, ConversationID: 1, FlowID: 1, ChunkNumber: 0, Sender: "a", Receiver: "b", Data: []byte("1234"), HashSoFar: "00000000000000000000000000000000", Final: false},
+		{SequenceNumber: 2, ConversationID: 1, FlowID: 1, ChunkNumber: 1, Sender: "a", Receiver: "b", Data: []byte("5678"), HashSoFar: "00000000000000000000000000000001", Final: true},
+		{SequenceNumber: 3, ConversationID: 1, FlowID: 2, ChunkNumber: 0, Sender: "b", Receiver: "a", Data: []byte("90ab"), HashSoFar: "00000000000000000000000000000002", Final: true},
+		{SequenceNumber: 4, ConversationID: 2, FlowID: 3, ChunkNumber: 0, Sender: "a", Receiver: "b", Data: []byte("cdef"), HashSoFar: "00000000000000000000000000000003", Final: true},
+	}
+	for _, c := range chunks {
+		if err := tx.AddChunk(context.Background(), c); err != nil {
+			t.Fatalf("AddChunk: %v", err)
+		}
+	}
+
+	if err := tx.MarkConversationStart(context.Background(), 1); err != nil {
+		t.Fatalf("MarkConversationStart: %v", err)
+	}
+
+	chunk, err := tx.GetChunk(context.Background(), 1)
+	if err != nil {
+		t.Fatalf("GetChunk: %v", err)
+	}
+	if !chunk.StartOfConversation {
+		t.Error("expected startofconv on seqnum 1")
+	}
+
+	for _, sequenceNumber := range []int64{2} {
+		chunk, err := tx.GetChunk(context.Background(), sequenceNumber)
+		if err != nil {
+			t.Fatalf("GetChunk(%d): %v", sequenceNumber, err)
+		}
+		if !chunk.StartOfConversation {
+			t.Errorf("expected startofconv on seqnum %d (same flow)", sequenceNumber)
+		}
+	}
+
+	chunk, err = tx.GetChunk(context.Background(), 3)
+	if err != nil {
+		t.Fatalf("GetChunk: %v", err)
+	}
+	if chunk.StartOfConversation {
+		t.Error("flow 2 should not have startofconv")
+	}
+
+	chunk, err = tx.GetChunk(context.Background(), 4)
+	if err != nil {
+		t.Fatalf("GetChunk: %v", err)
+	}
+	if chunk.StartOfConversation {
+		t.Error("conversation 2 should not be marked")
+	}
+}
+
+func TestDeleteFlow(t *testing.T) {
+	_, tx := mustOpenDB(t)
+	chunks := []Chunk{
+		{SequenceNumber: 1, ConversationID: 1, FlowID: 1, ChunkNumber: 0, Sender: "a", Receiver: "b", Data: []byte("1234"), HashSoFar: "00000000000000000000000000000000", Final: false},
+		{SequenceNumber: 2, ConversationID: 1, FlowID: 1, ChunkNumber: 1, Sender: "a", Receiver: "b", Data: []byte("5678"), HashSoFar: "00000000000000000000000000000001", Final: true},
+		{SequenceNumber: 3, ConversationID: 1, FlowID: 2, ChunkNumber: 0, Sender: "b", Receiver: "a", Data: []byte("90ab"), HashSoFar: "00000000000000000000000000000002", Final: false},
+		{SequenceNumber: 4, ConversationID: 1, FlowID: 2, ChunkNumber: 0, Sender: "b", Receiver: "a", Data: []byte("90ab"), HashSoFar: "00000000000000000000000000000003", Final: true},
+	}
+	for _, c := range chunks {
+		if err := tx.AddChunk(context.Background(), c); err != nil {
+			t.Fatalf("AddChunk: %v", err)
+		}
+	}
+
+	flowIDToDelete := int64(2)
+	associatedConversationID := int64(1)
+
+	if err := tx.DeleteFlow(context.Background(), associatedConversationID, flowIDToDelete); err != nil {
+		t.Fatalf("DeleteFlow: %v", err)
+	}
+
+	deletedSequenceNumbers := []int64{3, 4}
+	for _, sequenceNumber := range deletedSequenceNumbers {
+		chunk, err := tx.GetChunk(context.Background(), sequenceNumber)
+		if err != nil {
+			t.Fatalf("GetChunk(%d): %v", sequenceNumber, err)
+		}
+		if chunk != nil {
+			t.Errorf("deleted flow chunk with seqnum=%d should be gone", sequenceNumber)
+		}
+	}
+
+	remainingSequenceNumbers := []int64{1, 2}
+	for _, sequenceNumber := range remainingSequenceNumbers {
+		chunk, err := tx.GetChunk(context.Background(), sequenceNumber)
+		if err != nil {
+			t.Fatalf("GetChunk: %v", err)
+		}
+		if chunk == nil {
+			t.Errorf("Chunk with seqnum=%d should still exist", sequenceNumber)
+		}
+	}
+}

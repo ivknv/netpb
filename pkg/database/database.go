@@ -33,6 +33,8 @@ type ChunkDatabase struct {
 
 	addChunkStmt                    *sql.Stmt
 	finalizeFlowStmt                *sql.Stmt
+	deleteFlowStmt                  *sql.Stmt
+	markConversationStartStmt       *sql.Stmt
 	endConversationStmt             *sql.Stmt
 	identifySendFlowBySignatureStmt *sql.Stmt
 	identifyRecvFlowBySignatureStmt *sql.Stmt
@@ -266,6 +268,28 @@ func (d *ChunkDatabase) prepare(ctx context.Context) error {
 	d.finalizeFlowStmt = stmt
 
 	stmt, err = d.db.PrepareContext(ctx, `
+	DELETE FROM chunks WHERE convid=?1 AND flowid=?2;
+	`)
+	if err != nil {
+		return err
+	}
+
+	d.deleteFlowStmt = stmt
+
+	stmt, err = d.db.PrepareContext(ctx, `
+	UPDATE chunks
+	SET startofconv = 1
+	WHERE convid = ?1 AND flowid=(
+		SELECT flowid FROM chunks WHERE convid=?1 ORDER BY flowid ASC LIMIT 1
+	);
+	`)
+	if err != nil {
+		return err
+	}
+
+	d.markConversationStartStmt = stmt
+
+	stmt, err = d.db.PrepareContext(ctx, `
 	UPDATE chunks
 	SET endofconv = 1
 	WHERE convid = ?1 AND seqnum=(
@@ -406,6 +430,24 @@ func (d *ChunkDatabase) closeStatements() error {
 		}
 
 		d.finalizeFlowStmt = nil
+	}
+
+	if d.deleteFlowStmt != nil {
+		err := d.deleteFlowStmt.Close()
+		if err != nil {
+			return err
+		}
+
+		d.deleteFlowStmt = nil
+	}
+
+	if d.markConversationStartStmt != nil {
+		err := d.markConversationStartStmt.Close()
+		if err != nil {
+			return err
+		}
+
+		d.markConversationStartStmt = nil
 	}
 
 	if d.endConversationStmt != nil {
@@ -627,6 +669,29 @@ func (tx *ChunkDatabaseTx) finalizeFlow(ctx context.Context, lastFlowChunk Chunk
 		lastFlowChunk.HashSoFar,
 		lastFlowChunk.FlowID,
 	)
+	return err
+}
+
+// Delete a specific flow associated with the given conversation and having the
+// provided flow ID. Can be safely called multiple times.
+//
+// Returns a database error if the deletion fails.
+func (tx *ChunkDatabaseTx) DeleteFlow(ctx context.Context, conversationID int64, flowID int64) error {
+	_, err := tx.tx.StmtContext(ctx, tx.chunkdb.deleteFlowStmt).ExecContext(
+		ctx,
+		conversationID,
+		flowID,
+	)
+	return err
+}
+
+// MarkConversationStart marks the first flow of the given conversation as the
+// start of that conversation. It is safe to call multiple times for the
+// same conversation ID.
+//
+// Returns a database error if the update fails.
+func (tx *ChunkDatabaseTx) MarkConversationStart(ctx context.Context, conversationID int64) error {
+	_, err := tx.tx.StmtContext(ctx, tx.chunkdb.markConversationStartStmt).ExecContext(ctx, conversationID)
 	return err
 }
 
