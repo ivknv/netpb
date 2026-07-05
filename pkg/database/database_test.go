@@ -513,19 +513,13 @@ func TestMarkConversationStart(t *testing.T) {
 		}
 	}
 
-	if err := tx.MarkConversationStart(context.Background(), 1); err != nil {
+	conversationIDToMark := int64(1)
+	if err := tx.MarkConversationStart(context.Background(), conversationIDToMark); err != nil {
 		t.Fatalf("MarkConversationStart: %v", err)
 	}
 
-	chunk, err := tx.GetChunk(context.Background(), 1)
-	if err != nil {
-		t.Fatalf("GetChunk: %v", err)
-	}
-	if !chunk.StartOfConversation {
-		t.Error("expected startofconv on seqnum 1")
-	}
-
-	for _, sequenceNumber := range []int64{2} {
+	markedSequenceIDs := []int64{1, 2}
+	for _, sequenceNumber := range markedSequenceIDs {
 		chunk, err := tx.GetChunk(context.Background(), sequenceNumber)
 		if err != nil {
 			t.Fatalf("GetChunk(%d): %v", sequenceNumber, err)
@@ -535,20 +529,15 @@ func TestMarkConversationStart(t *testing.T) {
 		}
 	}
 
-	chunk, err = tx.GetChunk(context.Background(), 3)
-	if err != nil {
-		t.Fatalf("GetChunk: %v", err)
-	}
-	if chunk.StartOfConversation {
-		t.Error("flow 2 should not have startofconv")
-	}
-
-	chunk, err = tx.GetChunk(context.Background(), 4)
-	if err != nil {
-		t.Fatalf("GetChunk: %v", err)
-	}
-	if chunk.StartOfConversation {
-		t.Error("conversation 2 should not be marked")
+	unmarkedSequenceIDs := []int64{3, 4}
+	for _, sequenceNumber := range unmarkedSequenceIDs {
+		chunk, err := tx.GetChunk(context.Background(), sequenceNumber)
+		if err != nil {
+			t.Fatalf("GetChunk: %v", err)
+		}
+		if chunk.StartOfConversation {
+			t.Errorf("chunk with seqnum=%d should not have startofconv", sequenceNumber)
+		}
 	}
 }
 
