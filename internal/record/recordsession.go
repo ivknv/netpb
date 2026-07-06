@@ -2,7 +2,9 @@ package record
 
 import (
 	"context"
+	"fmt"
 	"sync"
+	"sync/atomic"
 
 	"github.com/ivknv/netpb/pkg/database"
 )
@@ -19,36 +21,15 @@ import (
 // [RecordSession] is safe for concurrent use.
 type RecordSession struct {
 	ctx                context.Context
+	mutex              sync.Mutex
 	chunkdb            *database.ChunkDatabase
 	tx                 *database.ChunkDatabaseTx
 	lastSequenceNumber int64
-	lastFlowID         int64
-	lastConversationID int64
+	lastFlowID         atomic.Int64
+	lastConversationID atomic.Int64
 	chunkSize          int
-	mutex              sync.Mutex
-}
 
-type recordSessionFlowWriterOutput struct {
-	session *RecordSession
-}
-
-func (o *recordSessionFlowWriterOutput) WriteChunk(chunk database.Chunk) error {
-	o.session.mutex.Lock()
-	defer o.session.mutex.Unlock()
-
-	chunk.SequenceNumber = o.session.lastSequenceNumber + 1
-	err := o.session.tx.AddChunk(o.session.ctx, chunk)
-	if err != nil {
-		return err
-	}
-
-	o.session.lastSequenceNumber = chunk.SequenceNumber
-
-	return nil
-}
-
-func (o *recordSessionFlowWriterOutput) Close() error {
-	return nil
+	conversations map[int64]*Conversation
 }
 
 // OpenRecordSession creates a new recording session backed by a SQLite
@@ -80,62 +61,42 @@ func OpenRecordSession(ctx context.Context, dbPath string, chunkSize int) (*Reco
 	}
 
 	return &RecordSession{
-		ctx:       ctx,
-		chunkdb:   db,
-		tx:        tx,
-		chunkSize: chunkSize,
+		ctx:           ctx,
+		chunkdb:       db,
+		tx:            tx,
+		chunkSize:     chunkSize,
+		conversations: make(map[int64]*Conversation),
 	}, nil
 }
 
-// Allocates a new conversation ID within the session.
-// The returned ID is unique for this session and monotonically increasing.
-func (s *RecordSession) NewConversation() int64 {
+// Start recording a new conversation. Returns a [Conversation] instance, which
+// allows recording individual flows. All chunks of the conversation will have
+// label set to the provided value.
+func (s *RecordSession) StartNewConversation(label string) *Conversation {
+	conversationID := s.allocateNewConversationID()
+	conversation := Conversation{
+		id:        conversationID,
+		label:     label,
+		chunkSize: s.chunkSize,
+		session:   s,
+		flows:     make(map[int64]*Flow),
+	}
+
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
-	s.lastConversationID++
+	s.conversations[conversationID] = &conversation
 
-	return s.lastConversationID
+	return &conversation
 }
 
-// Marks the conversation's last chunk as the end of the conversation. It is
-// safe to call multiple times for the same conversation.
-//
-// Returns a database error if the update fails.
-func (s *RecordSession) EndConversation(conversationID int64) error {
+// Get an instance of [Conversation] for the given conversation ID. If the
+// instance is not found, returns nil.
+func (s *RecordSession) GetConversation(conversationID int64) *Conversation {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
-	return s.tx.EndConversation(s.ctx, conversationID)
-}
-
-// Allocates a new flow ID within the session. The returned ID is unique for
-// this session and monotonically increasing.
-func (s *RecordSession) NewFlow() int64 {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
-	s.lastFlowID++
-
-	return s.lastFlowID
-}
-
-// Creates a [FlowWriter] for recording a single flow. Written data is
-// automatically split into chunks of the session's chunk size, hashed with
-// xxh3, and staged in the session transaction.
-//
-// flowHeaders specifies the conversation, roles, and whether this is the first
-// flow with the conversation. The FlowID must correspond to a value previously
-// returned by [RecordSession.NewFlow].
-func (s *RecordSession) MakeFlowWriter(flowHeaders FlowHeaders) *FlowWriter {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
-	return NewFlowWriter(
-		&recordSessionFlowWriterOutput{session: s},
-		flowHeaders,
-		s.chunkSize,
-	)
+	return s.conversations[conversationID]
 }
 
 // Persists all recorded data to the database atomically. The session must not
@@ -146,6 +107,10 @@ func (s *RecordSession) MakeFlowWriter(flowHeaders FlowHeaders) *FlowWriter {
 func (s *RecordSession) Commit() error {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
+
+	if len(s.conversations) != 0 {
+		return fmt.Errorf("cannot save playbook: %w", ErrUnfinishedConversations)
+	}
 
 	if err := s.tx.Commit(); err != nil {
 		_ = s.chunkdb.Close()
@@ -164,10 +129,87 @@ func (s *RecordSession) Rollback() error {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
-	if err := s.tx.Rollback(); err != nil {
-		_ = s.chunkdb.Close()
+	var firstErr error
+
+	for conversationID, conversation := range s.conversations {
+		if err := conversation.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+
+		delete(s.conversations, conversationID)
+	}
+
+	if err := s.tx.Rollback(); err != nil && firstErr == nil {
+		firstErr = err
+	}
+
+	if err := s.chunkdb.Close(); err != nil && firstErr == nil {
+		firstErr = err
+	}
+
+	return firstErr
+}
+
+func (s *RecordSession) allocateNewConversationID() int64 {
+	return s.lastConversationID.Add(1)
+}
+
+func (s *RecordSession) allocateNewFlowID() int64 {
+	return s.lastFlowID.Add(1)
+}
+
+func (s *RecordSession) deleteFlow(conversationID int64, flowID int64) error {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	err := s.tx.DeleteFlow(s.ctx, conversationID, flowID)
+	if err != nil {
 		return err
 	}
 
-	return s.chunkdb.Close()
+	return nil
+}
+
+func (s *RecordSession) finalizeConversation(conversation *Conversation) error {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	conversation.mutex.Lock()
+	defer conversation.mutex.Unlock()
+
+	if conversation.currentFlow != nil {
+		return fmt.Errorf("cannot finalize conversation: %w", ErrUnfinishedFlow)
+	}
+
+	if err := s.tx.FinalizeConversation(s.ctx, conversation.id); err != nil {
+		return err
+	}
+
+	conversation.finalized = true
+	delete(s.conversations, conversation.id)
+
+	return nil
+}
+
+type recordSessionFlowWriterOutput struct {
+	session *RecordSession
+}
+
+func (o *recordSessionFlowWriterOutput) WriteChunk(chunk database.Chunk) error {
+	o.session.mutex.Lock()
+	defer o.session.mutex.Unlock()
+
+	chunk.SequenceNumber = o.session.lastSequenceNumber + 1
+	err := o.session.tx.AddChunk(o.session.ctx, chunk)
+	if err != nil {
+		return err
+	}
+
+	o.session.lastSequenceNumber = chunk.SequenceNumber
+
+	return nil
+}
+
+func (o *recordSessionFlowWriterOutput) Close() error {
+	return nil
 }

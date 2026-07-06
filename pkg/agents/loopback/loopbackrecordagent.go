@@ -2,6 +2,7 @@ package loopback
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"runtime/debug"
 	"sync"
@@ -174,6 +175,7 @@ func (c *conversationRecordingHandle) mainloop() {
 				conversationClient, err = c.agent.recordClient.NewConversation(
 					c.agent.sessionCtx,
 					c.agent.sessionID,
+					chunk.Label,
 				)
 				if err != nil {
 					cancel(&chunk, err)
@@ -187,11 +189,27 @@ func (c *conversationRecordingHandle) mainloop() {
 					return
 				}
 
-				flowClient = conversationClient.RecordFlow(
+				var info map[string]any
+				if len(chunk.Info) != 0 {
+					if err := json.Unmarshal([]byte(chunk.Info), &info); err != nil {
+						cancel(&chunk, err)
+						return
+					}
+				} else {
+					info = make(map[string]any)
+				}
+
+				var err error
+				flowClient, err = conversationClient.StartNewFlow(
 					c.agent.sessionCtx,
 					chunk.Sender,
 					chunk.Receiver,
+					info,
 				)
+				if err != nil {
+					cancel(&chunk, err)
+					return
+				}
 			} else if chunk.ChunkNumber == 0 {
 				cancel(&chunk, ErrChunkInconsistency)
 				return
@@ -218,7 +236,7 @@ func (c *conversationRecordingHandle) mainloop() {
 					return
 				}
 
-				if err := conversationClient.End(c.agent.sessionCtx); err != nil {
+				if err := conversationClient.Finalize(c.agent.sessionCtx); err != nil {
 					cancel(&chunk, err)
 					return
 				}

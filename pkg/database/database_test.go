@@ -92,96 +92,6 @@ func TestChunkDatabase(t *testing.T) {
 		}
 	})
 
-	t.Run("End conversation", func(t *testing.T) {
-		_, tx := mustOpenDB(t)
-		chunks := []Chunk{
-			{
-				SequenceNumber:      1,
-				ConversationID:      1,
-				FlowID:              1,
-				ChunkNumber:         0,
-				Sender:              "client",
-				Receiver:            "server",
-				Data:                []byte("1234"),
-				HashSoFar:           "00000000000000000000000000000000",
-				Final:               true,
-				StartOfConversation: true,
-				EndOfConversation:   false,
-			},
-			{
-				SequenceNumber:      2,
-				ConversationID:      1,
-				FlowID:              2,
-				ChunkNumber:         0,
-				Sender:              "server",
-				Receiver:            "client",
-				Data:                []byte("5678"),
-				HashSoFar:           "00000000000000000000000000000001",
-				Final:               true,
-				StartOfConversation: false,
-				EndOfConversation:   false,
-			},
-			{
-				SequenceNumber:      3,
-				ConversationID:      2,
-				FlowID:              3,
-				ChunkNumber:         0,
-				Sender:              "client",
-				Receiver:            "server",
-				Data:                []byte("1234"),
-				HashSoFar:           "00000000000000000000000000000000",
-				Final:               true,
-				StartOfConversation: true,
-				EndOfConversation:   false,
-			},
-			{
-				SequenceNumber:      4,
-				ConversationID:      2,
-				FlowID:              4,
-				ChunkNumber:         0,
-				Sender:              "server",
-				Receiver:            "client",
-				Data:                []byte("5678"),
-				HashSoFar:           "00000000000000000000000000000001",
-				Final:               true,
-				StartOfConversation: false,
-				EndOfConversation:   false,
-			},
-		}
-
-		for _, chunk := range chunks {
-			err := tx.AddChunk(context.Background(), chunk)
-			if err != nil {
-				t.Fatalf("tx.AddChunk(): %v", err)
-			}
-		}
-
-		err := tx.EndConversation(context.Background(), 2)
-		if err != nil {
-			t.Fatalf("tx.EndConversation(): %v", err)
-		}
-
-		chunk, err := tx.GetChunk(context.Background(), 4)
-		if err != nil {
-			t.Fatalf("tx.GetChunk(): %v", err)
-		}
-
-		if !chunk.EndOfConversation {
-			t.Fatalf("EndOfConversation was not set")
-		}
-
-		for seqnum := int64(1); seqnum < 4; seqnum++ {
-			chunk, err := tx.GetChunk(context.Background(), seqnum)
-			if err != nil {
-				t.Fatalf("tx.GetChunk(): %v", err)
-			}
-
-			if chunk.EndOfConversation {
-				t.Fatalf("EndOfConversation was unexpectedly set")
-			}
-		}
-	})
-
 	t.Run("Identify flow", func(t *testing.T) {
 		_, tx := mustOpenDB(t)
 
@@ -499,7 +409,7 @@ func TestChunkDatabase(t *testing.T) {
 	})
 }
 
-func TestMarkConversationStart(t *testing.T) {
+func TestFinalizeConversation(t *testing.T) {
 	_, tx := mustOpenDB(t)
 	chunks := []Chunk{
 		{SequenceNumber: 1, ConversationID: 1, FlowID: 1, ChunkNumber: 0, Sender: "a", Receiver: "b", Data: []byte("1234"), HashSoFar: "00000000000000000000000000000000", Final: false},
@@ -513,30 +423,50 @@ func TestMarkConversationStart(t *testing.T) {
 		}
 	}
 
-	conversationIDToMark := int64(1)
-	if err := tx.MarkConversationStart(context.Background(), conversationIDToMark); err != nil {
-		t.Fatalf("MarkConversationStart: %v", err)
+	conversationID := int64(1)
+	if err := tx.FinalizeConversation(context.Background(), conversationID); err != nil {
+		t.Fatalf("FinalizeConversation: %v", err)
 	}
 
-	markedSequenceIDs := []int64{1, 2}
-	for _, sequenceNumber := range markedSequenceIDs {
+	firstFlowSequenceNumbers := []int64{1, 2}
+	for _, sequenceNumber := range firstFlowSequenceNumbers {
 		chunk, err := tx.GetChunk(context.Background(), sequenceNumber)
 		if err != nil {
 			t.Fatalf("GetChunk(%d): %v", sequenceNumber, err)
 		}
 		if !chunk.StartOfConversation {
-			t.Errorf("expected startofconv on seqnum %d (same flow)", sequenceNumber)
+			t.Errorf("expected startofconv on seqnum %d (first flow)", sequenceNumber)
+		}
+		if chunk.EndOfConversation {
+			t.Errorf("unexpected endofconv on seqnum %d", sequenceNumber)
 		}
 	}
 
-	unmarkedSequenceIDs := []int64{3, 4}
-	for _, sequenceNumber := range unmarkedSequenceIDs {
+	lastChunkSequenceNumbers := []int64{3}
+	for _, sequenceNumber := range lastChunkSequenceNumbers {
 		chunk, err := tx.GetChunk(context.Background(), sequenceNumber)
 		if err != nil {
-			t.Fatalf("GetChunk: %v", err)
+			t.Fatalf("GetChunk(%d): %v", sequenceNumber, err)
 		}
 		if chunk.StartOfConversation {
-			t.Errorf("chunk with seqnum=%d should not have startofconv", sequenceNumber)
+			t.Errorf("unexpected startofconv on seqnum %d", sequenceNumber)
+		}
+		if !chunk.EndOfConversation {
+			t.Errorf("expected endofconv on seqnum %d (last chunk of conv 1)", sequenceNumber)
+		}
+	}
+
+	otherConversationSequenceNumbers := []int64{4}
+	for _, sequenceNumber := range otherConversationSequenceNumbers {
+		chunk, err := tx.GetChunk(context.Background(), sequenceNumber)
+		if err != nil {
+			t.Fatalf("GetChunk(%d): %v", sequenceNumber, err)
+		}
+		if chunk.StartOfConversation {
+			t.Errorf("unexpected startofconv on seqnum %d (different conversation)", sequenceNumber)
+		}
+		if chunk.EndOfConversation {
+			t.Errorf("unexpected endofconv on seqnum %d (different conversation)", sequenceNumber)
 		}
 	}
 }

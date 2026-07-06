@@ -685,23 +685,19 @@ func (tx *ChunkDatabaseTx) DeleteFlow(ctx context.Context, conversationID int64,
 	return err
 }
 
-// MarkConversationStart marks the first flow of the given conversation as the
-// start of that conversation. It is safe to call multiple times for the
-// same conversation ID.
+// FinalizeConversation marks the first flow cunks and the last chunk of the
+// given conversation as the start/end of the conversation. It is safe to call
+// multiple times for the same conversation ID. This method should be called
+// after the conversation is fully written.
 //
 // Returns a database error if the update fails.
-func (tx *ChunkDatabaseTx) MarkConversationStart(ctx context.Context, conversationID int64) error {
-	_, err := tx.tx.StmtContext(ctx, tx.chunkdb.markConversationStartStmt).ExecContext(ctx, conversationID)
-	return err
-}
-
-// EndConversation marks the last chunk of the given conversation as the
-// end of that conversation. It is safe to call multiple times for the
-// same conversation ID.
-//
-// Returns a database error if the update fails.
-func (tx *ChunkDatabaseTx) EndConversation(ctx context.Context, conversationID int64) error {
+func (tx *ChunkDatabaseTx) FinalizeConversation(ctx context.Context, conversationID int64) error {
 	_, err := tx.tx.StmtContext(ctx, tx.chunkdb.endConversationStmt).ExecContext(ctx, conversationID)
+	if err != nil {
+		return err
+	}
+
+	_, err = tx.tx.StmtContext(ctx, tx.chunkdb.markConversationStartStmt).ExecContext(ctx, conversationID)
 	return err
 }
 

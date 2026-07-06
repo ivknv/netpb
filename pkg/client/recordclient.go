@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	recordapi "github.com/ivknv/netpb/pkg/api/openapi/record/client"
+	commonapi "github.com/ivknv/netpb/pkg/api/openapi/common"
 )
 
 // High-level client for recording playbooks. It internally uses the HTTP API.
@@ -80,7 +81,11 @@ func (client *RecordClient) SavePlaybook(ctx context.Context, sessionID int64) e
 	}
 
 	if resp.JSON404 != nil {
-		return fmt.Errorf("%w: %v", ErrSessionNotFound, resp.JSON404.Message)
+		return convertErrorObject(resp.JSON404)
+	}
+
+	if resp.JSON409 != nil {
+		return convertErrorObject(resp.JSON409)
 	}
 
 	if resp.StatusCode() != http.StatusNoContent {
@@ -107,7 +112,11 @@ func (client *RecordClient) CancelSession(ctx context.Context, sessionID int64) 
 	}
 
 	if resp.JSON404 != nil {
-		return fmt.Errorf("%w: %v", ErrSessionNotFound, resp.JSON404.Message)
+		return convertErrorObject(resp.JSON404)
+	}
+
+	if resp.JSON409 != nil {
+		return convertErrorObject(resp.JSON409)
 	}
 
 	if resp.StatusCode() != http.StatusNoContent {
@@ -125,8 +134,14 @@ func (client *RecordClient) CancelSession(ctx context.Context, sessionID int64) 
 // Possible error codes:
 //   - [ErrSessionNotFound] if the session is not active.
 //   - [ErrSession] on any other failure.
-func (client *RecordClient) NewConversation(ctx context.Context, sessionID int64) (*ConversationRecorderClient, error) {
-	resp, err := client.httpClient.StartConversationWithResponse(ctx, sessionID)
+func (client *RecordClient) NewConversation(ctx context.Context, sessionID int64, label string) (*ConversationRecorderClient, error) {
+	labelParam := commonapi.ConversationLabel(label)
+
+	resp, err := client.httpClient.StartConversationWithResponse(
+		ctx,
+		sessionID,
+		&recordapi.StartConversationParams{Label: &labelParam},
+	)
 	if err != nil {
 		return nil, fmt.Errorf("RecordClient.NewConversation: %w: %w", ErrSession, err)
 	}
@@ -140,7 +155,11 @@ func (client *RecordClient) NewConversation(ctx context.Context, sessionID int64
 	}
 
 	if resp.JSON404 != nil {
-		return nil, fmt.Errorf("%w: %v", ErrSessionNotFound, resp.JSON404.Message)
+		return nil, convertErrorObject(resp.JSON404)
+	}
+
+	if resp.JSON409 != nil {
+		return nil, convertErrorObject(resp.JSON409)
 	}
 
 	return nil, fmt.Errorf(

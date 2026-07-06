@@ -24,14 +24,23 @@ type StartConversationResponse struct {
 	ConversationId externalRef0.ConversationID `json:"conversation_id"`
 }
 
+// StartFlowResponse Response object for startFlow operation
+type StartFlowResponse struct {
+	// FlowId Flow ID
+	FlowId externalRef0.FlowID `json:"flow_id"`
+}
+
 // StartRecordSessionResponse Response object for the startRecordSession operation
 type StartRecordSessionResponse struct {
 	// SessionId Session ID
 	SessionId externalRef0.SessionID `json:"session_id"`
 }
 
-// RecordFlowParams defines parameters for RecordFlow.
-type RecordFlowParams struct {
+// StartFlowJSONBody defines parameters for StartFlow.
+type StartFlowJSONBody = map[string]interface{}
+
+// StartFlowParams defines parameters for StartFlow.
+type StartFlowParams struct {
 	// Sender An arbitrary string that identifies the peer that acts as the
 	// sender in this flow
 	Sender externalRef0.PeerName `form:"sender" json:"sender"`
@@ -39,9 +48,13 @@ type RecordFlowParams struct {
 	// Receiver An arbitrary string that identifies the peer that acts as the
 	// receiver in this flow
 	Receiver externalRef0.PeerName `form:"receiver" json:"receiver"`
+}
 
-	// StartOfConversation Should be set to true, if this is the first flow in the conversation
-	StartOfConversation *bool `form:"start_of_conversation,omitempty" json:"start_of_conversation,omitempty"`
+// StartConversationParams defines parameters for StartConversation.
+type StartConversationParams struct {
+	// Label Label that will be set for the recorded conversation. Empty by
+	// default.
+	Label *externalRef0.ConversationLabel `form:"label,omitempty" json:"label,omitempty"`
 }
 
 // StartRecordSessionParams defines parameters for StartRecordSession.
@@ -53,23 +66,30 @@ type StartRecordSessionParams struct {
 	ChunkSize *int64 `form:"chunk_size,omitempty" json:"chunk_size,omitempty"`
 }
 
+// StartFlowJSONRequestBody defines body for StartFlow for application/json ContentType.
+type StartFlowJSONRequestBody = StartFlowJSONBody
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 
 	// (POST /record/sessions/{session_id}/cancel)
 	CancelRecordSession(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID)
-	// Ends a previously started conversation
-	// (POST /record/sessions/{session_id}/conversations/{conversation_id}/end)
-	EndConversation(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID)
-	// Record the flow as part of the specified conversation.
-	// (POST /record/sessions/{session_id}/conversations/{conversation_id}/record-flow)
-	RecordFlow(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, params RecordFlowParams)
+	// Finalizes a previously started conversation
+	// (POST /record/sessions/{session_id}/conversations/{conversation_id}/finalize)
+	FinalizeConversation(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID)
+	// Record the flow data. Can be called multiple times, flow data will be
+	// replaced.
+	// (PUT /record/sessions/{session_id}/conversations/{conversation_id}/flows/{flow_id})
+	PutFlow(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, flowId externalRef0.FlowID)
+	// Start recording a new flow as part of the specified conversation.
+	// (POST /record/sessions/{session_id}/conversations/{conversation_id}/start-flow)
+	StartFlow(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, params StartFlowParams)
 
 	// (POST /record/sessions/{session_id}/save)
 	SavePlaybook(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID)
 	// Begin a new conversation, retrieve its ID.
 	// (POST /record/sessions/{session_id}/start-conversation)
-	StartConversation(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID)
+	StartConversation(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, params StartConversationParams)
 
 	// (POST /record/start)
 	StartRecordSession(w http.ResponseWriter, r *http.Request, params StartRecordSessionParams)
@@ -110,8 +130,8 @@ func (siw *ServerInterfaceWrapper) CancelRecordSession(w http.ResponseWriter, r 
 	handler.ServeHTTP(w, r)
 }
 
-// EndConversation operation middleware
-func (siw *ServerInterfaceWrapper) EndConversation(w http.ResponseWriter, r *http.Request) {
+// FinalizeConversation operation middleware
+func (siw *ServerInterfaceWrapper) FinalizeConversation(w http.ResponseWriter, r *http.Request) {
 
 	var err error
 	_ = err
@@ -135,7 +155,7 @@ func (siw *ServerInterfaceWrapper) EndConversation(w http.ResponseWriter, r *htt
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.EndConversation(w, r, sessionId, conversationId)
+		siw.Handler.FinalizeConversation(w, r, sessionId, conversationId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -145,8 +165,52 @@ func (siw *ServerInterfaceWrapper) EndConversation(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
-// RecordFlow operation middleware
-func (siw *ServerInterfaceWrapper) RecordFlow(w http.ResponseWriter, r *http.Request) {
+// PutFlow operation middleware
+func (siw *ServerInterfaceWrapper) PutFlow(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "session_id" -------------
+	var sessionId externalRef0.SessionID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "session_id", r.PathValue("session_id"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversation_id" -------------
+	var conversationId externalRef0.ConversationID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversation_id", r.PathValue("conversation_id"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversation_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "flow_id" -------------
+	var flowId externalRef0.FlowID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "flow_id", r.PathValue("flow_id"), &flowId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "flow_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutFlow(w, r, sessionId, conversationId, flowId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StartFlow operation middleware
+func (siw *ServerInterfaceWrapper) StartFlow(w http.ResponseWriter, r *http.Request) {
 
 	var err error
 	_ = err
@@ -170,7 +234,7 @@ func (siw *ServerInterfaceWrapper) RecordFlow(w http.ResponseWriter, r *http.Req
 	}
 
 	// Parameter object where we will unmarshal all parameters from the context
-	var params RecordFlowParams
+	var params StartFlowParams
 
 	// ------------- Required query parameter "sender" -------------
 
@@ -198,21 +262,8 @@ func (siw *ServerInterfaceWrapper) RecordFlow(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	// ------------- Optional query parameter "start_of_conversation" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "start_of_conversation", r.URL.Query(), &params.StartOfConversation, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "start_of_conversation"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "start_of_conversation", Err: err})
-		}
-		return
-	}
-
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.RecordFlow(w, r, sessionId, conversationId, params)
+		siw.Handler.StartFlow(w, r, sessionId, conversationId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -263,8 +314,24 @@ func (siw *ServerInterfaceWrapper) StartConversation(w http.ResponseWriter, r *h
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params StartConversationParams
+
+	// ------------- Optional query parameter "label" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "label", r.URL.Query(), &params.Label, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "label"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "label", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.StartConversation(w, r, sessionId)
+		siw.Handler.StartConversation(w, r, sessionId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -441,8 +508,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	}
 
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/record/sessions/{session_id}/cancel", wrapper.CancelRecordSession)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/record/sessions/{session_id}/conversations/{conversation_id}/end", wrapper.EndConversation)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/record/sessions/{session_id}/conversations/{conversation_id}/record-flow", wrapper.RecordFlow)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/record/sessions/{session_id}/conversations/{conversation_id}/finalize", wrapper.FinalizeConversation)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/record/sessions/{session_id}/conversations/{conversation_id}/flows/{flow_id}", wrapper.PutFlow)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/record/sessions/{session_id}/conversations/{conversation_id}/start-flow", wrapper.StartFlow)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/record/sessions/{session_id}/save", wrapper.SavePlaybook)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/record/sessions/{session_id}/start-conversation", wrapper.StartConversation)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/record/start", wrapper.StartRecordSession)
@@ -494,26 +562,40 @@ func (response CancelRecordSession404JSONResponse) VisitCancelRecordSessionRespo
 	return err
 }
 
-type EndConversationRequestObject struct {
+type CancelRecordSession409JSONResponse externalRef0.Error
+
+func (response CancelRecordSession409JSONResponse) VisitCancelRecordSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FinalizeConversationRequestObject struct {
 	SessionId      externalRef0.SessionID      `json:"session_id"`
 	ConversationId externalRef0.ConversationID `json:"conversation_id"`
 }
 
-type EndConversationResponseObject interface {
-	VisitEndConversationResponse(w http.ResponseWriter) error
+type FinalizeConversationResponseObject interface {
+	VisitFinalizeConversationResponse(w http.ResponseWriter) error
 }
 
-type EndConversation204Response struct {
+type FinalizeConversation204Response struct {
 }
 
-func (response EndConversation204Response) VisitEndConversationResponse(w http.ResponseWriter) error {
+func (response FinalizeConversation204Response) VisitFinalizeConversationResponse(w http.ResponseWriter) error {
 	w.WriteHeader(204)
 	return nil
 }
 
-type EndConversation400JSONResponse externalRef0.Error
+type FinalizeConversation400JSONResponse externalRef0.Error
 
-func (response EndConversation400JSONResponse) VisitEndConversationResponse(w http.ResponseWriter) error {
+func (response FinalizeConversation400JSONResponse) VisitFinalizeConversationResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -525,9 +607,9 @@ func (response EndConversation400JSONResponse) VisitEndConversationResponse(w ht
 	return err
 }
 
-type EndConversation404JSONResponse externalRef0.Error
+type FinalizeConversation404JSONResponse externalRef0.Error
 
-func (response EndConversation404JSONResponse) VisitEndConversationResponse(w http.ResponseWriter) error {
+func (response FinalizeConversation404JSONResponse) VisitFinalizeConversationResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -539,28 +621,50 @@ func (response EndConversation404JSONResponse) VisitEndConversationResponse(w ht
 	return err
 }
 
-type RecordFlowRequestObject struct {
+type FinalizeConversation409JSONResponse externalRef0.Error
+
+func (response FinalizeConversation409JSONResponse) VisitFinalizeConversationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutFlowRequestObject struct {
 	SessionId      externalRef0.SessionID      `json:"session_id"`
 	ConversationId externalRef0.ConversationID `json:"conversation_id"`
-	Params         RecordFlowParams
+	FlowId         externalRef0.FlowID         `json:"flow_id"`
 	Body           io.Reader
 }
 
-type RecordFlowResponseObject interface {
-	VisitRecordFlowResponse(w http.ResponseWriter) error
+type PutFlowResponseObject interface {
+	VisitPutFlowResponse(w http.ResponseWriter) error
 }
 
-type RecordFlow204Response struct {
+type PutFlow201Response struct {
 }
 
-func (response RecordFlow204Response) VisitRecordFlowResponse(w http.ResponseWriter) error {
+func (response PutFlow201Response) VisitPutFlowResponse(w http.ResponseWriter) error {
+	w.WriteHeader(201)
+	return nil
+}
+
+type PutFlow204Response struct {
+}
+
+func (response PutFlow204Response) VisitPutFlowResponse(w http.ResponseWriter) error {
 	w.WriteHeader(204)
 	return nil
 }
 
-type RecordFlow400JSONResponse externalRef0.Error
+type PutFlow400JSONResponse externalRef0.Error
 
-func (response RecordFlow400JSONResponse) VisitRecordFlowResponse(w http.ResponseWriter) error {
+func (response PutFlow400JSONResponse) VisitPutFlowResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -572,9 +676,9 @@ func (response RecordFlow400JSONResponse) VisitRecordFlowResponse(w http.Respons
 	return err
 }
 
-type RecordFlow404JSONResponse externalRef0.Error
+type PutFlow404JSONResponse externalRef0.Error
 
-func (response RecordFlow404JSONResponse) VisitRecordFlowResponse(w http.ResponseWriter) error {
+func (response PutFlow404JSONResponse) VisitPutFlowResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -582,6 +686,87 @@ func (response RecordFlow404JSONResponse) VisitRecordFlowResponse(w http.Respons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutFlow409JSONResponse externalRef0.Error
+
+func (response PutFlow409JSONResponse) VisitPutFlowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartFlowRequestObject struct {
+	SessionId      externalRef0.SessionID      `json:"session_id"`
+	ConversationId externalRef0.ConversationID `json:"conversation_id"`
+	Params         StartFlowParams
+	Body           *StartFlowJSONRequestBody
+}
+
+type StartFlowResponseObject interface {
+	VisitStartFlowResponse(w http.ResponseWriter) error
+}
+
+type StartFlow201JSONResponse StartFlowResponse
+
+func (response StartFlow201JSONResponse) VisitStartFlowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartFlow400JSONResponse externalRef0.Error
+
+func (response StartFlow400JSONResponse) VisitStartFlowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartFlow404JSONResponse externalRef0.Error
+
+func (response StartFlow404JSONResponse) VisitStartFlowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartFlow409JSONResponse externalRef0.Error
+
+func (response StartFlow409JSONResponse) VisitStartFlowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -630,8 +815,23 @@ func (response SavePlaybook404JSONResponse) VisitSavePlaybookResponse(w http.Res
 	return err
 }
 
+type SavePlaybook409JSONResponse externalRef0.Error
+
+func (response SavePlaybook409JSONResponse) VisitSavePlaybookResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type StartConversationRequestObject struct {
 	SessionId externalRef0.SessionID `json:"session_id"`
+	Params    StartConversationParams
 }
 
 type StartConversationResponseObject interface {
@@ -680,6 +880,20 @@ func (response StartConversation404JSONResponse) VisitStartConversationResponse(
 	return err
 }
 
+type StartConversation409JSONResponse externalRef0.Error
+
+func (response StartConversation409JSONResponse) VisitStartConversationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type StartRecordSessionRequestObject struct {
 	Params StartRecordSessionParams
 }
@@ -721,12 +935,16 @@ type StrictServerInterface interface {
 
 	// (POST /record/sessions/{session_id}/cancel)
 	CancelRecordSession(ctx context.Context, request CancelRecordSessionRequestObject) (CancelRecordSessionResponseObject, error)
-	// Ends a previously started conversation
-	// (POST /record/sessions/{session_id}/conversations/{conversation_id}/end)
-	EndConversation(ctx context.Context, request EndConversationRequestObject) (EndConversationResponseObject, error)
-	// Record the flow as part of the specified conversation.
-	// (POST /record/sessions/{session_id}/conversations/{conversation_id}/record-flow)
-	RecordFlow(ctx context.Context, request RecordFlowRequestObject) (RecordFlowResponseObject, error)
+	// Finalizes a previously started conversation
+	// (POST /record/sessions/{session_id}/conversations/{conversation_id}/finalize)
+	FinalizeConversation(ctx context.Context, request FinalizeConversationRequestObject) (FinalizeConversationResponseObject, error)
+	// Record the flow data. Can be called multiple times, flow data will be
+	// replaced.
+	// (PUT /record/sessions/{session_id}/conversations/{conversation_id}/flows/{flow_id})
+	PutFlow(ctx context.Context, request PutFlowRequestObject) (PutFlowResponseObject, error)
+	// Start recording a new flow as part of the specified conversation.
+	// (POST /record/sessions/{session_id}/conversations/{conversation_id}/start-flow)
+	StartFlow(ctx context.Context, request StartFlowRequestObject) (StartFlowResponseObject, error)
 
 	// (POST /record/sessions/{session_id}/save)
 	SavePlaybook(ctx context.Context, request SavePlaybookRequestObject) (SavePlaybookResponseObject, error)
@@ -793,26 +1011,26 @@ func (sh *strictHandler) CancelRecordSession(w http.ResponseWriter, r *http.Requ
 	}
 }
 
-// EndConversation operation middleware
-func (sh *strictHandler) EndConversation(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID) {
-	var request EndConversationRequestObject
+// FinalizeConversation operation middleware
+func (sh *strictHandler) FinalizeConversation(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID) {
+	var request FinalizeConversationRequestObject
 
 	request.SessionId = sessionId
 	request.ConversationId = conversationId
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.EndConversation(ctx, request.(EndConversationRequestObject))
+		return sh.ssi.FinalizeConversation(ctx, request.(FinalizeConversationRequestObject))
 	}
 	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "EndConversation")
+		handler = middleware(handler, "FinalizeConversation")
 	}
 
 	response, err := handler(r.Context(), w, r, request)
 
 	if err != nil {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(EndConversationResponseObject); ok {
-		if err := validResponse.VisitEndConversationResponse(w); err != nil {
+	} else if validResponse, ok := response.(FinalizeConversationResponseObject); ok {
+		if err := validResponse.VisitFinalizeConversationResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -820,29 +1038,64 @@ func (sh *strictHandler) EndConversation(w http.ResponseWriter, r *http.Request,
 	}
 }
 
-// RecordFlow operation middleware
-func (sh *strictHandler) RecordFlow(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, params RecordFlowParams) {
-	var request RecordFlowRequestObject
+// PutFlow operation middleware
+func (sh *strictHandler) PutFlow(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, flowId externalRef0.FlowID) {
+	var request PutFlowRequestObject
 
 	request.SessionId = sessionId
 	request.ConversationId = conversationId
-	request.Params = params
+	request.FlowId = flowId
 
 	request.Body = r.Body
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.RecordFlow(ctx, request.(RecordFlowRequestObject))
+		return sh.ssi.PutFlow(ctx, request.(PutFlowRequestObject))
 	}
 	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "RecordFlow")
+		handler = middleware(handler, "PutFlow")
 	}
 
 	response, err := handler(r.Context(), w, r, request)
 
 	if err != nil {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(RecordFlowResponseObject); ok {
-		if err := validResponse.VisitRecordFlowResponse(w); err != nil {
+	} else if validResponse, ok := response.(PutFlowResponseObject); ok {
+		if err := validResponse.VisitPutFlowResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StartFlow operation middleware
+func (sh *strictHandler) StartFlow(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, params StartFlowParams) {
+	var request StartFlowRequestObject
+
+	request.SessionId = sessionId
+	request.ConversationId = conversationId
+	request.Params = params
+
+	var body StartFlowJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.StartFlow(ctx, request.(StartFlowRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StartFlow")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StartFlowResponseObject); ok {
+		if err := validResponse.VisitStartFlowResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -877,10 +1130,11 @@ func (sh *strictHandler) SavePlaybook(w http.ResponseWriter, r *http.Request, se
 }
 
 // StartConversation operation middleware
-func (sh *strictHandler) StartConversation(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID) {
+func (sh *strictHandler) StartConversation(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, params StartConversationParams) {
 	var request StartConversationRequestObject
 
 	request.SessionId = sessionId
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.StartConversation(ctx, request.(StartConversationRequestObject))

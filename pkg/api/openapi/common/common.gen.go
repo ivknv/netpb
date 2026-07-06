@@ -5,15 +5,22 @@ package common
 
 // Defines values for ErrorCode.
 const (
-	BadRequest              ErrorCode = "BadRequest"
-	CannotOpenPlaybook      ErrorCode = "CannotOpenPlaybook"
-	FlowMismatch            ErrorCode = "FlowMismatch"
-	InvalidPlaybookFilename ErrorCode = "InvalidPlaybookFilename"
-	NoMatchingFlow          ErrorCode = "NoMatchingFlow"
-	ReplayFailed            ErrorCode = "ReplayFailed"
-	ReplaySessionStalled    ErrorCode = "ReplaySessionStalled"
-	SessionNotDone          ErrorCode = "SessionNotDone"
-	SessionNotFound         ErrorCode = "SessionNotFound"
+	BadRequest                   ErrorCode = "BadRequest"
+	CannotOpenPlaybook           ErrorCode = "CannotOpenPlaybook"
+	ConflictError                ErrorCode = "ConflictError"
+	ConversationNotFound         ErrorCode = "ConversationNotFound"
+	FlowIsFinalizedError         ErrorCode = "FlowIsFinalizedError"
+	FlowMismatch                 ErrorCode = "FlowMismatch"
+	FlowNotFound                 ErrorCode = "FlowNotFound"
+	InvalidPlaybookFilename      ErrorCode = "InvalidPlaybookFilename"
+	NoMatchingFlow               ErrorCode = "NoMatchingFlow"
+	RecordingFailed              ErrorCode = "RecordingFailed"
+	ReplayFailed                 ErrorCode = "ReplayFailed"
+	ReplaySessionStalled         ErrorCode = "ReplaySessionStalled"
+	SessionNotDone               ErrorCode = "SessionNotDone"
+	SessionNotFound              ErrorCode = "SessionNotFound"
+	UnfinishedConversationsError ErrorCode = "UnfinishedConversationsError"
+	UnfinishedFlowError          ErrorCode = "UnfinishedFlowError"
 )
 
 // Valid indicates whether the value is a known member of the ErrorCode enum.
@@ -23,11 +30,21 @@ func (e ErrorCode) Valid() bool {
 		return true
 	case CannotOpenPlaybook:
 		return true
+	case ConflictError:
+		return true
+	case ConversationNotFound:
+		return true
+	case FlowIsFinalizedError:
+		return true
 	case FlowMismatch:
+		return true
+	case FlowNotFound:
 		return true
 	case InvalidPlaybookFilename:
 		return true
 	case NoMatchingFlow:
+		return true
+	case RecordingFailed:
 		return true
 	case ReplayFailed:
 		return true
@@ -37,6 +54,10 @@ func (e ErrorCode) Valid() bool {
 		return true
 	case SessionNotFound:
 		return true
+	case UnfinishedConversationsError:
+		return true
+	case UnfinishedFlowError:
+		return true
 	default:
 		return false
 	}
@@ -44,6 +65,10 @@ func (e ErrorCode) Valid() bool {
 
 // ConversationID Conversation ID
 type ConversationID = int64
+
+// ConversationLabel Conversation label. This is used as an additional parameter for
+// matching conversations during replay.
+type ConversationLabel = string
 
 // Error Object that contains an error code and description
 type Error struct {
@@ -53,6 +78,9 @@ type Error struct {
 
 // ErrorCode defines model for Error.Code.
 type ErrorCode string
+
+// FlowID Flow ID
+type FlowID = int64
 
 // PeerName An arbitrary string that identifies the peer. It's often useful to
 // include the protocol name in the string. The same peer name can be

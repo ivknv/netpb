@@ -2,6 +2,8 @@ package http
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -98,6 +100,10 @@ func (s *recordServer) CancelRecordSession(
 	}
 
 	if err := session.Rollback(); err != nil {
+		if record.IsRecordError(err) {
+			return recordapi.CancelRecordSession409JSONResponse(convertRecordError(err)), nil
+		}
+
 		return nil, err
 	}
 
@@ -119,6 +125,10 @@ func (s *recordServer) SavePlaybook(
 	}
 
 	if err := session.Commit(); err != nil {
+		if record.IsRecordError(err) {
+			return recordapi.SavePlaybook409JSONResponse(convertRecordError(err)), nil
+		}
+
 		return nil, err
 	}
 
@@ -139,82 +149,147 @@ func (s *recordServer) StartConversation(
 		}, nil
 	}
 
-	newConversationID := session.NewConversation()
+	var label string
+	if req.Params.Label != nil {
+		label = *req.Params.Label
+	}
 
-	return recordapi.StartConversation201JSONResponse{ConversationId: newConversationID}, nil
+	conversation := session.StartNewConversation(label)
+
+	return recordapi.StartConversation201JSONResponse{ConversationId: conversation.ID()}, nil
 }
 
-func (s *recordServer) EndConversation(
+func (s *recordServer) FinalizeConversation(
 	ctx context.Context,
-	req recordapi.EndConversationRequestObject,
-) (recordapi.EndConversationResponseObject, error) {
+	req recordapi.FinalizeConversationRequestObject,
+) (recordapi.FinalizeConversationResponseObject, error) {
 	session := s.getSession(req.SessionId)
 	if session == nil {
-		return recordapi.EndConversation404JSONResponse{
+		return recordapi.FinalizeConversation404JSONResponse{
 			Code:    commonapi.SessionNotFound,
 			Message: "No active recording session found with the requested ID",
 		}, nil
 	}
 
-	err := session.EndConversation(req.ConversationId)
+	conversation := session.GetConversation(req.ConversationId)
+	if conversation == nil {
+		return recordapi.FinalizeConversation404JSONResponse{
+			Code:    commonapi.ConversationNotFound,
+			Message: "No active conversation found with the requested ID",
+		}, nil
+	}
+
+	err := conversation.Finalize()
+	if err != nil {
+		if record.IsRecordError(err) {
+			return recordapi.FinalizeConversation409JSONResponse(convertRecordError(err)), nil	
+		}
+
+		return nil, err
+	}
+
+	return recordapi.FinalizeConversation204Response{}, nil
+}
+
+func (s *recordServer) StartFlow(
+	ctx context.Context,
+	req recordapi.StartFlowRequestObject,
+) (recordapi.StartFlowResponseObject, error) {
+	session := s.getSession(req.SessionId)
+	if session == nil {
+		return recordapi.StartFlow404JSONResponse{
+			Code:    commonapi.SessionNotFound,
+			Message: "No active recording session found with the requested ID",
+		}, nil
+	}
+
+	conversation := session.GetConversation(req.ConversationId)
+	if conversation == nil {
+		return recordapi.StartFlow404JSONResponse{
+			Code:    commonapi.ConversationNotFound,
+			Message: "No active conversation found with the requested ID",
+		}, nil
+	}
+
+	info, err := json.Marshal(req.Body)
 	if err != nil {
 		return nil, err
 	}
 
-	return recordapi.EndConversation204Response{}, nil
+	flow, err := conversation.StartNewFlow(req.Params.Sender, req.Params.Receiver, string(info))
+	if err != nil {
+		if record.IsRecordError(err) {
+			return recordapi.StartFlow409JSONResponse(convertRecordError(err)), nil
+		}
+
+		return nil, err
+	}
+
+	return recordapi.StartFlow201JSONResponse{FlowId: flow.Headers().FlowID}, nil
 }
 
-func (s *recordServer) RecordFlow(
+func (s *recordServer) PutFlow(
 	ctx context.Context,
-	req recordapi.RecordFlowRequestObject,
-) (recordapi.RecordFlowResponseObject, error) {
+	req recordapi.PutFlowRequestObject,
+) (recordapi.PutFlowResponseObject, error) {
 	session := s.getSession(req.SessionId)
 	if session == nil {
-		return recordapi.RecordFlow404JSONResponse{
+		return recordapi.PutFlow404JSONResponse{
 			Code:    commonapi.SessionNotFound,
 			Message: "No active recording session found with the requested ID",
 		}, nil
 	}
 
-	// TODO: get Label and Info from the request parameters
-	flowHeaders := record.FlowHeaders{
-		ConversationID: req.ConversationId,
-		Sender:         req.Params.Sender,
-		Receiver:       req.Params.Receiver,
-		Label:          "",
-		Info:           "",
+	conversation := session.GetConversation(req.ConversationId)
+	if conversation == nil {
+		return recordapi.PutFlow404JSONResponse{
+			Code:    commonapi.ConversationNotFound,
+			Message: "No active conversation found with the requested ID",
+		}, nil
 	}
 
-	if req.Params.StartOfConversation != nil {
-		flowHeaders.StartOfConversation = *req.Params.StartOfConversation
+	flow := conversation.GetFlow(req.FlowId)
+	if flow == nil {
+		return recordapi.PutFlow404JSONResponse{
+			Code:    commonapi.FlowNotFound,
+			Message: "No active flow found with the requested ID",
+		}, nil
 	}
+	defer func() { _ = flow.Close() }()
 
-	flowHeaders.FlowID = session.NewFlow()
-	flowWriter := session.MakeFlowWriter(flowHeaders)
-	defer func() { _ = flowWriter.Close() }()
-
-	buf := make([]byte, 8*1024)
-	for {
-		n, err := req.Body.Read(buf)
-		if n > 0 {
-			_, err := flowWriter.Write(buf[:n])
-			if err != nil {
-				return nil, err
-			}
-		}
-
-		if err == io.EOF {
-			if err := flowWriter.Flush(); err != nil {
-				return nil, err
+	alreadyRecorded := flow.IsRecorded()
+	if alreadyRecorded {
+		if err := flow.Clear(); err != nil {
+			if record.IsRecordError(err) {
+				return recordapi.PutFlow409JSONResponse(convertRecordError(err)), nil
 			}
 
-			break
-		} else if err != nil {
 			return nil, err
 		}
 	}
 
-	return recordapi.RecordFlow204Response{}, nil
+	_, err := io.Copy(flow, req.Body)
+	if err != nil {
+		if record.IsRecordError(err) {
+			return recordapi.PutFlow409JSONResponse(convertRecordError(err)), nil
+		}
+
+		return nil, err
+	}
+
+	if err := flow.Close(); err != nil {
+		if record.IsRecordError(err) {
+			return recordapi.PutFlow409JSONResponse(convertRecordError(err)), nil
+		}
+
+		return nil, err
+	}
+
+	if alreadyRecorded {
+		return recordapi.PutFlow204Response{}, nil
+	} else {
+		return recordapi.PutFlow201Response{}, nil
+	}
 }
 
 func (s *recordServer) addSession(session *record.RecordSession) int64 {
@@ -243,4 +318,22 @@ func (s *recordServer) deleteSession(sessionID int64) {
 	defer s.mutex.Unlock()
 
 	delete(s.recordSessions, sessionID)
+}
+
+func convertRecordError(err error) commonapi.Error {
+	var code commonapi.ErrorCode
+	switch {
+	case errors.Is(err, record.ErrConflict):
+		code = commonapi.ConflictError
+	case errors.Is(err, record.ErrUnfinishedFlow):
+		code = commonapi.UnfinishedFlowError
+	case errors.Is(err, record.ErrUnfinishedConversations):
+		code = commonapi.UnfinishedConversationsError
+	case errors.Is(err, record.ErrFlowIsFinalized):
+		code = commonapi.FlowIsFinalizedError
+	default:
+		code = commonapi.RecordingFailed
+	}
+
+	return commonapi.Error{Code: code, Message: err.Error()}
 }

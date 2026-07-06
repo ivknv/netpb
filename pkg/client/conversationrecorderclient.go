@@ -3,9 +3,7 @@ package client
 import (
 	"context"
 	"fmt"
-	"io"
 	"net/http"
-	"runtime/debug"
 
 	recordapi "github.com/ivknv/netpb/pkg/api/openapi/record/client"
 )
@@ -13,10 +11,9 @@ import (
 // High-level client keeps track of the conversation state during a record
 // session.
 type ConversationRecorderClient struct {
-	httpclient *recordapi.ClientWithResponses
-	sessionID int64
+	httpclient     *recordapi.ClientWithResponses
+	sessionID      int64
 	conversationID int64
-	conversationStarted bool
 }
 
 // Begin recording a new flow within the current conversation. ctx is the
@@ -25,46 +22,55 @@ type ConversationRecorderClient struct {
 // sender peer.
 //
 // Returns a [FlowRecorderClient] instance.
-func (client *ConversationRecorderClient) RecordFlow(
+func (client *ConversationRecorderClient) StartNewFlow(
 	ctx context.Context,
 	sender string,
 	receiver string,
-) *FlowRecorderClient {
-	pipeReader, pipeWriter := io.Pipe()
+	info map[string]any,
+) (*FlowRecorderClient, error) {
+	params := recordapi.StartFlowParams{Sender: sender, Receiver: receiver}
 
-	startOfConversation := !client.conversationStarted
+	resp, err := client.httpclient.StartFlowWithResponse(
+		ctx,
+		client.sessionID,
+		client.conversationID,
+		&params,
+		recordapi.StartFlowJSONRequestBody(info),
+	)
 
-	params := recordapi.RecordFlowParams{
-		Sender: sender,
-		Receiver: receiver,
-		StartOfConversation: &startOfConversation,
+	if err != nil {
+		return nil, fmt.Errorf("ConversationRecorderClient.StartNewFlow: %w: %w", ErrSession, err)
 	}
 
-	flowRecorderClient := FlowRecorderClient{pipeWriter: pipeWriter}
+	if resp.JSON404 != nil {
+		return nil, convertErrorObject(resp.JSON404)
+	}
 
-	flowRecorderClient.wg.Go(func() {
-		defer func() {
-			if err := recover(); err != nil {
-				flowRecorderClient.result.Store(&flowRecordResult{Err: fmt.Errorf("panic: %v\n%s", err, debug.Stack())})
-			}
-		}()
+	if resp.JSON409 != nil {
+		return nil, convertErrorObject(resp.JSON409)
+	}
 
-		defer func() { _ = pipeReader.Close() }()
-
-		resp, err := client.httpclient.RecordFlowWithBodyWithResponse(
-			ctx,
-			client.sessionID,
-			client.conversationID,
-			&params,
-			"application/octet-stream",
-			pipeReader,
+	var flowID int64
+	if resp.JSON201 != nil {
+		flowID = resp.JSON201.FlowId
+	} else {
+		return nil, fmt.Errorf(
+			"ConversationRecorderClient.StartNewFlow: %w: got unexpected status code %v",
+			ErrSession,
+			resp.StatusCode(),
 		)
-		flowRecorderClient.result.Store(&flowRecordResult{Response: resp, Err: err})
-	})
+	}
 
-	client.conversationStarted = true
+	flowRecorderClient := FlowRecorderClient{
+		httpclient:     client.httpclient,
+		sessionID:      client.sessionID,
+		conversationID: client.conversationID,
+		flowID:         flowID,
+	}
 
-	return &flowRecorderClient
+	flowRecorderClient.startUpload(ctx)
+
+	return &flowRecorderClient, nil
 }
 
 // End the conversation. This method must be called after the final flow in the
@@ -73,19 +79,23 @@ func (client *ConversationRecorderClient) RecordFlow(
 // Possible error codes:
 //   - [ErrSessionNotFound] if the session is not active.
 //   - [ErrSession] on any other failure.
-func (client *ConversationRecorderClient) End(ctx context.Context) error {
-	resp, err := client.httpclient.EndConversationWithResponse(ctx, client.sessionID, client.conversationID)
+func (client *ConversationRecorderClient) Finalize(ctx context.Context) error {
+	resp, err := client.httpclient.FinalizeConversationWithResponse(ctx, client.sessionID, client.conversationID)
 	if err != nil {
-		return fmt.Errorf("ConversationRecorderClient.End: %w: %w", ErrSession, err)
+		return fmt.Errorf("ConversationRecorderClient.Finalize: %w: %w", ErrSession, err)
 	}
 
 	if resp.JSON404 != nil {
-		return fmt.Errorf("%w: %v", ErrSessionNotFound, resp.JSON404.Message)
+		return convertErrorObject(resp.JSON404)
+	}
+
+	if resp.JSON409 != nil {
+		return convertErrorObject(resp.JSON409)
 	}
 
 	if resp.StatusCode() != http.StatusNoContent {
 		return fmt.Errorf(
-			"ConversationRecorderClient.End: %w: got unexpected status code %v",
+			"ConversationRecorderClient.Finalize: %w: got unexpected status code %v",
 			ErrSession,
 			resp.StatusCode(),
 		)
@@ -94,7 +104,7 @@ func (client *ConversationRecorderClient) End(ctx context.Context) error {
 	return nil
 }
 
-type flowRecordResult struct {
-	Response *recordapi.RecordFlowResp
-	Err error
+type flowPutResult struct {
+	Response *recordapi.PutFlowResp
+	Err      error
 }

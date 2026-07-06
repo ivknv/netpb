@@ -70,6 +70,12 @@ paths:
             application/json:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
+        "409":
+          description: An error occured due to API misuse
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
 
   /record/sessions/{session_id}/cancel:
     post:
@@ -99,6 +105,12 @@ paths:
             application/json:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
+        "409":
+          description: An error occured due to API misuse
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
 
   /record/sessions/{session_id}/start-conversation:
     post:
@@ -113,7 +125,7 @@ paths:
         response).
    
         The conversation needs to be terminated afterwards by calling
-        /record/sessions/{session_id}/conversations/{conversation_id}/end.
+        /record/sessions/{session_id}/conversations/{conversation_id}/finalize.
       operationId: startConversation
       tags:
         - recording
@@ -124,6 +136,16 @@ paths:
           required: true
           schema:
             $ref: "../common/common.yaml#/components/schemas/SessionID"
+        - name: label
+          description: |
+            Label that will be set for the recorded conversation. Empty by
+            default.
+          in: query
+          required: false
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/ConversationLabel"
+            default: ""
+
       responses:
         "201":
           description: New conversation has been started
@@ -138,19 +160,23 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
         "404":
-          description: "Session was not found"
+          description: Session was not found
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+        "409":
+          description: An error occured due to API misuse
           content:
             application/json:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
 
-  /record/sessions/{session_id}/conversations/{conversation_id}/end:
+  /record/sessions/{session_id}/conversations/{conversation_id}/finalize:
     post:
-      summary: Ends a previously started conversation
-      description: |
-        Ends a previously started conversation. Can be called multiple times for
-        the same conversation ID.
-      operationId: endConversation
+      summary: Finalizes a previously started conversation
+      description: Finalizes a previously started conversation.
+      operationId: finalizeConversation
       tags:
         - recording
       parameters:
@@ -168,7 +194,7 @@ paths:
             $ref: "../common/common.yaml#/components/schemas/ConversationID"
       responses:
         "204":
-          description: "Conversation has been terminated"
+          description: Conversation has been terminated
         "400":
           description: "Bad request"
           content:
@@ -181,18 +207,24 @@ paths:
             application/json:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
+        "409":
+          description: An error occured due to API misuse
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
 
-  /record/sessions/{session_id}/conversations/{conversation_id}/record-flow:
+  /record/sessions/{session_id}/conversations/{conversation_id}/start-flow:
     post:
-      summary: Record the flow as part of the specified conversation.
+      summary: Start recording a new flow as part of the specified conversation.
       description: |
-        Record the flow as part of the specified conversation. A flow is a
-        unidirectional stream of data between 2 peers (sender and receiver).
-        It can correspond to a single message or request/response.
+        Start recording the flow as part of the specified conversation. A flow
+        is a unidirectional stream of data between 2 peers (sender and
+        receiver). It can correspond to a single message or request/response.
 
         The first flow in a conversation is used for matching during replay.
         Other than that, it doesn't matter how exactly it is partitioned.
-      operationId: recordFlow
+      operationId: startFlow
       tags:
         - recording
       parameters:
@@ -226,13 +258,67 @@ paths:
           schema:
             $ref: "../common/common.yaml#/components/schemas/PeerName"
             example: http-server
-        - name: start_of_conversation
-          description: Should be set to true, if this is the first flow in the conversation
-          in: query
-          required: false
+      requestBody:
+        description: Additional information associated with the flow (can be an empty object).
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "201":
+          description: New flow has been successfully created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StartFlowResponse"
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+        "404":
+          description: Session or conversation was not found
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+        "409":
+          description: An error occured due to API misuse
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+
+  /record/sessions/{session_id}/conversations/{conversation_id}/flows/{flow_id}:
+    put:
+      summary: |
+        Record the flow data. Can be called multiple times, flow data will be
+        replaced.
+
+      operationId: putFlow
+      tags:
+        - recording
+      parameters:
+        - name: session_id
+          description: Active session ID
+          in: path
+          required: true
           schema:
-            type: boolean
-            default: false
+            $ref: "../common/common.yaml#/components/schemas/SessionID"
+        - name: conversation_id
+          description: Conversation ID associated with the recorded flow
+          in: path
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/ConversationID"
+        - name: flow_id
+          description: Flow ID
+          in: path
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/FlowID"
       requestBody:
         description: |
           Flow data that should be recorded. Data is expected to be binary,
@@ -244,16 +330,24 @@ paths:
               type: string
               format: binary
       responses:
+        "201":
+          description: New flow has been successfully recorded
         "204":
-          description: "Flow has been successfully recorded"
+          description: Flow data has been successfully replaced
         "400":
-          description: "Bad request"
+          description: Bad request
           content:
             application/json:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
         "404":
-          description: "Session or conversation was not found"
+          description: Session/conversation/flow was not found
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+        "409":
+          description: An error occured due to API misuse
           content:
             application/json:
               schema:
@@ -276,6 +370,14 @@ components:
       properties:
         conversation_id:
           $ref: "../common/common.yaml#/components/schemas/ConversationID"
+
+    StartFlowResponse:
+      description: Response object for startFlow operation
+      type: object
+      required: [flow_id]
+      properties:
+        flow_id:
+          $ref: "../common/common.yaml#/components/schemas/FlowID"
 
 tags:
   - name: session-control
