@@ -80,7 +80,7 @@ func NewLoopbackReplayAgent(replayClient *client.ReplayClient, sessionID int64, 
 //   - [ErrNoAgentRoleMatched] when neither chunk's sender nor receiver fields
 //     match any of configured agent roles.
 //   - [ErrChunkInconsistency] when an inconsistency is detected in the input
-//     chunk (e.g. unexpected value of [database.Chunk.StartOfConversation]),
+//     chunk (e.g. unexpected value of [database.Chunk.FlowNumber]),
 //     this means the chunk is invalid. Only some inconsistencies are detected
 //     and reported.
 //   - [base.ErrSession] in other cases.
@@ -208,7 +208,7 @@ func (c *conversationReplayHandle) mainloop() {
 			}
 
 			if conversationClient == nil {
-				if !chunk.StartOfConversation {
+				if chunk.FlowNumber != 0 {
 					cancel(&chunk, ErrChunkInconsistency)
 					return
 				}

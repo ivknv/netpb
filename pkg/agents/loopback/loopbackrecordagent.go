@@ -54,7 +54,7 @@ func NewLoopbackRecordAgent(recordClient *client.RecordClient, sessionID int64) 
 // Possible error codes:
 //   - [base.ErrSessionNotFound] when the record session is not active.
 //   - [ErrChunkInconsistency] when an inconsistency is detected in the input
-//     chunk (e.g. unexpected value of [database.Chunk.StartOfConversation]),
+//     chunk (e.g. unexpected value of [database.Chunk.FlowNumber]),
 //     this means the chunk is invalid. Only some inconsistencies are detected
 //     and reported.
 //   - [base.ErrSession] in other cases.
@@ -166,7 +166,7 @@ func (c *conversationRecordingHandle) mainloop() {
 			return
 		case chunk := <-c.inputCh:
 			if conversationClient == nil {
-				if !chunk.StartOfConversation {
+				if chunk.FlowNumber != 0 {
 					cancel(&chunk, ErrChunkInconsistency)
 					return
 				}

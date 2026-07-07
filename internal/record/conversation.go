@@ -13,9 +13,9 @@ type Conversation struct {
 
 	session *RecordSession
 
-	mutex       sync.Mutex
-	flows       map[int64]*Flow
-	currentFlow *Flow
+	mutex        sync.Mutex
+	flows        map[int64]*Flow
+	currentFlow  *Flow
 	previousFlow *Flow
 
 	finalized bool
@@ -44,13 +44,12 @@ func (c *Conversation) StartNewFlow(sender string, receiver string, info string)
 
 	flow := Flow{
 		headers: FlowHeaders{
-			ConversationID:      c.id,
-			FlowID:              flowID,
-			Sender:              sender,
-			Receiver:            receiver,
-			StartOfConversation: false,
-			Label:               c.label,
-			Info:                info,
+			ConversationID: c.id,
+			FlowID:         flowID,
+			Sender:         sender,
+			Receiver:       receiver,
+			Label:          c.label,
+			Info:           info,
 		},
 		chunkSize:    c.chunkSize,
 		session:      c.session,
@@ -101,7 +100,7 @@ func (c *Conversation) GetFlow(flowID int64) *Flow {
 //
 // If there's an unfinished flow, will fail with [ErrUnfinishedFlow].
 func (c *Conversation) Finalize() error {
-	return c.session.finalizeConversation(c);
+	return c.session.finalizeConversation(c)
 }
 
 func (c *Conversation) unsetCurrentFlow(flow *Flow) {

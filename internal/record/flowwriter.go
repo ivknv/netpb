@@ -129,7 +129,7 @@ func (w *FlowWriter) flush(final bool) error {
 		Data:                w.buffer.Bytes(),
 		HashSoFar:           hex.EncodeToString(hash[:]),
 		Final:               final,
-		StartOfConversation: w.flowHeaders.StartOfConversation,
+		FlowNumber:          w.flowHeaders.FlowNumber,
 		Label:               w.flowHeaders.Label,
 		Info:                info,
 	})

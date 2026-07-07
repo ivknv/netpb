@@ -40,17 +40,17 @@ func TestChunkDatabase(t *testing.T) {
 	t.Run("Add and then get chunk", func(t *testing.T) {
 		_, tx := mustOpenDB(t)
 		expectedChunk := Chunk{
-			SequenceNumber:      1,
-			ConversationID:      1,
-			FlowID:              1,
-			ChunkNumber:         0,
-			Sender:              "client",
-			Receiver:            "server",
-			Data:                []byte("1234"),
-			HashSoFar:           "00000000000000000000000000000000",
-			Final:               true,
-			StartOfConversation: true,
-			EndOfConversation:   false,
+			SequenceNumber:    1,
+			ConversationID:    1,
+			FlowID:            1,
+			ChunkNumber:       0,
+			Sender:            "client",
+			Receiver:          "server",
+			Data:              []byte("1234"),
+			HashSoFar:         "00000000000000000000000000000000",
+			Final:             true,
+			FlowNumber:        0,
+			EndOfConversation: false,
 		}
 
 		err := tx.AddChunk(context.Background(), expectedChunk)
@@ -97,112 +97,112 @@ func TestChunkDatabase(t *testing.T) {
 
 		chunks := []Chunk{
 			{
-				SequenceNumber:      1,
-				ConversationID:      1,
-				FlowID:              1,
-				ChunkNumber:         0,
-				Sender:              "client",
-				Receiver:            "server",
-				Data:                []byte("1234"),
-				HashSoFar:           "00000000000000000000000000000000",
-				Final:               false,
-				StartOfConversation: true,
-				EndOfConversation:   false,
+				SequenceNumber:    1,
+				ConversationID:    1,
+				FlowID:            1,
+				ChunkNumber:       0,
+				Sender:            "client",
+				Receiver:          "server",
+				Data:              []byte("1234"),
+				HashSoFar:         "00000000000000000000000000000000",
+				Final:             false,
+				FlowNumber:        0,
+				EndOfConversation: false,
 			},
 			{
-				SequenceNumber:      2,
-				ConversationID:      1,
-				FlowID:              1,
-				ChunkNumber:         1,
-				Sender:              "client",
-				Receiver:            "server",
-				Data:                []byte("5678"),
-				HashSoFar:           "00000000000000000000000000000001",
-				Final:               true,
-				StartOfConversation: true,
-				EndOfConversation:   false,
+				SequenceNumber:    2,
+				ConversationID:    1,
+				FlowID:            1,
+				ChunkNumber:       1,
+				Sender:            "client",
+				Receiver:          "server",
+				Data:              []byte("5678"),
+				HashSoFar:         "00000000000000000000000000000001",
+				Final:             true,
+				FlowNumber:        0,
+				EndOfConversation: false,
 			},
 			{
-				SequenceNumber:      3,
-				ConversationID:      2,
-				FlowID:              2,
-				ChunkNumber:         0,
-				Sender:              "client",
-				Receiver:            "server",
-				Data:                []byte("1234"),
-				HashSoFar:           "00000000000000000000000000000000",
-				Final:               false,
-				StartOfConversation: true,
-				EndOfConversation:   false,
-				Label:               "my-label",
-				Info:                "my-info",
+				SequenceNumber:    3,
+				ConversationID:    2,
+				FlowID:            2,
+				ChunkNumber:       0,
+				Sender:            "client",
+				Receiver:          "server",
+				Data:              []byte("1234"),
+				HashSoFar:         "00000000000000000000000000000000",
+				Final:             false,
+				FlowNumber:        0,
+				EndOfConversation: false,
+				Label:             "my-label",
+				Info:              "my-info",
 			},
 			{
-				SequenceNumber:      4,
-				ConversationID:      1,
-				FlowID:              3,
-				ChunkNumber:         0,
-				Sender:              "server",
-				Receiver:            "client",
-				Data:                []byte("resp"),
-				HashSoFar:           "00000000000000000000000000000004",
-				Final:               true,
-				StartOfConversation: false,
-				EndOfConversation:   true,
+				SequenceNumber:    4,
+				ConversationID:    1,
+				FlowID:            3,
+				ChunkNumber:       0,
+				Sender:            "server",
+				Receiver:          "client",
+				Data:              []byte("resp"),
+				HashSoFar:         "00000000000000000000000000000004",
+				Final:             true,
+				FlowNumber:        1,
+				EndOfConversation: true,
 			},
 			{
-				SequenceNumber:      5,
-				ConversationID:      2,
-				FlowID:              2,
-				ChunkNumber:         1,
-				Sender:              "client",
-				Receiver:            "server",
-				Data:                []byte("6789"),
-				HashSoFar:           "00000000000000000000000000000002",
-				Final:               true,
-				StartOfConversation: true,
-				EndOfConversation:   false,
-				Label:               "my-label",
-				Info:                "my-info",
+				SequenceNumber:    5,
+				ConversationID:    2,
+				FlowID:            2,
+				ChunkNumber:       1,
+				Sender:            "client",
+				Receiver:          "server",
+				Data:              []byte("6789"),
+				HashSoFar:         "00000000000000000000000000000002",
+				Final:             true,
+				FlowNumber:        0,
+				EndOfConversation: false,
+				Label:             "my-label",
+				Info:              "my-info",
 			},
 			{
-				SequenceNumber:      6,
-				ConversationID:      2,
-				FlowID:              4,
-				ChunkNumber:         0,
-				Sender:              "server",
-				Receiver:            "client",
-				Data:                []byte("9876"),
-				HashSoFar:           "00000000000000000000000000000005",
-				Final:               true,
-				StartOfConversation: false,
-				EndOfConversation:   true,
+				SequenceNumber:    6,
+				ConversationID:    2,
+				FlowID:            4,
+				ChunkNumber:       0,
+				Sender:            "server",
+				Receiver:          "client",
+				Data:              []byte("9876"),
+				HashSoFar:         "00000000000000000000000000000005",
+				Final:             true,
+				FlowNumber:        1,
+				EndOfConversation: true,
 			},
 			{
-				SequenceNumber:      7,
-				ConversationID:      3,
-				FlowID:              5,
-				ChunkNumber:         0,
-				Sender:              "client",
-				Receiver:            "server",
-				Data:                []byte("1234"),
-				HashSoFar:           "00000000000000000000000000000000",
-				Final:               false,
-				StartOfConversation: true,
-				EndOfConversation:   false,
+				SequenceNumber:    7,
+				ConversationID:    3,
+				FlowID:            5,
+				ChunkNumber:       0,
+				Sender:            "client",
+				Receiver:          "server",
+				Data:              []byte("1234"),
+				HashSoFar:         "00000000000000000000000000000000",
+				Final:             false,
+				FlowNumber:        0,
+				EndOfConversation: false,
 			},
 			{
-				SequenceNumber:      8,
-				ConversationID:      3,
-				FlowID:              5,
-				ChunkNumber:         1,
-				Sender:              "client",
-				Receiver:            "server",
-				Data:                []byte("1111"),
-				HashSoFar:           "00000000000000000000000000000009",
-				Final:               true,
-				StartOfConversation: true,
-				EndOfConversation:   true,
+				SequenceNumber:    8,
+				ConversationID:    3,
+				FlowID:            5,
+				ChunkNumber:       1,
+				Sender:            "client",
+				Receiver:          "server",
+				Data:              []byte("1111"),
+				HashSoFar:         "00000000000000000000000000000009",
+				Final:             true,
+				FlowNumber:        0,
+				EndOfConversation: true,
 			},
 		}
 
@@ -416,6 +416,7 @@ func TestFinalizeConversation(t *testing.T) {
 		{SequenceNumber: 2, ConversationID: 1, FlowID: 1, ChunkNumber: 1, Sender: "a", Receiver: "b", Data: []byte("5678"), HashSoFar: "00000000000000000000000000000001", Final: true},
 		{SequenceNumber: 3, ConversationID: 1, FlowID: 2, ChunkNumber: 0, Sender: "b", Receiver: "a", Data: []byte("90ab"), HashSoFar: "00000000000000000000000000000002", Final: true},
 		{SequenceNumber: 4, ConversationID: 2, FlowID: 3, ChunkNumber: 0, Sender: "a", Receiver: "b", Data: []byte("cdef"), HashSoFar: "00000000000000000000000000000003", Final: true},
+		{SequenceNumber: 5, ConversationID: 2, FlowID: 4, ChunkNumber: 0, Sender: "a", Receiver: "b", Data: []byte("cdef"), HashSoFar: "00000000000000000000000000000003", Final: true},
 	}
 	for _, c := range chunks {
 		if err := tx.AddChunk(context.Background(), c); err != nil {
@@ -434,8 +435,8 @@ func TestFinalizeConversation(t *testing.T) {
 		if err != nil {
 			t.Fatalf("GetChunk(%d): %v", sequenceNumber, err)
 		}
-		if !chunk.StartOfConversation {
-			t.Errorf("expected startofconv on seqnum %d (first flow)", sequenceNumber)
+		if chunk.FlowNumber != 0 {
+			t.Errorf("expected flownum=0, on seqnum %d (first flow)", sequenceNumber)
 		}
 		if chunk.EndOfConversation {
 			t.Errorf("unexpected endofconv on seqnum %d", sequenceNumber)
@@ -448,22 +449,24 @@ func TestFinalizeConversation(t *testing.T) {
 		if err != nil {
 			t.Fatalf("GetChunk(%d): %v", sequenceNumber, err)
 		}
-		if chunk.StartOfConversation {
-			t.Errorf("unexpected startofconv on seqnum %d", sequenceNumber)
+		if chunk.FlowNumber == 0 {
+			t.Errorf("unexpected flownum=0 on seqnum %d", sequenceNumber)
 		}
 		if !chunk.EndOfConversation {
 			t.Errorf("expected endofconv on seqnum %d (last chunk of conv 1)", sequenceNumber)
 		}
 	}
 
-	otherConversationSequenceNumbers := []int64{4}
+	otherConversationSequenceNumbers := []int64{4, 5}
 	for _, sequenceNumber := range otherConversationSequenceNumbers {
 		chunk, err := tx.GetChunk(context.Background(), sequenceNumber)
 		if err != nil {
 			t.Fatalf("GetChunk(%d): %v", sequenceNumber, err)
 		}
-		if chunk.StartOfConversation {
-			t.Errorf("unexpected startofconv on seqnum %d (different conversation)", sequenceNumber)
+
+		// It was 0 initially, should remain unset
+		if chunk.FlowNumber != 0 {
+			t.Errorf("unexpected flownum!=0 on seqnum %d (different conversation)", sequenceNumber)
 		}
 		if chunk.EndOfConversation {
 			t.Errorf("unexpected endofconv on seqnum %d (different conversation)", sequenceNumber)

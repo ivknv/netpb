@@ -34,7 +34,7 @@ type ChunkDatabase struct {
 	addChunkStmt                    *sql.Stmt
 	finalizeFlowStmt                *sql.Stmt
 	deleteFlowStmt                  *sql.Stmt
-	markConversationStartStmt       *sql.Stmt
+	indexConversationFlowsStmt       *sql.Stmt
 	endConversationStmt             *sql.Stmt
 	identifySendFlowBySignatureStmt *sql.Stmt
 	identifyRecvFlowBySignatureStmt *sql.Stmt
@@ -70,7 +70,7 @@ type Chunk struct {
 	Data                []byte // Data that is carried by the chunk
 	HashSoFar           string // hex-encoded 128-bit rolling hash of all data up to this chunk
 	Final               bool   // True if this is the last chunk in the flow
-	StartOfConversation bool   // True if this chunk belongs to the first flow of a conversation
+	FlowNumber           int64  // Flow index within the conversation
 	EndOfConversation   bool   // True if this is the last chunk of the conversation
 	Label               string // Chunk's label
 	Info                string // Additional information associated with the chunk
@@ -96,7 +96,7 @@ func (c Chunk) Equal(other Chunk) bool {
 		c.HashSoFar == other.HashSoFar &&
 		c.Final == other.Final &&
 		c.EndOfConversation == other.EndOfConversation &&
-		c.StartOfConversation == other.StartOfConversation &&
+		c.FlowNumber == other.FlowNumber &&
 		c.Label == other.Label &&
 		c.Info == other.Info
 }
@@ -248,7 +248,7 @@ func (d *ChunkDatabase) prepare(ctx context.Context) error {
 	stmt, err := d.db.PrepareContext(ctx, `
 	INSERT INTO chunks(
 		seqnum, convid, flowid, chunknum, sender, receiver, data, hash, final,
-		startofconv, endofconv, label, info
+		flownum, endofconv, label, info
 	)
 	VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13);
 	`)
@@ -277,17 +277,17 @@ func (d *ChunkDatabase) prepare(ctx context.Context) error {
 	d.deleteFlowStmt = stmt
 
 	stmt, err = d.db.PrepareContext(ctx, `
-	UPDATE chunks
-	SET startofconv = 1
-	WHERE convid = ?1 AND flowid=(
-		SELECT flowid FROM chunks WHERE convid=?1 ORDER BY flowid ASC LIMIT 1
-	);
+	UPDATE chunks SET flownum=idx-1 FROM (
+		SELECT flowid AS ranked_flowid, ROW_NUMBER() OVER (ORDER BY seqnum) as idx
+		FROM chunks
+		WHERE convid=?1 AND chunknum=0
+	) WHERE flowid=ranked_flowid AND convid=?1;
 	`)
 	if err != nil {
 		return err
 	}
 
-	d.markConversationStartStmt = stmt
+	d.indexConversationFlowsStmt = stmt
 
 	stmt, err = d.db.PrepareContext(ctx, `
 	UPDATE chunks
@@ -314,7 +314,7 @@ func (d *ChunkDatabase) prepare(ctx context.Context) error {
 		hash=?6       AND
 		final=?7      AND
 		label=?8      AND
-		startofconv=1
+		flownum=0
 	ORDER BY seqnum ASC;
 	`)
 	if err != nil {
@@ -333,7 +333,7 @@ func (d *ChunkDatabase) prepare(ctx context.Context) error {
 		sender=?3     AND
 		receiver=?4   AND
 		label=?5      AND
-		startofconv=1
+		flownum=0
 	ORDER BY seqnum ASC
 	LIMIT 1;
 	`)
@@ -353,7 +353,7 @@ func (d *ChunkDatabase) prepare(ctx context.Context) error {
 		sender   IN (?3, ?4) AND
 		receiver IN (?3, ?4) AND
 		label=?5             AND
-		startofconv=1
+		flownum=0
 	ORDER BY seqnum ASC
 	LIMIT 1;
 	`)
@@ -364,7 +364,7 @@ func (d *ChunkDatabase) prepare(ctx context.Context) error {
 	d.identifyConversationByRoles = stmt
 
 	stmt, err = d.db.PrepareContext(ctx, `
-	SELECT seqnum, convid, flowid, chunknum, sender, receiver, data, hash, final, startofconv, endofconv, label, info
+	SELECT seqnum, convid, flowid, chunknum, sender, receiver, data, hash, final, flownum, endofconv, label, info
 	FROM chunks
 	ORDER BY seqnum ASC;
 	`)
@@ -375,7 +375,7 @@ func (d *ChunkDatabase) prepare(ctx context.Context) error {
 	d.getAllChunksStmt = stmt
 
 	stmt, err = d.db.PrepareContext(ctx, `
-	SELECT convid, flowid, chunknum, sender, receiver, data, hash, final, startofconv, endofconv, label, info
+	SELECT convid, flowid, chunknum, sender, receiver, data, hash, final, flownum, endofconv, label, info
 	FROM chunks
 	WHERE seqnum = ?1
 	LIMIT 1;
@@ -441,13 +441,13 @@ func (d *ChunkDatabase) closeStatements() error {
 		d.deleteFlowStmt = nil
 	}
 
-	if d.markConversationStartStmt != nil {
-		err := d.markConversationStartStmt.Close()
+	if d.indexConversationFlowsStmt != nil {
+		err := d.indexConversationFlowsStmt.Close()
 		if err != nil {
 			return err
 		}
 
-		d.markConversationStartStmt = nil
+		d.indexConversationFlowsStmt = nil
 	}
 
 	if d.endConversationStmt != nil {
@@ -590,13 +590,13 @@ func (d *ChunkDatabase) create(ctx context.Context) error {
 		hash        TEXT                NOT NULL  CHECK(length(hash) == 32),
 		flowhash    TEXT                          CHECK(flowhash IS NULL OR length(flowhash) == 32),
 		final       INTEGER             NOT NULL  CHECK(final IN (0, 1)),
-		startofconv INTEGER             NOT NULL  CHECK(startofconv IN (0, 1)),
+		flownum     INTEGER             NOT NULL  CHECK(flownum >= 0),
 		endofconv   INTEGER             NOT NULL  CHECK(endofconv IN (0, 1)),
 		info        JSON
 	);
 	CREATE INDEX IF NOT EXISTS conversation_index ON chunks(convid ASC, seqnum ASC);
 	CREATE INDEX IF NOT EXISTS send_signature_index ON chunks(
-		startofconv,
+		flownum ASC,
 		final,
 		hash,
 		chunknum ASC,
@@ -607,7 +607,7 @@ func (d *ChunkDatabase) create(ctx context.Context) error {
 		convid ASC
 	);
 	CREATE INDEX IF NOT EXISTS recv_signature_index ON chunks(
-		startofconv,
+		flownum ASC,
 		chunknum ASC,
 		label,
 		sender,
@@ -640,7 +640,7 @@ func (tx *ChunkDatabaseTx) AddChunk(ctx context.Context, chunk Chunk) error {
 		chunk.Data,
 		chunk.HashSoFar,
 		chunk.Final,
-		chunk.StartOfConversation,
+		chunk.FlowNumber,
 		chunk.EndOfConversation,
 		chunk.Label,
 		chunk.Info,
@@ -685,10 +685,9 @@ func (tx *ChunkDatabaseTx) DeleteFlow(ctx context.Context, conversationID int64,
 	return err
 }
 
-// FinalizeConversation marks the first flow cunks and the last chunk of the
-// given conversation as the start/end of the conversation. It is safe to call
-// multiple times for the same conversation ID. This method should be called
-// after the conversation is fully written.
+// FinalizeConversation numbers flows in the conversation and marks last chunk
+// of the given conversation as the end of the conversation. This method should
+// be called after the conversation is fully written.
 //
 // Returns a database error if the update fails.
 func (tx *ChunkDatabaseTx) FinalizeConversation(ctx context.Context, conversationID int64) error {
@@ -697,12 +696,12 @@ func (tx *ChunkDatabaseTx) FinalizeConversation(ctx context.Context, conversatio
 		return err
 	}
 
-	_, err = tx.tx.StmtContext(ctx, tx.chunkdb.markConversationStartStmt).ExecContext(ctx, conversationID)
+	_, err = tx.tx.StmtContext(ctx, tx.chunkdb.indexConversationFlowsStmt).ExecContext(ctx, conversationID)
 	return err
 }
 
 // Queries the database for a recorded chunk matching the given send-flow
-// signature. It searches conversation-starting flows (startofconv = 1) by
+// signature. It searches conversation-starting flows (flownum = 0) by
 // chunk number, sender/receiver roles, and rolling hash. It also filters
 // by minimum sequence number and minimum conversation ID. Results are sorted
 // by sequence number in ascending order.
@@ -739,7 +738,7 @@ func (tx *ChunkDatabaseTx) MatchConversationBySendSig(ctx context.Context, signa
 			ChunkNumber:         signature.ChunkNumber,
 			HashSoFar:           signature.HashSoFar,
 			Final:               signature.Final,
-			StartOfConversation: true,
+			FlowNumber:           0,
 			Label:               signature.Label,
 		}
 
@@ -814,7 +813,7 @@ func (tx *ChunkDatabaseTx) MatchConversationByRecvSig(ctx context.Context, signa
 	chunk := Chunk{
 		Sender:              signature.Sender,
 		Receiver:            signature.Receiver,
-		StartOfConversation: true,
+		FlowNumber:           0,
 		Label:               signature.Label,
 	}
 	err = rows.Scan(
@@ -867,7 +866,7 @@ func (tx *ChunkDatabaseTx) MatchFlowByRoles(ctx context.Context, signature AnyFl
 		return nil, nil
 	}
 
-	chunk := Chunk{StartOfConversation: true, Label: signature.Label}
+	chunk := Chunk{FlowNumber: 0, Label: signature.Label}
 	err = rows.Scan(
 		&chunk.SequenceNumber,
 		&chunk.ConversationID,
@@ -936,7 +935,7 @@ func (tx *ChunkDatabaseTx) GetAllChunks(ctx context.Context) <-chan ChunkOrError
 				&chunk.Data,
 				&chunk.HashSoFar,
 				&chunk.Final,
-				&chunk.StartOfConversation,
+				&chunk.FlowNumber,
 				&chunk.EndOfConversation,
 				&chunk.Label,
 				&chunk.Info,
@@ -987,7 +986,7 @@ func (tx *ChunkDatabaseTx) GetChunk(ctx context.Context, sequenceNumber int64) (
 		&chunk.Data,
 		&chunk.HashSoFar,
 		&chunk.Final,
-		&chunk.StartOfConversation,
+		&chunk.FlowNumber,
 		&chunk.EndOfConversation,
 		&chunk.Label,
 		&chunk.Info,
