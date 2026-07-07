@@ -215,7 +215,7 @@ func (r *ConversationReplay) BeginAny() error {
 			r.onMatch(chunkCh)
 
 			if chunk.Sender == r.clientRole {
-				if err := r.sendSide.OnPostMatchPhase(chunk); err != nil {
+				if err := r.sendSide.OnPostMatchPhase(chunk.SequenceNumber); err != nil {
 					return err
 				}
 			} else {
