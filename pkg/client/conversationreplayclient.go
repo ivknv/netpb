@@ -27,6 +27,7 @@ type ConversationReplayClient struct {
 
 	agentRole  string
 	serverRole string
+	label      string
 
 	sendResult atomic.Pointer[flowSendResult]
 	recvResult *http.Response
@@ -231,6 +232,8 @@ func (client *ConversationReplayClient) startConversation(direction replayapi.In
 		requireMatch = true
 	}
 
+	labelParam := client.label
+
 	resp, err := client.httpclient.ReplayConversationWithResponse(
 		client.ctx,
 		client.sessionID,
@@ -238,6 +241,7 @@ func (client *ConversationReplayClient) startConversation(direction replayapi.In
 			AgentRole:            client.agentRole,
 			ServerRole:           client.serverRole,
 			InitialFlowDirection: direction,
+			Label:                &labelParam,
 			RequireMatch:         &requireMatch,
 		},
 	)

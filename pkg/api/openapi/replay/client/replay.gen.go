@@ -110,6 +110,9 @@ type ReplayConversationParams struct {
 	// InitialFlowDirection Initial flow direction of the conversation
 	InitialFlowDirection InitialFlowDirection `form:"initial_flow_direction" json:"initial_flow_direction"`
 
+	// Label Flow label. Only flows with this label will be matched.
+	Label *externalRef0.ConversationLabel `form:"label,omitempty" json:"label,omitempty"`
+
 	// RequireMatch A flag that when set, will cause the request to fail the replay
 	// session if no matching flow was found at this stage. This flag
 	// works for both send- and receive-flows but makes sense only when
@@ -517,6 +520,18 @@ func NewReplayConversationRequest(server string, sessionId externalRef0.SessionI
 			for _, qp := range strings.Split(queryFrag, "&") {
 				rawQueryFragments = append(rawQueryFragments, qp)
 			}
+		}
+
+		if params.Label != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "label", *params.Label, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
 		}
 
 		if params.RequireMatch != nil {

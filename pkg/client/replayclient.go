@@ -145,6 +145,7 @@ func (client *ReplayClient) ReplayConversation(
 	sessionID int64,
 	agentRole string,
 	serverRole string,
+	label string,
 ) *ConversationReplayClient {
 	return &ConversationReplayClient{
 		ctx:          ctx,
@@ -152,6 +153,7 @@ func (client *ReplayClient) ReplayConversation(
 		sessionID:    sessionID,
 		agentRole:    agentRole,
 		serverRole:   serverRole,
+		label:        label,
 		requireMatch: true,
 	}
 }

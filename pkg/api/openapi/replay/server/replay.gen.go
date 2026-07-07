@@ -112,6 +112,9 @@ type ReplayConversationParams struct {
 	// InitialFlowDirection Initial flow direction of the conversation
 	InitialFlowDirection InitialFlowDirection `form:"initial_flow_direction" json:"initial_flow_direction"`
 
+	// Label Flow label. Only flows with this label will be matched.
+	Label *externalRef0.ConversationLabel `form:"label,omitempty" json:"label,omitempty"`
+
 	// RequireMatch A flag that when set, will cause the request to fail the replay
 	// session if no matching flow was found at this stage. This flag
 	// works for both send- and receive-flows but makes sense only when
@@ -340,6 +343,19 @@ func (siw *ServerInterfaceWrapper) ReplayConversation(w http.ResponseWriter, r *
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "initial_flow_direction"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "initial_flow_direction", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "label" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "label", r.URL.Query(), &params.Label, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "label"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "label", Err: err})
 		}
 		return
 	}

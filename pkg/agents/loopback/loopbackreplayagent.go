@@ -218,6 +218,7 @@ func (c *conversationReplayHandle) mainloop() {
 					c.agent.sessionID,
 					agentRole,
 					serverRole,
+					chunk.Label,
 				)
 			}
 
