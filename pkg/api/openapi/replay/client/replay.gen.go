@@ -16,17 +16,20 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
-// Defines values for InitialFlowDirection.
+// Defines values for FlowDirection.
 const (
-	Any     InitialFlowDirection = "any"
-	Receive InitialFlowDirection = "receive"
-	Send    InitialFlowDirection = "send"
+	Any     FlowDirection = "any"
+	None    FlowDirection = "none"
+	Receive FlowDirection = "receive"
+	Send    FlowDirection = "send"
 )
 
-// Valid indicates whether the value is a known member of the InitialFlowDirection enum.
-func (e InitialFlowDirection) Valid() bool {
+// Valid indicates whether the value is a known member of the FlowDirection enum.
+func (e FlowDirection) Valid() bool {
 	switch e {
 	case Any:
+		return true
+	case None:
 		return true
 	case Receive:
 		return true
@@ -63,8 +66,14 @@ func (e ReplaySessionStatusStatus) Valid() bool {
 // new conversation replay is started.
 type ConversationReplayID = int64
 
-// InitialFlowDirection Direction of the first flow in the conversation
-type InitialFlowDirection string
+// FlowDirection Direction of the flow in the conversation
+type FlowDirection string
+
+// GetFlowInfoResponse Information about the next flow in the conversation replay
+type GetFlowInfoResponse struct {
+	// Direction Direction of the flow in the conversation
+	Direction FlowDirection `json:"direction"`
+}
 
 // ReplayConversationResponse Response for the replayConversation operation
 type ReplayConversationResponse struct {
@@ -111,7 +120,7 @@ type ReplayConversationParams struct {
 	ServerRole externalRef0.PeerName `form:"server_role" json:"server_role"`
 
 	// InitialFlowDirection Initial flow direction of the conversation
-	InitialFlowDirection InitialFlowDirection `form:"initial_flow_direction" json:"initial_flow_direction"`
+	InitialFlowDirection FlowDirection `form:"initial_flow_direction" json:"initial_flow_direction"`
 
 	// Label Flow label. Only flows with this label will be matched.
 	Label *externalRef0.ConversationLabel `form:"label,omitempty" json:"label,omitempty"`
@@ -211,6 +220,9 @@ type ClientInterface interface {
 	// CancelReplaySession request
 	CancelReplaySession(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetFlowInfo request
+	GetFlowInfo(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ReceiveFlow request
 	ReceiveFlow(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -232,6 +244,18 @@ type ClientInterface interface {
 
 func (c *Client) CancelReplaySession(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCancelReplaySessionRequest(c.Server, sessionId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetFlowInfo(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetFlowInfoRequest(c.Server, sessionId, conversationReplayId)
 	if err != nil {
 		return nil, err
 	}
@@ -341,6 +365,47 @@ func NewCancelReplaySessionRequest(server string, sessionId externalRef0.Session
 	}
 
 	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetFlowInfoRequest generates requests for GetFlowInfo
+func NewGetFlowInfoRequest(server string, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "session_id", sessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "conversation_replay_id", conversationReplayId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/replay/sessions/%s/conversations/%s/flow-info", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -705,6 +770,9 @@ type ClientWithResponsesInterface interface {
 	// CancelReplaySessionWithResponse request
 	CancelReplaySessionWithResponse(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*CancelReplaySessionResp, error)
 
+	// GetFlowInfoWithResponse request
+	GetFlowInfoWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, reqEditors ...RequestEditorFn) (*GetFlowInfoResp, error)
+
 	// ReceiveFlowWithResponse request
 	ReceiveFlowWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, reqEditors ...RequestEditorFn) (*ReceiveFlowResp, error)
 
@@ -749,6 +817,39 @@ func (r CancelReplaySessionResp) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r CancelReplaySessionResp) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetFlowInfoResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *GetFlowInfoResponse
+	JSON400      *externalRef0.Error
+	JSON404      *externalRef0.Error
+	JSON409      *externalRef0.Error
+}
+
+// Status returns HTTPResponse.Status
+func (r GetFlowInfoResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetFlowInfoResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetFlowInfoResp) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -957,6 +1058,15 @@ func (c *ClientWithResponses) CancelReplaySessionWithResponse(ctx context.Contex
 	return ParseCancelReplaySessionResp(rsp)
 }
 
+// GetFlowInfoWithResponse request returning *GetFlowInfoResp
+func (c *ClientWithResponses) GetFlowInfoWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, reqEditors ...RequestEditorFn) (*GetFlowInfoResp, error) {
+	rsp, err := c.GetFlowInfo(ctx, sessionId, conversationReplayId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetFlowInfoResp(rsp)
+}
+
 // ReceiveFlowWithResponse request returning *ReceiveFlowResp
 func (c *ClientWithResponses) ReceiveFlowWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, reqEditors ...RequestEditorFn) (*ReceiveFlowResp, error) {
 	rsp, err := c.ReceiveFlow(ctx, sessionId, conversationReplayId, reqEditors...)
@@ -1038,6 +1148,53 @@ func ParseCancelReplaySessionResp(rsp *http.Response) (*CancelReplaySessionResp,
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetFlowInfoResp parses an HTTP response from a GetFlowInfoWithResponse call
+func ParseGetFlowInfoResp(rsp *http.Response) (*GetFlowInfoResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetFlowInfoResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest GetFlowInfoResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest externalRef0.Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest externalRef0.Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest externalRef0.Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
 
 	}
 

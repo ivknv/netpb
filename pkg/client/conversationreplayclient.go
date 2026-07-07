@@ -39,6 +39,48 @@ type ConversationReplayClient struct {
 	started bool
 }
 
+// Information about the conversation's flow
+type FlowInfo struct {
+	Direction string
+}
+
+// Queries information about the conversation replay's current flow
+// Possible error codes:
+//   - [ErrSessionNotFound] no active session was found.
+//   - [ErrSession] on any other failure.
+func (client *ConversationReplayClient) GetFlowInfo() (*FlowInfo, error) {
+	resp, err := client.httpclient.GetFlowInfoWithResponse(
+		client.ctx,
+		client.sessionID,
+		client.conversationReplayID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"ConversationReplayClient.GetFlowInfo: %w: %w",
+			ErrSession,
+			err,
+		)
+	}
+
+	if resp.JSON404 != nil {
+		return nil, convertErrorObject(resp.JSON404)
+	}
+
+	if resp.JSON409 != nil {
+		return nil, convertErrorObject(resp.JSON409)
+	}
+
+	if resp.JSON200 != nil {
+		return &FlowInfo{Direction: string(resp.JSON200.Direction)}, nil
+	}
+
+	return nil, fmt.Errorf(
+		"ConversationReplayClient.GetFlowInfo: %w: unexpected status code %v",
+		ErrSession,
+		resp.StatusCode(),
+	)
+}
+
 // Write data into an internal buffer and send it to the replay server.
 //
 // Possible error codes:
@@ -226,7 +268,7 @@ func (client *ConversationReplayClient) DoNotRequireMatch() {
 	client.requireMatch = false
 }
 
-func (client *ConversationReplayClient) startConversation(direction replayapi.InitialFlowDirection) error {
+func (client *ConversationReplayClient) startConversation(direction replayapi.FlowDirection) error {
 	requireMatch := client.requireMatch
 	if direction != replayapi.Receive {
 		requireMatch = true

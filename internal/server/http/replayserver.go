@@ -271,6 +271,41 @@ func (s *replayServer) ReplayConversation(
 	}, nil
 }
 
+func (s *replayServer) GetFlowInfo(
+	ctx context.Context,
+	req replayapi.GetFlowInfoRequestObject,
+) (replayapi.GetFlowInfoResponseObject, error) {
+	session := s.getSession(req.SessionId)
+	if session == nil {
+		return replayapi.GetFlowInfo404JSONResponse{
+			Code:    commonapi.SessionNotFound,
+			Message: "No active replay session found with the requested ID",
+		}, nil
+	}
+
+	conversationReplay := session.GetConversationReplay(req.ConversationReplayId)
+	if conversationReplay == nil {
+		return replayapi.GetFlowInfo404JSONResponse{
+			Code:    commonapi.ConversationNotFound,
+			Message: "No active conversation found with the requested ID",
+		}, nil
+	}
+
+	var direction replayapi.FlowDirection
+	switch conversationReplay.Direction() {
+	case replay.ConversationReplayDirectionSend:
+		direction = replayapi.Send
+	case replay.ConversationReplayDirectionRecv:
+		direction = replayapi.Receive
+	case replay.ConversationReplayDirectionEither:
+		direction = replayapi.Any
+	default:
+		direction = replayapi.None
+	}
+
+	return replayapi.GetFlowInfo200JSONResponse{Direction: direction}, nil
+}
+
 func (s *replayServer) SendFlow(
 	ctx context.Context,
 	req replayapi.SendFlowRequestObject,

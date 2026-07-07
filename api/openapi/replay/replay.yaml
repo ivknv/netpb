@@ -187,7 +187,7 @@ paths:
           in: query
           required: true
           schema:
-            $ref: "#/components/schemas/InitialFlowDirection"
+            $ref: "#/components/schemas/FlowDirection"
         - name: label
           description: Flow label. Only flows with this label will be matched.
           in: query
@@ -225,6 +225,54 @@ paths:
                 $ref: "../common/common.yaml#/components/schemas/Error"
         "404":
           description: "Session was not found"
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+        "409":
+          description: |
+            Replay session has failed. The exact cause is specified in the
+            returned error object.
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+
+  /replay/sessions/{session_id}/conversations/{conversation_replay_id}/flow-info:
+    get:
+      description: |
+        Get information about the current expected flow in the conversation replay.
+      operationId: getFlowInfo
+      tags:
+        - replay
+      parameters:
+        - name: session_id
+          description: Session ID
+          in: path
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/SessionID"
+        - name: conversation_replay_id
+          description: Conversation replay ID
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/ConversationReplayID"
+      responses:
+        "200":
+          description: Information about the next expected flow
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GetFlowInfoResponse"
+        "400":
+          description: "Bad request"
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+        "404":
+          description: Session/replay conversation was not found.
           content:
             application/json:
               schema:
@@ -361,10 +409,10 @@ components:
         session_id:
           $ref: "../common/common.yaml#/components/schemas/SessionID"
 
-    InitialFlowDirection:
-      description: Direction of the first flow in the conversation
+    FlowDirection:
+      description: Direction of the flow in the conversation
       type: string
-      enum: [send, receive, any]
+      enum: [send, receive, any, none]
 
     ReplayConversationResponse:
       description: Response for the replayConversation operation
@@ -422,6 +470,15 @@ components:
         error:
           code: FlowMismatch
           message: Flow mismatch, got an unexpected chunk of data
+
+    GetFlowInfoResponse:
+      description: Information about the next flow in the conversation replay
+      type: object
+      required: [direction]
+      properties:
+        direction:
+          description: Direction of the next expected flow
+          $ref: "#/components/schemas/FlowDirection"
 
 tags:
   - name: session-control
