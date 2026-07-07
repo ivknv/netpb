@@ -253,6 +253,10 @@ func (client *ConversationReplayClient) startConversation(direction replayapi.In
 		return convertErrorObject(resp.JSON404)
 	}
 
+	if resp.JSON409 != nil {
+		return convertErrorObject(resp.JSON409)
+	}
+
 	if resp.JSON201 != nil {
 		client.conversationReplayID = resp.JSON201.ConversationReplayId
 		client.started = true
