@@ -255,6 +255,10 @@ func (s *replayServer) ReplayConversation(
 		if err := conversationReplay.BeginSend(); err != nil {
 			return handleError(err)
 		}
+	case replayapi.Any:
+		if err := conversationReplay.BeginAny(); err != nil {
+			return handleError(err)
+		}
 	default:
 		return replayapi.ReplayConversation400JSONResponse{
 			Code:    commonapi.BadRequest,

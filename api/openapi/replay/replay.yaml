@@ -364,7 +364,7 @@ components:
     InitialFlowDirection:
       description: Direction of the first flow in the conversation
       type: string
-      enum: [send, receive]
+      enum: [send, receive, any]
 
     ReplayConversationResponse:
       description: Response for the replayConversation operation

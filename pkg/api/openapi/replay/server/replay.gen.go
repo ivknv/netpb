@@ -20,6 +20,7 @@ import (
 
 // Defines values for InitialFlowDirection.
 const (
+	Any     InitialFlowDirection = "any"
 	Receive InitialFlowDirection = "receive"
 	Send    InitialFlowDirection = "send"
 )
@@ -27,6 +28,8 @@ const (
 // Valid indicates whether the value is a known member of the InitialFlowDirection enum.
 func (e InitialFlowDirection) Valid() bool {
 	switch e {
+	case Any:
+		return true
 	case Receive:
 		return true
 	case Send:
