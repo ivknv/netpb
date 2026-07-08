@@ -190,25 +190,25 @@ func (s *replayServer) GetReplaySessionStatus(
 	}, nil
 }
 
-func (s *replayServer) ReplayConversation(
+func (s *replayServer) ReplayStream(
 	ctx context.Context,
-	req replayapi.ReplayConversationRequestObject,
-) (replayapi.ReplayConversationResponseObject, error) {
+	req replayapi.ReplayStreamRequestObject,
+) (replayapi.ReplayStreamResponseObject, error) {
 	session := s.getSession(req.SessionId)
 	if session == nil {
-		return replayapi.ReplayConversation404JSONResponse{
+		return replayapi.ReplayStream404JSONResponse{
 			Code:    commonapi.SessionNotFound,
 			Message: "No active replay session found with the requested ID",
 		}, nil
 	}
 
 	var err error
-	var conversationReplay *replay.ConversationReplay
+	var streamReplay *replay.StreamReplay
 
-	handleError := func(err error) (replayapi.ReplayConversationResponseObject, error) {
+	handleError := func(err error) (replayapi.ReplayStreamResponseObject, error) {
 		var closeErr error
-		if conversationReplay != nil {
-			closeErr = conversationReplay.Close()
+		if streamReplay != nil {
+			closeErr = streamReplay.Close()
 		}
 
 		requireMatch := true
@@ -224,20 +224,20 @@ func (s *replayServer) ReplayConversation(
 					return nil, closeErr
 				}
 
-				return replayapi.ReplayConversation204Response{}, nil
+				return replayapi.ReplayStream204Response{}, nil
 			}
 		}
 
 		session.Cancel(err)
 
 		if replay.IsReplayError(err) {
-			return replayapi.ReplayConversation409JSONResponse(convertReplayError(err)), nil
+			return replayapi.ReplayStream409JSONResponse(convertReplayError(err)), nil
 		}
 
 		return nil, err
 	}
 
-	conversationReplay, err = session.BeginConversation(
+	streamReplay, err = session.BeginStream(
 		req.Params.AgentRole,
 		req.Params.ServerRole,
 		*req.Params.Label,
@@ -248,26 +248,26 @@ func (s *replayServer) ReplayConversation(
 
 	switch req.Params.InitialDirection {
 	case replayapi.Receive:
-		if err := conversationReplay.BeginRecv(); err != nil {
+		if err := streamReplay.BeginRecv(); err != nil {
 			return handleError(err)
 		}
 	case replayapi.Send:
-		if err := conversationReplay.BeginSend(); err != nil {
+		if err := streamReplay.BeginSend(); err != nil {
 			return handleError(err)
 		}
 	case replayapi.Any:
-		if err := conversationReplay.BeginAny(); err != nil {
+		if err := streamReplay.BeginAny(); err != nil {
 			return handleError(err)
 		}
 	default:
-		return replayapi.ReplayConversation400JSONResponse{
+		return replayapi.ReplayStream400JSONResponse{
 			Code:    commonapi.BadRequest,
 			Message: "initial_direction must be either \"send\" or \"receive\"",
 		}, nil
 	}
 
-	return replayapi.ReplayConversation201JSONResponse{
-		ConversationReplayId: conversationReplay.ConversationReplayID(),
+	return replayapi.ReplayStream201JSONResponse{
+		StreamReplayId: streamReplay.StreamReplayID(),
 	}, nil
 }
 
@@ -283,21 +283,21 @@ func (s *replayServer) GetMessageInfo(
 		}, nil
 	}
 
-	conversationReplay := session.GetConversationReplay(req.ConversationReplayId)
-	if conversationReplay == nil {
+	streamReplay := session.GetStreamReplay(req.StreamReplayId)
+	if streamReplay == nil {
 		return replayapi.GetMessageInfo404JSONResponse{
-			Code:    commonapi.ConversationNotFound,
-			Message: "No active conversation found with the requested ID",
+			Code:    commonapi.StreamNotFound,
+			Message: "No active stream found with the requested ID",
 		}, nil
 	}
 
 	var direction replayapi.MessageDirection
-	switch conversationReplay.Direction() {
-	case replay.ConversationReplayDirectionSend:
+	switch streamReplay.Direction() {
+	case replay.StreamReplayDirectionSend:
 		direction = replayapi.Send
-	case replay.ConversationReplayDirectionRecv:
+	case replay.StreamReplayDirectionRecv:
 		direction = replayapi.Receive
-	case replay.ConversationReplayDirectionEither:
+	case replay.StreamReplayDirectionEither:
 		direction = replayapi.Any
 	default:
 		direction = replayapi.None
@@ -336,21 +336,21 @@ func (s *replayServer) SendMessage(
 		return nil, err
 	}
 
-	conversationReplay := session.GetConversationReplay(req.ConversationReplayId)
-	if conversationReplay == nil {
+	streamReplay := session.GetStreamReplay(req.StreamReplayId)
+	if streamReplay == nil {
 		return handleError(replay.ErrNoMatchingMessage)
 	}
 
-	if conversationReplay.Direction() != replay.ConversationReplayDirectionSend {
+	if streamReplay.Direction() != replay.StreamReplayDirectionSend {
 		return handleError(replay.ErrNoMatchingMessage)
 	}
 
-	_, err := io.Copy(conversationReplay, req.Body)
+	_, err := io.Copy(streamReplay, req.Body)
 	if err != nil {
 		return handleError(err)
 	}
 
-	if err := conversationReplay.FinalizeWrite(); err != nil {
+	if err := streamReplay.FinalizeWrite(); err != nil {
 		return handleError(err)
 	}
 
@@ -413,18 +413,18 @@ func (s *replayServer) ReceiveMessage(
 		return nil, err
 	}
 
-	conversationReplay := session.GetConversationReplay(req.ConversationReplayId)
-	if conversationReplay == nil {
+	streamReplay := session.GetStreamReplay(req.StreamReplayId)
+	if streamReplay == nil {
 		return handleError(replay.ErrNoMatchingMessage)
 	}
 
-	if conversationReplay.Direction() != replay.ConversationReplayDirectionRecv {
+	if streamReplay.Direction() != replay.StreamReplayDirectionRecv {
 		return handleError(replay.ErrNoMatchingMessage)
 	}
 
 	return &receiveMessageResponse{
 		ReceiveMessage200ApplicationoctetStreamResponse: replayapi.ReceiveMessage200ApplicationoctetStreamResponse{
-			Body: &readerOnly{reader: conversationReplay},
+			Body: &readerOnly{reader: streamReplay},
 		},
 		session:   session,
 		completed: &completed,

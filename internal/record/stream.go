@@ -5,8 +5,8 @@ import (
 	"sync"
 )
 
-// Provides an interface to record messages as part of the conversation.
-type Conversation struct {
+// Provides an interface to record messages as part of the stream.
+type Stream struct {
 	id        int64
 	label     string
 	chunkSize int
@@ -21,19 +21,19 @@ type Conversation struct {
 	finalized bool
 }
 
-// Returns the conversation ID.
-func (c *Conversation) ID() int64 {
+// Returns the stream ID.
+func (c *Stream) ID() int64 {
 	return c.id
 }
 
 // Starts recording a new message. If there's an unfinished message, will fail with
 // [ErrUnfinishedMessage].
-func (c *Conversation) StartNewMessage(sender string, receiver string, info string) (*Message, error) {
+func (c *Stream) StartNewMessage(sender string, receiver string, info string) (*Message, error) {
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
 
 	if c.finalized {
-		return nil, fmt.Errorf("cannot start new message: %w", ErrConversationIsFinalized)
+		return nil, fmt.Errorf("cannot start new message: %w", ErrStreamIsFinalized)
 	}
 
 	if c.currentMessage != nil {
@@ -44,7 +44,7 @@ func (c *Conversation) StartNewMessage(sender string, receiver string, info stri
 
 	msg := Message{
 		headers: MessageHeaders{
-			ConversationID: c.id,
+			StreamID: c.id,
 			MsgID:          msgID,
 			Sender:         sender,
 			Receiver:       receiver,
@@ -53,7 +53,7 @@ func (c *Conversation) StartNewMessage(sender string, receiver string, info stri
 		},
 		chunkSize:    c.chunkSize,
 		session:      c.session,
-		conversation: c,
+		stream: c,
 		empty:        true,
 	}
 
@@ -69,7 +69,7 @@ func (c *Conversation) StartNewMessage(sender string, receiver string, info stri
 }
 
 // Closes all active messages.
-func (c *Conversation) Close() error {
+func (c *Stream) Close() error {
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
 
@@ -88,22 +88,22 @@ func (c *Conversation) Close() error {
 
 // Get the [Message] instance for the given message ID. If there is no such
 // message, returns nil.
-func (c *Conversation) GetMessage(msgID int64) *Message {
+func (c *Stream) GetMessage(msgID int64) *Message {
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
 
 	return c.messages[msgID]
 }
 
-// Finalize the conversation. After the conversation is finalized it can no
+// Finalize the stream. After the stream is finalized it can no
 // longer be accessed.
 //
 // If there's an unfinished message, will fail with [ErrUnfinishedMessage].
-func (c *Conversation) Finalize() error {
-	return c.session.finalizeConversation(c)
+func (c *Stream) Finalize() error {
+	return c.session.finalizeStream(c)
 }
 
-func (c *Conversation) unsetCurrentMessage(msg *Message) {
+func (c *Stream) unsetCurrentMessage(msg *Message) {
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
 

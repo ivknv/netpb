@@ -13,7 +13,7 @@ import (
 	recordapi "github.com/ivknv/netpb/pkg/api/openapi/record/client"
 )
 
-// High-level client for recording invidividual messages within a conversation.
+// High-level client for recording invidividual messages within a stream.
 // Implements an [io.Writer]-like interface.
 type MessageRecorderClient struct {
 	ctx            context.Context
@@ -22,7 +22,7 @@ type MessageRecorderClient struct {
 	wg             sync.WaitGroup
 	httpclient     *recordapi.ClientWithResponses
 	sessionID      int64
-	conversationID int64
+	streamID int64
 	msgID         int64
 }
 
@@ -47,7 +47,7 @@ func (client *MessageRecorderClient) startUpload(ctx context.Context) {
 		resp, err := client.httpclient.PutMessageWithBodyWithResponse(
 			ctx,
 			client.sessionID,
-			client.conversationID,
+			client.streamID,
 			client.msgID,
 			"application/octet-stream",
 			pipeReader,

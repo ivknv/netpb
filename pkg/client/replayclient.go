@@ -131,7 +131,7 @@ func (client *ReplayClient) CancelSession(ctx context.Context, sessionID int64) 
 	return nil
 }
 
-// Starts a conversation replay. agentRole and serverRole specify roles of the
+// Starts a stream replay. agentRole and serverRole specify roles of the
 // agent (client) and server respectively. For example, if the [ReplayClient]
 // acts on behalf of an HTTP client it's role could be "http-client", while the
 // serverRole would be "http-server". The values of these parameters can be
@@ -139,15 +139,15 @@ func (client *ReplayClient) CancelSession(ctx context.Context, sessionID int64) 
 // the replayed session database. ctx is the context that will be passed to
 // HTTP requests.
 //
-// Returns a [ConversationReplayClient] instance.
-func (client *ReplayClient) ReplayConversation(
+// Returns a [StreamReplayClient] instance.
+func (client *ReplayClient) ReplayStream(
 	ctx context.Context,
 	sessionID int64,
 	agentRole string,
 	serverRole string,
 	label string,
-) *ConversationReplayClient {
-	return &ConversationReplayClient{
+) *StreamReplayClient {
+	return &StreamReplayClient{
 		ctx:          ctx,
 		httpclient:   client.httpClient,
 		sessionID:    sessionID,

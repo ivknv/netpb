@@ -63,27 +63,14 @@ func (e ReplaySessionStatusStatus) Valid() bool {
 	}
 }
 
-// ConversationReplayID Conversation replay ID. This refers to the replay specifically and is
-// not related to conversation ID. These IDs are allocated every time a
-// new conversation replay is started.
-type ConversationReplayID = int64
-
-// GetMessageInfoResponse Information about the next message in the conversation replay
+// GetMessageInfoResponse Information about the next message in the stream replay
 type GetMessageInfoResponse struct {
-	// Direction Direction of the message in the conversation
+	// Direction Direction of the message in the stream
 	Direction MessageDirection `json:"direction"`
 }
 
-// MessageDirection Direction of the message in the conversation
+// MessageDirection Direction of the message in the stream
 type MessageDirection string
-
-// ReplayConversationResponse Response for the replayConversation operation
-type ReplayConversationResponse struct {
-	// ConversationReplayId Conversation replay ID. This refers to the replay specifically and is
-	// not related to conversation ID. These IDs are allocated every time a
-	// new conversation replay is started.
-	ConversationReplayId ConversationReplayID `json:"conversation_replay_id"`
-}
 
 // ReplaySessionStatus Current status of a replay session
 type ReplaySessionStatus struct {
@@ -106,26 +93,39 @@ type ReplaySessionStatus struct {
 // ReplaySessionStatusStatus Current status
 type ReplaySessionStatusStatus string
 
+// ReplayStreamResponse Response for the replayStream operation
+type ReplayStreamResponse struct {
+	// StreamReplayId Stream replay ID. This refers to the replay specifically and is
+	// not related to stream ID. These IDs are allocated every time a
+	// new stream replay is started.
+	StreamReplayId StreamReplayID `json:"stream_replay_id"`
+}
+
 // StartReplaySessionResponse Response for the startReplaySession operation
 type StartReplaySessionResponse struct {
 	// SessionId Session ID
 	SessionId externalRef0.SessionID `json:"session_id"`
 }
 
-// ReplayConversationParams defines parameters for ReplayConversation.
-type ReplayConversationParams struct {
+// StreamReplayID Stream replay ID. This refers to the replay specifically and is
+// not related to stream ID. These IDs are allocated every time a
+// new stream replay is started.
+type StreamReplayID = int64
+
+// ReplayStreamParams defines parameters for ReplayStream.
+type ReplayStreamParams struct {
 	// AgentRole A string that identifies the agent's (the API client) role in the
-	// conversation
+	// stream
 	AgentRole externalRef0.PeerName `form:"agent_role" json:"agent_role"`
 
-	// ServerRole A string that identifies the server's role in the conversation
+	// ServerRole A string that identifies the server's role in the stream
 	ServerRole externalRef0.PeerName `form:"server_role" json:"server_role"`
 
-	// InitialDirection Initial message direction of the conversation
+	// InitialDirection Initial message direction of the stream
 	InitialDirection MessageDirection `form:"initial_direction" json:"initial_direction"`
 
 	// Label Message label. Only messages with this label will be matched.
-	Label *externalRef0.ConversationLabel `form:"label,omitempty" json:"label,omitempty"`
+	Label *externalRef0.StreamLabel `form:"label,omitempty" json:"label,omitempty"`
 
 	// RequireMatch A flag that when set, will cause the request to fail the replay
 	// session if no matching message was found at this stage. This flag
@@ -140,7 +140,7 @@ type StartReplaySessionParams struct {
 	PlaybookName string `form:"playbook_name" json:"playbook_name"`
 
 	// StallTimeoutMs Stall timeout in milliseconds. If there is no progress during a
-	// conversation replay after this amount of time, the replay session
+	// stream replay after this amount of time, the replay session
 	// will fail. This is useful for detecting deadlocks. If the timeout
 	// is set to 0, it will be disabled, no stalling will be detected.
 	StallTimeoutMs *int64 `form:"stall_timeout_ms,omitempty" json:"stall_timeout_ms,omitempty"`
@@ -152,23 +152,23 @@ type ServerInterface interface {
 	// (POST /replay/sessions/{session_id}/cancel)
 	CancelReplaySession(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID)
 
-	// (GET /replay/sessions/{session_id}/conversations/{conversation_replay_id}/message-info)
-	GetMessageInfo(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID)
-
-	// (POST /replay/sessions/{session_id}/conversations/{conversation_replay_id}/receive)
-	ReceiveMessage(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID)
-
-	// (POST /replay/sessions/{session_id}/conversations/{conversation_replay_id}/send)
-	SendMessage(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID)
-
 	// (POST /replay/sessions/{session_id}/end)
 	EndReplaySession(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID)
 
-	// (POST /replay/sessions/{session_id}/replay-conversation)
-	ReplayConversation(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, params ReplayConversationParams)
+	// (POST /replay/sessions/{session_id}/replay-stream)
+	ReplayStream(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, params ReplayStreamParams)
 
 	// (GET /replay/sessions/{session_id}/status)
 	GetReplaySessionStatus(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID)
+
+	// (GET /replay/sessions/{session_id}/streams/{stream_replay_id}/message-info)
+	GetMessageInfo(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, streamReplayId StreamReplayID)
+
+	// (POST /replay/sessions/{session_id}/streams/{stream_replay_id}/receive)
+	ReceiveMessage(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, streamReplayId StreamReplayID)
+
+	// (POST /replay/sessions/{session_id}/streams/{stream_replay_id}/send)
+	SendMessage(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, streamReplayId StreamReplayID)
 
 	// (POST /replay/start)
 	StartReplaySession(w http.ResponseWriter, r *http.Request, params StartReplaySessionParams)
@@ -209,111 +209,6 @@ func (siw *ServerInterfaceWrapper) CancelReplaySession(w http.ResponseWriter, r 
 	handler.ServeHTTP(w, r)
 }
 
-// GetMessageInfo operation middleware
-func (siw *ServerInterfaceWrapper) GetMessageInfo(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "session_id" -------------
-	var sessionId externalRef0.SessionID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "session_id", r.PathValue("session_id"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "conversation_replay_id" -------------
-	var conversationReplayId ConversationReplayID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "conversation_replay_id", r.PathValue("conversation_replay_id"), &conversationReplayId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversation_replay_id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetMessageInfo(w, r, sessionId, conversationReplayId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ReceiveMessage operation middleware
-func (siw *ServerInterfaceWrapper) ReceiveMessage(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "session_id" -------------
-	var sessionId externalRef0.SessionID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "session_id", r.PathValue("session_id"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "conversation_replay_id" -------------
-	var conversationReplayId ConversationReplayID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "conversation_replay_id", r.PathValue("conversation_replay_id"), &conversationReplayId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversation_replay_id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ReceiveMessage(w, r, sessionId, conversationReplayId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// SendMessage operation middleware
-func (siw *ServerInterfaceWrapper) SendMessage(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "session_id" -------------
-	var sessionId externalRef0.SessionID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "session_id", r.PathValue("session_id"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "conversation_replay_id" -------------
-	var conversationReplayId ConversationReplayID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "conversation_replay_id", r.PathValue("conversation_replay_id"), &conversationReplayId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversation_replay_id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.SendMessage(w, r, sessionId, conversationReplayId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // EndReplaySession operation middleware
 func (siw *ServerInterfaceWrapper) EndReplaySession(w http.ResponseWriter, r *http.Request) {
 
@@ -340,8 +235,8 @@ func (siw *ServerInterfaceWrapper) EndReplaySession(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
-// ReplayConversation operation middleware
-func (siw *ServerInterfaceWrapper) ReplayConversation(w http.ResponseWriter, r *http.Request) {
+// ReplayStream operation middleware
+func (siw *ServerInterfaceWrapper) ReplayStream(w http.ResponseWriter, r *http.Request) {
 
 	var err error
 	_ = err
@@ -356,7 +251,7 @@ func (siw *ServerInterfaceWrapper) ReplayConversation(w http.ResponseWriter, r *
 	}
 
 	// Parameter object where we will unmarshal all parameters from the context
-	var params ReplayConversationParams
+	var params ReplayStreamParams
 
 	// ------------- Required query parameter "agent_role" -------------
 
@@ -424,7 +319,7 @@ func (siw *ServerInterfaceWrapper) ReplayConversation(w http.ResponseWriter, r *
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ReplayConversation(w, r, sessionId, params)
+		siw.Handler.ReplayStream(w, r, sessionId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -451,6 +346,111 @@ func (siw *ServerInterfaceWrapper) GetReplaySessionStatus(w http.ResponseWriter,
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetReplaySessionStatus(w, r, sessionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetMessageInfo operation middleware
+func (siw *ServerInterfaceWrapper) GetMessageInfo(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "session_id" -------------
+	var sessionId externalRef0.SessionID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "session_id", r.PathValue("session_id"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "stream_replay_id" -------------
+	var streamReplayId StreamReplayID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "stream_replay_id", r.PathValue("stream_replay_id"), &streamReplayId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stream_replay_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetMessageInfo(w, r, sessionId, streamReplayId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReceiveMessage operation middleware
+func (siw *ServerInterfaceWrapper) ReceiveMessage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "session_id" -------------
+	var sessionId externalRef0.SessionID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "session_id", r.PathValue("session_id"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "stream_replay_id" -------------
+	var streamReplayId StreamReplayID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "stream_replay_id", r.PathValue("stream_replay_id"), &streamReplayId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stream_replay_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReceiveMessage(w, r, sessionId, streamReplayId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SendMessage operation middleware
+func (siw *ServerInterfaceWrapper) SendMessage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "session_id" -------------
+	var sessionId externalRef0.SessionID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "session_id", r.PathValue("session_id"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "stream_replay_id" -------------
+	var streamReplayId StreamReplayID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "stream_replay_id", r.PathValue("stream_replay_id"), &streamReplayId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stream_replay_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SendMessage(w, r, sessionId, streamReplayId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -627,12 +627,12 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	}
 
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/replay/sessions/{session_id}/cancel", wrapper.CancelReplaySession)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/replay/sessions/{session_id}/conversations/{conversation_replay_id}/message-info", wrapper.GetMessageInfo)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/replay/sessions/{session_id}/conversations/{conversation_replay_id}/receive", wrapper.ReceiveMessage)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/replay/sessions/{session_id}/conversations/{conversation_replay_id}/send", wrapper.SendMessage)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/replay/sessions/{session_id}/end", wrapper.EndReplaySession)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/replay/sessions/{session_id}/replay-conversation", wrapper.ReplayConversation)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/replay/sessions/{session_id}/replay-stream", wrapper.ReplayStream)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/replay/sessions/{session_id}/status", wrapper.GetReplaySessionStatus)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/replay/sessions/{session_id}/streams/{stream_replay_id}/message-info", wrapper.GetMessageInfo)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/replay/sessions/{session_id}/streams/{stream_replay_id}/receive", wrapper.ReceiveMessage)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/replay/sessions/{session_id}/streams/{stream_replay_id}/send", wrapper.SendMessage)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/replay/start", wrapper.StartReplaySession)
 
 	return m
@@ -682,9 +682,190 @@ func (response CancelReplaySession404JSONResponse) VisitCancelReplaySessionRespo
 	return err
 }
 
+type EndReplaySessionRequestObject struct {
+	SessionId externalRef0.SessionID `json:"session_id"`
+}
+
+type EndReplaySessionResponseObject interface {
+	VisitEndReplaySessionResponse(w http.ResponseWriter) error
+}
+
+type EndReplaySession204Response struct {
+}
+
+func (response EndReplaySession204Response) VisitEndReplaySessionResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type EndReplaySession400JSONResponse externalRef0.Error
+
+func (response EndReplaySession400JSONResponse) VisitEndReplaySessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EndReplaySession404JSONResponse externalRef0.Error
+
+func (response EndReplaySession404JSONResponse) VisitEndReplaySessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EndReplaySession409JSONResponse externalRef0.Error
+
+func (response EndReplaySession409JSONResponse) VisitEndReplaySessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReplayStreamRequestObject struct {
+	SessionId externalRef0.SessionID `json:"session_id"`
+	Params    ReplayStreamParams
+}
+
+type ReplayStreamResponseObject interface {
+	VisitReplayStreamResponse(w http.ResponseWriter) error
+}
+
+type ReplayStream201JSONResponse ReplayStreamResponse
+
+func (response ReplayStream201JSONResponse) VisitReplayStreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReplayStream204Response struct {
+}
+
+func (response ReplayStream204Response) VisitReplayStreamResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type ReplayStream400JSONResponse externalRef0.Error
+
+func (response ReplayStream400JSONResponse) VisitReplayStreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReplayStream404JSONResponse externalRef0.Error
+
+func (response ReplayStream404JSONResponse) VisitReplayStreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReplayStream409JSONResponse externalRef0.Error
+
+func (response ReplayStream409JSONResponse) VisitReplayStreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetReplaySessionStatusRequestObject struct {
+	SessionId externalRef0.SessionID `json:"session_id"`
+}
+
+type GetReplaySessionStatusResponseObject interface {
+	VisitGetReplaySessionStatusResponse(w http.ResponseWriter) error
+}
+
+type GetReplaySessionStatus200JSONResponse ReplaySessionStatus
+
+func (response GetReplaySessionStatus200JSONResponse) VisitGetReplaySessionStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetReplaySessionStatus400JSONResponse externalRef0.Error
+
+func (response GetReplaySessionStatus400JSONResponse) VisitGetReplaySessionStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetReplaySessionStatus404JSONResponse externalRef0.Error
+
+func (response GetReplaySessionStatus404JSONResponse) VisitGetReplaySessionStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetMessageInfoRequestObject struct {
-	SessionId            externalRef0.SessionID `json:"session_id"`
-	ConversationReplayId ConversationReplayID   `json:"conversation_replay_id"`
+	SessionId      externalRef0.SessionID `json:"session_id"`
+	StreamReplayId StreamReplayID         `json:"stream_replay_id"`
 }
 
 type GetMessageInfoResponseObject interface {
@@ -748,8 +929,8 @@ func (response GetMessageInfo409JSONResponse) VisitGetMessageInfoResponse(w http
 }
 
 type ReceiveMessageRequestObject struct {
-	SessionId            externalRef0.SessionID `json:"session_id"`
-	ConversationReplayId ConversationReplayID   `json:"conversation_replay_id"`
+	SessionId      externalRef0.SessionID `json:"session_id"`
+	StreamReplayId StreamReplayID         `json:"stream_replay_id"`
 }
 
 type ReceiveMessageResponseObject interface {
@@ -819,9 +1000,9 @@ func (response ReceiveMessage409JSONResponse) VisitReceiveMessageResponse(w http
 }
 
 type SendMessageRequestObject struct {
-	SessionId            externalRef0.SessionID `json:"session_id"`
-	ConversationReplayId ConversationReplayID   `json:"conversation_replay_id"`
-	Body                 io.Reader
+	SessionId      externalRef0.SessionID `json:"session_id"`
+	StreamReplayId StreamReplayID         `json:"stream_replay_id"`
+	Body           io.Reader
 }
 
 type SendMessageResponseObject interface {
@@ -874,187 +1055,6 @@ func (response SendMessage409JSONResponse) VisitSendMessageResponse(w http.Respo
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type EndReplaySessionRequestObject struct {
-	SessionId externalRef0.SessionID `json:"session_id"`
-}
-
-type EndReplaySessionResponseObject interface {
-	VisitEndReplaySessionResponse(w http.ResponseWriter) error
-}
-
-type EndReplaySession204Response struct {
-}
-
-func (response EndReplaySession204Response) VisitEndReplaySessionResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
-}
-
-type EndReplaySession400JSONResponse externalRef0.Error
-
-func (response EndReplaySession400JSONResponse) VisitEndReplaySessionResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type EndReplaySession404JSONResponse externalRef0.Error
-
-func (response EndReplaySession404JSONResponse) VisitEndReplaySessionResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type EndReplaySession409JSONResponse externalRef0.Error
-
-func (response EndReplaySession409JSONResponse) VisitEndReplaySessionResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ReplayConversationRequestObject struct {
-	SessionId externalRef0.SessionID `json:"session_id"`
-	Params    ReplayConversationParams
-}
-
-type ReplayConversationResponseObject interface {
-	VisitReplayConversationResponse(w http.ResponseWriter) error
-}
-
-type ReplayConversation201JSONResponse ReplayConversationResponse
-
-func (response ReplayConversation201JSONResponse) VisitReplayConversationResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(201)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ReplayConversation204Response struct {
-}
-
-func (response ReplayConversation204Response) VisitReplayConversationResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
-}
-
-type ReplayConversation400JSONResponse externalRef0.Error
-
-func (response ReplayConversation400JSONResponse) VisitReplayConversationResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ReplayConversation404JSONResponse externalRef0.Error
-
-func (response ReplayConversation404JSONResponse) VisitReplayConversationResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ReplayConversation409JSONResponse externalRef0.Error
-
-func (response ReplayConversation409JSONResponse) VisitReplayConversationResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetReplaySessionStatusRequestObject struct {
-	SessionId externalRef0.SessionID `json:"session_id"`
-}
-
-type GetReplaySessionStatusResponseObject interface {
-	VisitGetReplaySessionStatusResponse(w http.ResponseWriter) error
-}
-
-type GetReplaySessionStatus200JSONResponse ReplaySessionStatus
-
-func (response GetReplaySessionStatus200JSONResponse) VisitGetReplaySessionStatusResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetReplaySessionStatus400JSONResponse externalRef0.Error
-
-func (response GetReplaySessionStatus400JSONResponse) VisitGetReplaySessionStatusResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetReplaySessionStatus404JSONResponse externalRef0.Error
-
-func (response GetReplaySessionStatus404JSONResponse) VisitGetReplaySessionStatusResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -1115,23 +1115,23 @@ type StrictServerInterface interface {
 	// (POST /replay/sessions/{session_id}/cancel)
 	CancelReplaySession(ctx context.Context, request CancelReplaySessionRequestObject) (CancelReplaySessionResponseObject, error)
 
-	// (GET /replay/sessions/{session_id}/conversations/{conversation_replay_id}/message-info)
-	GetMessageInfo(ctx context.Context, request GetMessageInfoRequestObject) (GetMessageInfoResponseObject, error)
-
-	// (POST /replay/sessions/{session_id}/conversations/{conversation_replay_id}/receive)
-	ReceiveMessage(ctx context.Context, request ReceiveMessageRequestObject) (ReceiveMessageResponseObject, error)
-
-	// (POST /replay/sessions/{session_id}/conversations/{conversation_replay_id}/send)
-	SendMessage(ctx context.Context, request SendMessageRequestObject) (SendMessageResponseObject, error)
-
 	// (POST /replay/sessions/{session_id}/end)
 	EndReplaySession(ctx context.Context, request EndReplaySessionRequestObject) (EndReplaySessionResponseObject, error)
 
-	// (POST /replay/sessions/{session_id}/replay-conversation)
-	ReplayConversation(ctx context.Context, request ReplayConversationRequestObject) (ReplayConversationResponseObject, error)
+	// (POST /replay/sessions/{session_id}/replay-stream)
+	ReplayStream(ctx context.Context, request ReplayStreamRequestObject) (ReplayStreamResponseObject, error)
 
 	// (GET /replay/sessions/{session_id}/status)
 	GetReplaySessionStatus(ctx context.Context, request GetReplaySessionStatusRequestObject) (GetReplaySessionStatusResponseObject, error)
+
+	// (GET /replay/sessions/{session_id}/streams/{stream_replay_id}/message-info)
+	GetMessageInfo(ctx context.Context, request GetMessageInfoRequestObject) (GetMessageInfoResponseObject, error)
+
+	// (POST /replay/sessions/{session_id}/streams/{stream_replay_id}/receive)
+	ReceiveMessage(ctx context.Context, request ReceiveMessageRequestObject) (ReceiveMessageResponseObject, error)
+
+	// (POST /replay/sessions/{session_id}/streams/{stream_replay_id}/send)
+	SendMessage(ctx context.Context, request SendMessageRequestObject) (SendMessageResponseObject, error)
 
 	// (POST /replay/start)
 	StartReplaySession(ctx context.Context, request StartReplaySessionRequestObject) (StartReplaySessionResponseObject, error)
@@ -1192,89 +1192,6 @@ func (sh *strictHandler) CancelReplaySession(w http.ResponseWriter, r *http.Requ
 	}
 }
 
-// GetMessageInfo operation middleware
-func (sh *strictHandler) GetMessageInfo(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID) {
-	var request GetMessageInfoRequestObject
-
-	request.SessionId = sessionId
-	request.ConversationReplayId = conversationReplayId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.GetMessageInfo(ctx, request.(GetMessageInfoRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetMessageInfo")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetMessageInfoResponseObject); ok {
-		if err := validResponse.VisitGetMessageInfoResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ReceiveMessage operation middleware
-func (sh *strictHandler) ReceiveMessage(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID) {
-	var request ReceiveMessageRequestObject
-
-	request.SessionId = sessionId
-	request.ConversationReplayId = conversationReplayId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ReceiveMessage(ctx, request.(ReceiveMessageRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ReceiveMessage")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ReceiveMessageResponseObject); ok {
-		if err := validResponse.VisitReceiveMessageResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// SendMessage operation middleware
-func (sh *strictHandler) SendMessage(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID) {
-	var request SendMessageRequestObject
-
-	request.SessionId = sessionId
-	request.ConversationReplayId = conversationReplayId
-
-	request.Body = r.Body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.SendMessage(ctx, request.(SendMessageRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "SendMessage")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(SendMessageResponseObject); ok {
-		if err := validResponse.VisitSendMessageResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
 // EndReplaySession operation middleware
 func (sh *strictHandler) EndReplaySession(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID) {
 	var request EndReplaySessionRequestObject
@@ -1301,26 +1218,26 @@ func (sh *strictHandler) EndReplaySession(w http.ResponseWriter, r *http.Request
 	}
 }
 
-// ReplayConversation operation middleware
-func (sh *strictHandler) ReplayConversation(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, params ReplayConversationParams) {
-	var request ReplayConversationRequestObject
+// ReplayStream operation middleware
+func (sh *strictHandler) ReplayStream(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, params ReplayStreamParams) {
+	var request ReplayStreamRequestObject
 
 	request.SessionId = sessionId
 	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ReplayConversation(ctx, request.(ReplayConversationRequestObject))
+		return sh.ssi.ReplayStream(ctx, request.(ReplayStreamRequestObject))
 	}
 	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ReplayConversation")
+		handler = middleware(handler, "ReplayStream")
 	}
 
 	response, err := handler(r.Context(), w, r, request)
 
 	if err != nil {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ReplayConversationResponseObject); ok {
-		if err := validResponse.VisitReplayConversationResponse(w); err != nil {
+	} else if validResponse, ok := response.(ReplayStreamResponseObject); ok {
+		if err := validResponse.VisitReplayStreamResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -1347,6 +1264,89 @@ func (sh *strictHandler) GetReplaySessionStatus(w http.ResponseWriter, r *http.R
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetReplaySessionStatusResponseObject); ok {
 		if err := validResponse.VisitGetReplaySessionStatusResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetMessageInfo operation middleware
+func (sh *strictHandler) GetMessageInfo(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, streamReplayId StreamReplayID) {
+	var request GetMessageInfoRequestObject
+
+	request.SessionId = sessionId
+	request.StreamReplayId = streamReplayId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetMessageInfo(ctx, request.(GetMessageInfoRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetMessageInfo")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetMessageInfoResponseObject); ok {
+		if err := validResponse.VisitGetMessageInfoResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ReceiveMessage operation middleware
+func (sh *strictHandler) ReceiveMessage(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, streamReplayId StreamReplayID) {
+	var request ReceiveMessageRequestObject
+
+	request.SessionId = sessionId
+	request.StreamReplayId = streamReplayId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ReceiveMessage(ctx, request.(ReceiveMessageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReceiveMessage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ReceiveMessageResponseObject); ok {
+		if err := validResponse.VisitReceiveMessageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SendMessage operation middleware
+func (sh *strictHandler) SendMessage(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, streamReplayId StreamReplayID) {
+	var request SendMessageRequestObject
+
+	request.SessionId = sessionId
+	request.StreamReplayId = streamReplayId
+
+	request.Body = r.Body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SendMessage(ctx, request.(SendMessageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SendMessage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SendMessageResponseObject); ok {
+		if err := validResponse.VisitSendMessageResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

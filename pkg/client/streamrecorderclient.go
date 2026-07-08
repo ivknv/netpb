@@ -8,21 +8,21 @@ import (
 	recordapi "github.com/ivknv/netpb/pkg/api/openapi/record/client"
 )
 
-// High-level client keeps track of the conversation state during a record
+// High-level client keeps track of the stream state during a record
 // session.
-type ConversationRecorderClient struct {
+type StreamRecorderClient struct {
 	httpclient     *recordapi.ClientWithResponses
 	sessionID      int64
-	conversationID int64
+	streamID int64
 }
 
-// Begin recording a new message within the current conversation. ctx is the
+// Begin recording a new message within the current stream. ctx is the
 // context that will be passed to gRPC method calls. Sender is the peer that is
 // sending the data. Receiver is the peer that receives the data from the
 // sender peer.
 //
 // Returns a [MessageRecorderClient] instance.
-func (client *ConversationRecorderClient) CreateMessage(
+func (client *StreamRecorderClient) CreateMessage(
 	ctx context.Context,
 	sender string,
 	receiver string,
@@ -33,13 +33,13 @@ func (client *ConversationRecorderClient) CreateMessage(
 	resp, err := client.httpclient.CreateMessageWithResponse(
 		ctx,
 		client.sessionID,
-		client.conversationID,
+		client.streamID,
 		&params,
 		recordapi.CreateMessageJSONRequestBody(info),
 	)
 
 	if err != nil {
-		return nil, fmt.Errorf("ConversationRecorderClient.CreateMessage: %w: %w", ErrSession, err)
+		return nil, fmt.Errorf("StreamRecorderClient.CreateMessage: %w: %w", ErrSession, err)
 	}
 
 	if resp.JSON404 != nil {
@@ -55,7 +55,7 @@ func (client *ConversationRecorderClient) CreateMessage(
 		msgID = resp.JSON201.MessageId
 	} else {
 		return nil, fmt.Errorf(
-			"ConversationRecorderClient.CreateMessage: %w: got unexpected status code %v",
+			"StreamRecorderClient.CreateMessage: %w: got unexpected status code %v",
 			ErrSession,
 			resp.StatusCode(),
 		)
@@ -64,7 +64,7 @@ func (client *ConversationRecorderClient) CreateMessage(
 	msgRecorderClient := MessageRecorderClient{
 		httpclient:     client.httpclient,
 		sessionID:      client.sessionID,
-		conversationID: client.conversationID,
+		streamID: client.streamID,
 		msgID:         msgID,
 	}
 
@@ -73,16 +73,16 @@ func (client *ConversationRecorderClient) CreateMessage(
 	return &msgRecorderClient, nil
 }
 
-// End the conversation. This method must be called after the final message in the
-// conversation has been sent.
+// End the stream. This method must be called after the final message in the
+// stream has been sent.
 //
 // Possible error codes:
 //   - [ErrSessionNotFound] if the session is not active.
 //   - [ErrSession] on any other failure.
-func (client *ConversationRecorderClient) Finalize(ctx context.Context) error {
-	resp, err := client.httpclient.FinalizeConversationWithResponse(ctx, client.sessionID, client.conversationID)
+func (client *StreamRecorderClient) Finalize(ctx context.Context) error {
+	resp, err := client.httpclient.FinalizeStreamWithResponse(ctx, client.sessionID, client.streamID)
 	if err != nil {
-		return fmt.Errorf("ConversationRecorderClient.Finalize: %w: %w", ErrSession, err)
+		return fmt.Errorf("StreamRecorderClient.Finalize: %w: %w", ErrSession, err)
 	}
 
 	if resp.JSON404 != nil {
@@ -95,7 +95,7 @@ func (client *ConversationRecorderClient) Finalize(ctx context.Context) error {
 
 	if resp.StatusCode() != http.StatusNoContent {
 		return fmt.Errorf(
-			"ConversationRecorderClient.Finalize: %w: got unexpected status code %v",
+			"StreamRecorderClient.Finalize: %w: got unexpected status code %v",
 			ErrSession,
 			resp.StatusCode(),
 		)

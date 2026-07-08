@@ -13,20 +13,20 @@ import (
 )
 
 // [ReplaySession] manages the replay of a previously recorded session. It
-// opens a database and dispatches chunks to individual conversations in
+// opens a database and dispatches chunks to individual streams in
 // recorded sequence order.
 //
 // Use [OpenReplaySession] to create a session from a database file, then
-// [ReplaySession.BeginConversation] to create replay conversations. Each
-// conversation independently replays its send and receive messages.
+// [ReplaySession.BeginStream] to create replay streams. Each
+// stream independently replays its send and receive messages.
 //
 // Chunk dispatch runs in a background goroutine that reads chunks from the
-// database sequentially and feeds them into per-conversation channels. A
-// conversation blocks on its channel until its turn in the recorded
+// database sequentially and feeds them into per-stream channels. A
+// stream blocks on its channel until its turn in the recorded
 // sequence, which provides reordering tolerance.
 //
-// If any conversation encounters a terminal error, the session is cancelled
-// and all subsequent conversations fail. Use [ReplaySession.Cancel] to
+// If any stream encounters a terminal error, the session is cancelled
+// and all subsequent streams fail. Use [ReplaySession.Cancel] to
 // abort a session early, and [ReplaySession.Close] to release resources
 // after completion.
 //
@@ -44,7 +44,7 @@ type ReplaySession struct {
 	sequenceNumber int64
 	wg             sync.WaitGroup
 	done           bool
-	conversations  map[int64]*conversationReplayChunkStream
+	streams        map[int64]*streamReplayChunkSource
 	stallDeadline  *StallDeadline
 	logger         *slog.Logger
 
@@ -52,10 +52,10 @@ type ReplaySession struct {
 	// processed
 	ackCh chan int64
 
-	lastClaimedConversations conversationClaimCache
+	lastClaimedStreams streamReplayCache
 
-	lastConversationReplayID atomic.Int64
-	conversationReplays map[int64]*ConversationReplay
+	lastStreamReplayID atomic.Int64
+	streamReplays      map[int64]*StreamReplay
 }
 
 // Configuration for [ReplaySession].
@@ -73,8 +73,8 @@ type ReplaySessionConfig struct {
 // a valid SQLite URI (e.g., "file:/path/to/db?mode=ro").
 //
 // The session begins dispatching chunks in a background goroutine immediately.
-// Conversations created via [ReplaySession.BeginConversation] block on their
-// per-conversation channel until the dispatcher reaches their position in the
+// Streams created via [ReplaySession.BeginStream] block on their
+// per-stream channel until the dispatcher reaches their position in the
 // recorded sequence.
 //
 // The session is tied to parentCtx: if parentCtx is cancelled, the session is
@@ -111,16 +111,16 @@ func OpenReplaySession(
 	config.Logger.Info("Opened replay session", "dbPath", dbPath, "chunkSize", db.ChunkSize)
 
 	session := ReplaySession{
-		ctx:                      ctx,
-		cancel:                   cancel,
-		chunkdb:                  db,
-		tx:                       tx,
-		conversations:            make(map[int64]*conversationReplayChunkStream),
-		stallDeadline:            NewStallDeadline(config.StallTimeout, func() { cancel(ErrStall) }),
-		logger:                   config.Logger,
-		ackCh:                    make(chan int64),
-		lastClaimedConversations: newConversationClaimCache(),
-		conversationReplays:      make(map[int64]*ConversationReplay),
+		ctx:                ctx,
+		cancel:             cancel,
+		chunkdb:            db,
+		tx:                 tx,
+		streams:            make(map[int64]*streamReplayChunkSource),
+		stallDeadline:      NewStallDeadline(config.StallTimeout, func() { cancel(ErrStall) }),
+		logger:             config.Logger,
+		ackCh:              make(chan int64),
+		lastClaimedStreams: newStreamClaimCache(),
+		streamReplays:      make(map[int64]*StreamReplay),
 	}
 
 	session.wg.Go(session.dispatchLoop)
@@ -138,33 +138,33 @@ func (s *ReplaySession) Cancel(cause error) {
 	s.cancel(cause)
 }
 
-// Claim a chunk channel for a conversation associated with the passed chunk. Each
-// conversation's channel can be claimed only once. If successful, returns the
+// Claim a chunk channel for a stream associated with the passed chunk. Each
+// stream's channel can be claimed only once. If successful, returns the
 // chunk channel. If the channel has already been claimed, returns nil.
 //
-// The signature is used for keeping track of the last claimed conversation ID
+// The signature is used for keeping track of the last claimed stream ID
 // per signature. This is used for reducing the number of database queries due
-// to claim loop retries in [ConversationReplay]. It must be one of
+// to claim loop retries in [StreamReplay]. It must be one of
 // [database.OutgoingMessageSignature], [database.IncomingMessageSignature], or
 // [database.AnyMessageSignature].
-func (s *ReplaySession) ClaimConversation(signature any, chunk *database.Chunk) chan database.Chunk {
+func (s *ReplaySession) ClaimStream(signature any, chunk *database.Chunk) chan database.Chunk {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
-	conversation := s.getConversation(chunk.ConversationID)
+	stream := s.getStream(chunk.StreamID)
 
 	s.logger.Debug(
-		"Attempting to claim conversation",
-		"conversationID", chunk.ConversationID,
+		"Attempting to claim stream",
+		"streamID", chunk.StreamID,
 		"sender", chunk.Sender,
 		"receiver", chunk.Receiver,
 		"label", chunk.Label,
 	)
 
-	if conversation.IsInUse() {
+	if stream.IsInUse() {
 		s.logger.Debug(
-			"Conversation is already claimed",
-			"conversationID", chunk.ConversationID,
+			"Stream is already claimed",
+			"streamID", chunk.StreamID,
 			"sender", chunk.Sender,
 			"receiver", chunk.Receiver,
 			"label", chunk.Label,
@@ -173,19 +173,19 @@ func (s *ReplaySession) ClaimConversation(signature any, chunk *database.Chunk) 
 	}
 
 	s.logger.Debug(
-		"Successfully claimed conversation",
-		"conversationID", chunk.ConversationID,
+		"Successfully claimed stream",
+		"streamID", chunk.StreamID,
 		"sender", chunk.Sender,
 		"receiver", chunk.Receiver,
 		"label", chunk.Label,
 	)
 
-	conversation.SetInUse()
+	stream.SetInUse()
 
-	lastClaimedID := s.lastClaimedConversations.GetLastClaimedID(signature)
-	s.lastClaimedConversations.SetLastClaimedID(signature, max(lastClaimedID, chunk.ConversationID))
+	lastClaimedID := s.lastClaimedStreams.GetLastClaimedID(signature)
+	s.lastClaimedStreams.SetLastClaimedID(signature, max(lastClaimedID, chunk.StreamID))
 
-	return conversation.ChunkChannel()
+	return stream.ChunkChannel()
 }
 
 // Close the replay session, release its associated resources. If the session
@@ -196,7 +196,7 @@ func (s *ReplaySession) Close() error {
 	s.cancel(nil)
 	s.wg.Wait()
 
-	s.cleanupConversationReplays()
+	s.cleanupStreamReplays()
 
 	if s.tx != nil {
 		err := s.tx.Rollback()
@@ -233,9 +233,9 @@ func (s *ReplaySession) IsDone() bool {
 	return s.done
 }
 
-// Creates a new [ConversationReplay] instance for the given role pair. The
-// conversation begins in an idle state; call [ConversationReplay.BeginSend] or
-// [ConversationReplay.BeginRecv] to start the first message.
+// Creates a new [StreamReplay] instance for the given role pair. The
+// stream begins in an idle state; call [StreamReplay.BeginSend] or
+// [StreamReplay.BeginRecv] to start the first message.
 //
 // The clientRole and serverRole are opaque labels that must match the roles
 // used during recording. They will be used for matching by sender and receiver
@@ -245,16 +245,16 @@ func (s *ReplaySession) IsDone() bool {
 //   - [ErrNoMatchingMessage] when session is already done
 //   - any other context error
 //
-// On success, returns a new [ConversationReplay] instance.
-func (s *ReplaySession) BeginConversation(
+// On success, returns a new [StreamReplay] instance.
+func (s *ReplaySession) BeginStream(
 	clientRole string,
 	serverRole string,
 	label string,
-) (*ConversationReplay, error) {
-	conversationReplayID := s.lastConversationReplayID.Add(1)
+) (*StreamReplay, error) {
+	streamReplayID := s.lastStreamReplayID.Add(1)
 	s.logger.Debug(
-		"Starting a new conversation replay",
-		"conversationReplayID", conversationReplayID,
+		"Starting a new stream replay",
+		"streamReplayID", streamReplayID,
 		"clientRole", clientRole,
 		"serverRole", serverRole,
 		"label", label,
@@ -271,20 +271,20 @@ func (s *ReplaySession) BeginConversation(
 		return nil, fmt.Errorf("%w: session is already done", ErrNoMatchingMessage)
 	}
 
-	c := newConversationReplay(s, conversationReplayID, clientRole, serverRole, label)
-	s.conversationReplays[conversationReplayID] = c
+	c := newStreamReplay(s, streamReplayID, clientRole, serverRole, label)
+	s.streamReplays[streamReplayID] = c
 
 	return c, nil
 }
 
-// Retrieve a [ConversationReplay] instance that was previously created with
-// [ReplaySession.BeginConversation]. If there's no active instance with the
+// Retrieve a [StreamReplay] instance that was previously created with
+// [ReplaySession.BeginStream]. If there's no active instance with the
 // specified ID, returns nil.
-func (s *ReplaySession) GetConversationReplay(conversationReplayID int64) *ConversationReplay {
+func (s *ReplaySession) GetStreamReplay(streamReplayID int64) *StreamReplay {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
-	return s.conversationReplays[conversationReplayID]
+	return s.streamReplays[streamReplayID]
 }
 
 // Get sequence number of the last chunk that was retrieved from the database.
@@ -322,7 +322,7 @@ func (s *ReplaySession) dispatchLoop() {
 		}
 
 		s.stallDeadline.Stop()
-		s.cleanupConversations()
+		s.cleanupStreams()
 		s.cancel(nil)
 
 		s.logger.Info("Dispatch loop exited")
@@ -347,7 +347,7 @@ func (s *ReplaySession) dispatchLoop() {
 			s.logger.Debug(
 				"Next chunk",
 				"SequenceNumber", chunkOrError.Chunk.SequenceNumber,
-				"ConversationID", chunkOrError.Chunk.ConversationID,
+				"StreamID", chunkOrError.Chunk.StreamID,
 				"MsgID", chunkOrError.Chunk.MsgID,
 				"ChunkNumber", chunkOrError.Chunk.ChunkNumber,
 				"Sender", chunkOrError.Chunk.Sender,
@@ -355,14 +355,14 @@ func (s *ReplaySession) dispatchLoop() {
 				"Label", chunkOrError.Chunk.Label,
 			)
 
-			var conv *conversationReplayChunkStream
+			var stream *streamReplayChunkSource
 
 			func() {
 				s.mutex.Lock()
 				defer s.mutex.Unlock()
 
 				s.sequenceNumber = chunkOrError.Chunk.SequenceNumber
-				conv = s.getConversation(chunkOrError.Chunk.ConversationID)
+				stream = s.getStream(chunkOrError.Chunk.StreamID)
 			}()
 
 			// We reset the stall deadline every time there's progress in
@@ -372,7 +372,7 @@ func (s *ReplaySession) dispatchLoop() {
 			s.stallDeadline.Heartbeat()
 
 			select {
-			case conv.ChunkChannel() <- *chunkOrError.Chunk:
+			case stream.ChunkChannel() <- *chunkOrError.Chunk:
 			case <-s.Context().Done():
 				s.logger.Info("Dispatch loop: context canceled", "cause", context.Cause(s.Context()))
 				return
@@ -399,8 +399,8 @@ func (s *ReplaySession) dispatchLoop() {
 				return
 			}
 
-			if chunkOrError.Chunk.EndOfConversation {
-				s.closeAndDeleteConversation(chunkOrError.Chunk.ConversationID)
+			if chunkOrError.Chunk.EndOfStream {
+				s.closeAndDeleteStream(chunkOrError.Chunk.StreamID)
 			}
 		}
 	}
@@ -410,65 +410,65 @@ func (s *ReplaySession) getAckChannel() chan<- int64 {
 	return s.ackCh
 }
 
-func (s *ReplaySession) getConversation(conversationID int64) *conversationReplayChunkStream {
-	conversation, ok := s.conversations[conversationID]
+func (s *ReplaySession) getStream(streamID int64) *streamReplayChunkSource {
+	stream, ok := s.streams[streamID]
 	if !ok {
-		conversation = newConversationReplayChunkStream()
-		s.conversations[conversationID] = conversation
+		stream = newStreamReplayChunkStream()
+		s.streams[streamID] = stream
 	}
 
-	return conversation
+	return stream
 }
 
-func (s *ReplaySession) closeAndDeleteConversation(conversationID int64) {
+func (s *ReplaySession) closeAndDeleteStream(streamID int64) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
-	s.conversations[conversationID].Close()
-	delete(s.conversations, conversationID)
+	s.streams[streamID].Close()
+	delete(s.streams, streamID)
 
-	s.logger.Debug("Closed conversation", "ConversationID", conversationID)
+	s.logger.Debug("Closed stream", "StreamID", streamID)
 }
 
-func (s *ReplaySession) cleanupConversations() {
-	s.logger.Debug("Cleaning up conversations")
+func (s *ReplaySession) cleanupStreams() {
+	s.logger.Debug("Cleaning up streams")
 
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
-	for conversationID, chunkStream := range s.conversations {
+	for streamID, chunkStream := range s.streams {
 		chunkStream.Close()
-		delete(s.conversations, conversationID)
+		delete(s.streams, streamID)
 	}
 }
 
-func (s *ReplaySession) deleteConversationReplay(conversationReplayID int64) {
+func (s *ReplaySession) deleteStreamReplay(streamReplayID int64) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
-	delete(s.conversationReplays, conversationReplayID)
+	delete(s.streamReplays, streamReplayID)
 }
 
-func (s *ReplaySession) cleanupConversationReplays() {
-	s.logger.Debug("Cleaning up conversation replays")
+func (s *ReplaySession) cleanupStreamReplays() {
+	s.logger.Debug("Cleaning up stream replays")
 
 	for {
-		conversationReplays := make([]*ConversationReplay, 0)
+		streamReplays := make([]*StreamReplay, 0)
 
 		func() {
 			s.mutex.Lock()
 			defer s.mutex.Unlock()
 
-			for _, conversationReplay := range s.conversationReplays {
-				conversationReplays = append(conversationReplays, conversationReplay)
+			for _, streamReplay := range s.streamReplays {
+				streamReplays = append(streamReplays, streamReplay)
 			}
 		}()
 
-		for _, conversationReplay := range conversationReplays {
-			_ = conversationReplay.Close()
+		for _, streamReplay := range streamReplays {
+			_ = streamReplay.Close()
 		}
 
-		if len(conversationReplays) == 0 {
+		if len(streamReplays) == 0 {
 			break
 		}
 	}
@@ -499,11 +499,11 @@ func (s *ReplaySession) matchIncomingMsg(sig database.IncomingMessageSignature) 
 
 		sig.MinSequenceNumber = s.sequenceNumber
 
-		lastClaimedID := s.lastClaimedConversations.GetLastClaimedID(sig)
-		sig.MinConversationID = max(sig.MinConversationID, lastClaimedID + 1)
+		lastClaimedID := s.lastClaimedStreams.GetLastClaimedID(sig)
+		sig.MinStreamID = max(sig.MinStreamID, lastClaimedID+1)
 
-		if lastClaimedID > 0 && sig.MinConversationID == lastClaimedID + 1 {
-			s.logger.Debug("matchIncomingMsg(): used claim cache", "minConversationID", sig.MinConversationID)
+		if lastClaimedID > 0 && sig.MinStreamID == lastClaimedID+1 {
+			s.logger.Debug("matchIncomingMsg(): used claim cache", "minStreamID", sig.MinStreamID)
 		}
 	}()
 
@@ -526,12 +526,12 @@ func (s *ReplaySession) matchIncomingMsg(sig database.IncomingMessageSignature) 
 		s.logger.Debug(
 			"Found matching incoming message",
 			"MinSequenceNumber", sig.MinSequenceNumber,
-			"MinConversationID", sig.MinConversationID,
+			"MinStreamID", sig.MinStreamID,
 			"Sender", sig.Sender,
 			"Receiver", sig.Receiver,
 			"Label", sig.Label,
 			"SequenceNumber", chunk.SequenceNumber,
-			"ConversationID", chunk.ConversationID,
+			"StreamID", chunk.StreamID,
 			"MsgID", chunk.MsgID,
 			"HashSoFar", chunk.HashSoFar,
 		)
@@ -541,7 +541,7 @@ func (s *ReplaySession) matchIncomingMsg(sig database.IncomingMessageSignature) 
 	s.logger.Debug(
 		"No matching incoming message was found",
 		"MinSequenceNumber", sig.MinSequenceNumber,
-		"MinConversationID", sig.MinConversationID,
+		"MinStreamID", sig.MinStreamID,
 		"Sender", sig.Sender,
 		"Receiver", sig.Receiver,
 		"Label", sig.Label,
@@ -557,11 +557,11 @@ func (s *ReplaySession) matchAnyMsg(sig database.AnyMessageSignature) (*database
 
 		sig.MinSequenceNumber = s.sequenceNumber
 
-		lastClaimedID := s.lastClaimedConversations.GetLastClaimedID(sig)
-		sig.MinConversationID = max(sig.MinConversationID, lastClaimedID + 1)
+		lastClaimedID := s.lastClaimedStreams.GetLastClaimedID(sig)
+		sig.MinStreamID = max(sig.MinStreamID, lastClaimedID+1)
 
-		if lastClaimedID > 0 && sig.MinConversationID == lastClaimedID + 1 {
-			s.logger.Debug("matchAnyMsg(): used claim cache", "minConversationID", sig.MinConversationID)
+		if lastClaimedID > 0 && sig.MinStreamID == lastClaimedID+1 {
+			s.logger.Debug("matchAnyMsg(): used claim cache", "minStreamID", sig.MinStreamID)
 		}
 	}()
 
@@ -584,12 +584,12 @@ func (s *ReplaySession) matchAnyMsg(sig database.AnyMessageSignature) (*database
 		s.logger.Debug(
 			"Found matching message",
 			"MinSequenceNumber", sig.MinSequenceNumber,
-			"MinConversationID", sig.MinConversationID,
+			"MinStreamID", sig.MinStreamID,
 			"ServerRole", sig.ServerRole,
 			"AgentRole", sig.AgentRole,
 			"Label", sig.Label,
 			"SequenceNumber", chunk.SequenceNumber,
-			"ConversationID", chunk.ConversationID,
+			"StreamID", chunk.StreamID,
 			"MsgID", chunk.MsgID,
 			"HashSoFar", chunk.HashSoFar,
 		)
@@ -599,7 +599,7 @@ func (s *ReplaySession) matchAnyMsg(sig database.AnyMessageSignature) (*database
 	s.logger.Debug(
 		"No matching message was found",
 		"MinSequenceNumber", sig.MinSequenceNumber,
-		"MinConversationID", sig.MinConversationID,
+		"MinStreamID", sig.MinStreamID,
 		"ServerRole", sig.ServerRole,
 		"AgentRole", sig.AgentRole,
 		"Label", sig.Label,
@@ -613,20 +613,20 @@ func (s *ReplaySession) matchOutgoingMsg(sig database.OutgoingMessageSignature) 
 		s.mutex.Lock()
 		defer s.mutex.Unlock()
 
-		lastClaimedID := s.lastClaimedConversations.GetLastClaimedID(sig)
+		lastClaimedID := s.lastClaimedStreams.GetLastClaimedID(sig)
 
 		sig.MinSequenceNumber = max(sig.MinSequenceNumber, s.sequenceNumber)
-		sig.MinConversationID = max(sig.MinConversationID, lastClaimedID + 1)
+		sig.MinStreamID = max(sig.MinStreamID, lastClaimedID+1)
 
-		if lastClaimedID > 0 && sig.MinConversationID == lastClaimedID + 1 {
-			s.logger.Debug("matchOutgoingMsg(): used claim cache", "minConversationID", sig.MinConversationID)
+		if lastClaimedID > 0 && sig.MinStreamID == lastClaimedID+1 {
+			s.logger.Debug("matchOutgoingMsg(): used claim cache", "minStreamID", sig.MinStreamID)
 		}
 	}()
 
 	s.logger.Debug(
 		"Matching an outgoing message",
 		"MinSequenceNumber", sig.MinSequenceNumber,
-		"MinConversationID", sig.MinConversationID,
+		"MinStreamID", sig.MinStreamID,
 		"Sender", sig.Sender,
 		"Receiver", sig.Receiver,
 		"Label", sig.Label,
@@ -645,7 +645,7 @@ func (s *ReplaySession) matchOutgoingMsg(sig database.OutgoingMessageSignature) 
 		s.logger.Debug(
 			"Found a matching outgoing message",
 			"MinSequenceNumber", sig.MinSequenceNumber,
-			"MinConversationID", sig.MinConversationID,
+			"MinStreamID", sig.MinStreamID,
 			"Sender", sig.Sender,
 			"Receiver", sig.Receiver,
 			"Label", sig.Label,
@@ -653,7 +653,7 @@ func (s *ReplaySession) matchOutgoingMsg(sig database.OutgoingMessageSignature) 
 			"HashSoFar", sig.HashSoFar,
 			"Final", sig.Final,
 			"SequenceNumber", chunk.SequenceNumber,
-			"ConversationID", chunk.ConversationID,
+			"StreamID", chunk.StreamID,
 			"MsgID", chunk.MsgID,
 		)
 	} else {
@@ -661,7 +661,7 @@ func (s *ReplaySession) matchOutgoingMsg(sig database.OutgoingMessageSignature) 
 			"Could not match outgoing message",
 			"err", err,
 			"MinSequenceNumber", sig.MinSequenceNumber,
-			"MinConversationID", sig.MinConversationID,
+			"MinStreamID", sig.MinStreamID,
 			"Sender", sig.Sender,
 			"Receiver", sig.Receiver,
 			"Label", sig.Label,
@@ -678,33 +678,33 @@ func (s *ReplaySession) matchOutgoingMsg(sig database.OutgoingMessageSignature) 
 	return chunk, err
 }
 
-type conversationReplayChunkStream struct {
+type streamReplayChunkSource struct {
 	chunkCh       chan database.Chunk
 	chunkChClosed bool
 	inUse         bool
 }
 
-func newConversationReplayChunkStream() *conversationReplayChunkStream {
-	return &conversationReplayChunkStream{
+func newStreamReplayChunkStream() *streamReplayChunkSource {
+	return &streamReplayChunkSource{
 		chunkCh: make(chan database.Chunk),
 	}
 }
 
-func (s *conversationReplayChunkStream) ChunkChannel() chan database.Chunk {
+func (s *streamReplayChunkSource) ChunkChannel() chan database.Chunk {
 	return s.chunkCh
 }
 
-func (s *conversationReplayChunkStream) Close() {
+func (s *streamReplayChunkSource) Close() {
 	if !s.chunkChClosed {
 		close(s.chunkCh)
 		s.chunkChClosed = true
 	}
 }
 
-func (s *conversationReplayChunkStream) IsInUse() bool {
+func (s *streamReplayChunkSource) IsInUse() bool {
 	return s.inUse
 }
 
-func (s *conversationReplayChunkStream) SetInUse() {
+func (s *streamReplayChunkSource) SetInUse() {
 	s.inUse = true
 }

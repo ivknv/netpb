@@ -121,7 +121,7 @@ func (w *MessageWriter) flush(final bool) error {
 	}
 
 	err := w.output.WriteChunk(database.Chunk{
-		ConversationID:      w.msgHeaders.ConversationID,
+		StreamID:      w.msgHeaders.StreamID,
 		MsgID:               w.msgHeaders.MsgID,
 		ChunkNumber:         chunkNumber,
 		Sender:              w.msgHeaders.Sender,

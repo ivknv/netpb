@@ -10,7 +10,7 @@ import (
 	"github.com/ivknv/netpb/pkg/database"
 )
 
-type conversationReplaySendSide struct {
+type streamReplaySendSide struct {
 	mutex       sync.Mutex
 	buf         *bytes.Buffer
 	sendMatcher *OutgoingMessageMatcher
@@ -27,18 +27,18 @@ type conversationReplaySendSide struct {
 	onMatch func(chan database.Chunk)
 }
 
-func (s *conversationReplaySendSide) IsActive() bool {
+func (s *streamReplaySendSide) IsActive() bool {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
 	return s.isActiveUnsafe()
 }
 
-func (s *conversationReplaySendSide) isActiveUnsafe() bool {
+func (s *streamReplaySendSide) isActiveUnsafe() bool {
 	return s.sendMatcher != nil || s.buf.Len() > 0 || (s.nextChunk != nil && s.nextChunk.Sender == s.clientRole)
 }
 
-func (s *conversationReplaySendSide) Begin() error {
+func (s *streamReplaySendSide) Begin() error {
 	matcher := s.session.makeOutgoingMessageMatcher(s.clientRole, s.serverRole, s.label)
 
 	s.mutex.Lock()
@@ -46,7 +46,7 @@ func (s *conversationReplaySendSide) Begin() error {
 	s.mutex.Unlock()
 
 	s.logger.Debug(
-		"Matching conversation by initial outgoing message",
+		"Matching stream by initial outgoing message",
 		"clientRole", s.clientRole,
 		"serverRole", s.serverRole,
 		"label", s.label,
@@ -55,7 +55,7 @@ func (s *conversationReplaySendSide) Begin() error {
 	return nil
 }
 
-func (s *conversationReplaySendSide) Close() error {
+func (s *streamReplaySendSide) Close() error {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
@@ -64,7 +64,7 @@ func (s *conversationReplaySendSide) Close() error {
 	return nil
 }
 
-func (s *conversationReplaySendSide) writeMatchPhase(buf []byte) (int, *database.Chunk, error) {
+func (s *streamReplaySendSide) writeMatchPhase(buf []byte) (int, *database.Chunk, error) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
@@ -85,7 +85,7 @@ func (s *conversationReplaySendSide) writeMatchPhase(buf []byte) (int, *database
 	matcher := s.sendMatcher
 
 	for {
-		// We have to identify the conversation based on sent data chunks first.
+		// We have to identify the stream based on sent data chunks first.
 		n, err := matcher.Write(buf)
 		offset += n
 		buf = buf[n:]
@@ -94,12 +94,12 @@ func (s *conversationReplaySendSide) writeMatchPhase(buf []byte) (int, *database
 			return offset, nil, err
 		}
 
-		chunkCh := s.session.ClaimConversation(matcher.Signature(false), matcher.MatchingChunk())
+		chunkCh := s.session.ClaimStream(matcher.Signature(false), matcher.MatchingChunk())
 		if chunkCh == nil {
 			s.logger.Debug(
-				"Retrying outgoing message match due to conflict (conversation already claimed)",
+				"Retrying outgoing message match due to conflict (stream already claimed)",
 				"SequenceNumber", matcher.MatchingChunk().SequenceNumber,
-				"ConversationID", matcher.MatchingChunk().ConversationID,
+				"StreamID", matcher.MatchingChunk().StreamID,
 				"MsgID", matcher.MatchingChunk().MsgID,
 				"ChunkNumber", matcher.MatchingChunk().ChunkNumber,
 				"Sender", matcher.MatchingChunk().Sender,
@@ -108,7 +108,7 @@ func (s *conversationReplaySendSide) writeMatchPhase(buf []byte) (int, *database
 				"clientRole", s.clientRole,
 				"serverRole", s.serverRole,
 			)
-			matcher.SetMinConversationID(matcher.MatchingChunk().ConversationID + 1)
+			matcher.SetMinStreamID(matcher.MatchingChunk().StreamID + 1)
 			matcher.ResetMatch()
 
 			err = matcher.Match(false)
@@ -124,7 +124,7 @@ func (s *conversationReplaySendSide) writeMatchPhase(buf []byte) (int, *database
 	s.logger.Debug(
 		"Outgoing message successfully matched",
 		"SequenceNumber", matcher.MatchingChunk().SequenceNumber,
-		"ConversationID", matcher.MatchingChunk().ConversationID,
+		"StreamID", matcher.MatchingChunk().StreamID,
 		"MsgID", matcher.MatchingChunk().MsgID,
 		"ChunkNumber", matcher.MatchingChunk().ChunkNumber,
 		"Sender", matcher.MatchingChunk().Sender,
@@ -139,7 +139,7 @@ func (s *conversationReplaySendSide) writeMatchPhase(buf []byte) (int, *database
 	return offset, matcher.MatchingChunk(), nil
 }
 
-func (s *conversationReplaySendSide) Write(buf []byte) (int, error) {
+func (s *streamReplaySendSide) Write(buf []byte) (int, error) {
 	// An extra guard just to be sure nothing weird happens when buf is empty
 	if len(buf) == 0 {
 		return 0, nil
@@ -171,11 +171,11 @@ func (s *conversationReplaySendSide) Write(buf []byte) (int, error) {
 	return offset, s.checkSentChunks(false)
 }
 
-func (s *conversationReplaySendSide) OnPostMatchPhase(sequenceNumber int64) error {
+func (s *streamReplaySendSide) OnPostMatchPhase(sequenceNumber int64) error {
 	return s.skipToMatchingChunk(sequenceNumber)
 }
 
-func (s *conversationReplaySendSide) finalizeWriteMatchPhase() (*database.Chunk, error) {
+func (s *streamReplaySendSide) finalizeWriteMatchPhase() (*database.Chunk, error) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
@@ -194,12 +194,12 @@ func (s *conversationReplaySendSide) finalizeWriteMatchPhase() (*database.Chunk,
 			return nil, err
 		}
 
-		chunkCh := s.session.ClaimConversation(matcher.Signature(true), matcher.MatchingChunk())
+		chunkCh := s.session.ClaimStream(matcher.Signature(true), matcher.MatchingChunk())
 		if chunkCh == nil {
 			s.logger.Debug(
-				"Retrying outgoing message match due to conflict (conversation already claimed)",
+				"Retrying outgoing message match due to conflict (stream already claimed)",
 				"SequenceNumber", matcher.MatchingChunk().SequenceNumber,
-				"ConversationID", matcher.MatchingChunk().ConversationID,
+				"StreamID", matcher.MatchingChunk().StreamID,
 				"MsgID", matcher.MatchingChunk().MsgID,
 				"ChunkNumber", matcher.MatchingChunk().ChunkNumber,
 				"Sender", matcher.MatchingChunk().Sender,
@@ -209,7 +209,7 @@ func (s *conversationReplaySendSide) finalizeWriteMatchPhase() (*database.Chunk,
 				"serverRole", s.serverRole,
 			)
 
-			matcher.SetMinConversationID(matcher.MatchingChunk().ConversationID + 1)
+			matcher.SetMinStreamID(matcher.MatchingChunk().StreamID + 1)
 			matcher.ResetMatch()
 		} else {
 			s.onMatch(chunkCh)
@@ -220,7 +220,7 @@ func (s *conversationReplaySendSide) finalizeWriteMatchPhase() (*database.Chunk,
 	s.logger.Debug(
 		"Outgoing message successfully matched",
 		"SequenceNumber", matcher.MatchingChunk().SequenceNumber,
-		"ConversationID", matcher.MatchingChunk().ConversationID,
+		"StreamID", matcher.MatchingChunk().StreamID,
 		"MsgID", matcher.MatchingChunk().MsgID,
 		"ChunkNumber", matcher.MatchingChunk().ChunkNumber,
 		"Sender", matcher.MatchingChunk().Sender,
@@ -235,7 +235,7 @@ func (s *conversationReplaySendSide) finalizeWriteMatchPhase() (*database.Chunk,
 	return matcher.MatchingChunk(), nil
 }
 
-func (s *conversationReplaySendSide) FinalizeWrite() error {
+func (s *streamReplaySendSide) FinalizeWrite() error {
 	matchingChunk, err := s.finalizeWriteMatchPhase()
 	if err != nil {
 		return err
@@ -250,7 +250,7 @@ func (s *conversationReplaySendSide) FinalizeWrite() error {
 	return s.checkSentChunks(true)
 }
 
-func (s *conversationReplaySendSide) skipToMatchingChunk(sequenceNumber int64) error {
+func (s *streamReplaySendSide) skipToMatchingChunk(sequenceNumber int64) error {
 	s.logger.Debug("Skipping to matching chunk", "sequenceNumber", sequenceNumber)
 
 	for {
@@ -267,7 +267,7 @@ func (s *conversationReplaySendSide) skipToMatchingChunk(sequenceNumber int64) e
 	return nil
 }
 
-func (s *conversationReplaySendSide) checkSentChunks(finalize bool) error {
+func (s *streamReplaySendSide) checkSentChunks(finalize bool) error {
 	for {
 		bufLen, nextChunk, loopCondition := func() (int, *database.Chunk, bool) {
 			s.mutex.Lock()
@@ -342,7 +342,7 @@ func (s *conversationReplaySendSide) checkSentChunks(finalize bool) error {
 	return nil
 }
 
-func (s *conversationReplaySendSide) AcceptChunk(chunk *database.Chunk) {
+func (s *streamReplaySendSide) AcceptChunk(chunk *database.Chunk) {
 	if chunk != nil {
 		s.logger.Debug("Accepting chunk", "sequenceNumber", chunk.SequenceNumber)
 	} else {
@@ -355,7 +355,7 @@ func (s *conversationReplaySendSide) AcceptChunk(chunk *database.Chunk) {
 	s.nextChunk = chunk
 }
 
-func (s *conversationReplaySendSide) AckChunk() error {
+func (s *streamReplaySendSide) AckChunk() error {
 	s.mutex.Lock()
 	lastChunk := s.nextChunk
 	s.mutex.Unlock()

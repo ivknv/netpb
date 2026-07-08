@@ -5,22 +5,22 @@ package common
 
 // Defines values for ErrorCode.
 const (
-	BadRequest                   ErrorCode = "BadRequest"
-	CannotOpenPlaybook           ErrorCode = "CannotOpenPlaybook"
-	ConflictError                ErrorCode = "ConflictError"
-	ConversationNotFound         ErrorCode = "ConversationNotFound"
-	InvalidPlaybookFilename      ErrorCode = "InvalidPlaybookFilename"
-	MessageIsFinalizedError      ErrorCode = "MessageIsFinalizedError"
-	MessageMismatch              ErrorCode = "MessageMismatch"
-	MessageNotFound              ErrorCode = "MessageNotFound"
-	NoMatchingMessage            ErrorCode = "NoMatchingMessage"
-	RecordingFailed              ErrorCode = "RecordingFailed"
-	ReplayFailed                 ErrorCode = "ReplayFailed"
-	ReplaySessionStalled         ErrorCode = "ReplaySessionStalled"
-	SessionNotDone               ErrorCode = "SessionNotDone"
-	SessionNotFound              ErrorCode = "SessionNotFound"
-	UnfinishedConversationsError ErrorCode = "UnfinishedConversationsError"
-	UnfinishedMessageError       ErrorCode = "UnfinishedMessageError"
+	BadRequest              ErrorCode = "BadRequest"
+	CannotOpenPlaybook      ErrorCode = "CannotOpenPlaybook"
+	ConflictError           ErrorCode = "ConflictError"
+	InvalidPlaybookFilename ErrorCode = "InvalidPlaybookFilename"
+	MessageIsFinalizedError ErrorCode = "MessageIsFinalizedError"
+	MessageMismatch         ErrorCode = "MessageMismatch"
+	MessageNotFound         ErrorCode = "MessageNotFound"
+	NoMatchingMessage       ErrorCode = "NoMatchingMessage"
+	RecordingFailed         ErrorCode = "RecordingFailed"
+	ReplayFailed            ErrorCode = "ReplayFailed"
+	ReplaySessionStalled    ErrorCode = "ReplaySessionStalled"
+	SessionNotDone          ErrorCode = "SessionNotDone"
+	SessionNotFound         ErrorCode = "SessionNotFound"
+	StreamNotFound          ErrorCode = "StreamNotFound"
+	UnfinishedMessageError  ErrorCode = "UnfinishedMessageError"
+	UnfinishedStreamsError  ErrorCode = "UnfinishedStreamsError"
 )
 
 // Valid indicates whether the value is a known member of the ErrorCode enum.
@@ -31,8 +31,6 @@ func (e ErrorCode) Valid() bool {
 	case CannotOpenPlaybook:
 		return true
 	case ConflictError:
-		return true
-	case ConversationNotFound:
 		return true
 	case InvalidPlaybookFilename:
 		return true
@@ -54,21 +52,16 @@ func (e ErrorCode) Valid() bool {
 		return true
 	case SessionNotFound:
 		return true
-	case UnfinishedConversationsError:
+	case StreamNotFound:
 		return true
 	case UnfinishedMessageError:
+		return true
+	case UnfinishedStreamsError:
 		return true
 	default:
 		return false
 	}
 }
-
-// ConversationID Conversation ID
-type ConversationID = int64
-
-// ConversationLabel Conversation label. This is used as an additional parameter for
-// matching conversations during replay.
-type ConversationLabel = string
 
 // Error Object that contains an error code and description
 type Error struct {
@@ -89,3 +82,10 @@ type PeerName = string
 
 // SessionID Session ID
 type SessionID = int64
+
+// StreamID Stream ID
+type StreamID = int64
+
+// StreamLabel Stream label. This is used as an additional parameter for
+// matching streams during replay.
+type StreamLabel = string

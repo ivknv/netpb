@@ -13,8 +13,8 @@ components:
       minimum: 1
       example: 3
 
-    ConversationID:
-      description: Conversation ID
+    StreamID:
+      description: Stream ID
       type: integer
       format: int64
       minimum: 1
@@ -54,10 +54,10 @@ components:
             convention is arbitrary.
           value: http-client-my-app-1
 
-    ConversationLabel:
+    StreamLabel:
       description: |
-        Conversation label. This is used as an additional parameter for
-        matching conversations during replay.
+        Stream label. This is used as an additional parameter for
+        matching streams during replay.
       type: string
       minLength: 0
       maxLength: 1024
@@ -82,11 +82,11 @@ components:
             - ReplaySessionStalled
             - ReplayFailed
             - CannotOpenPlaybook
-            - ConversationNotFound
+            - StreamNotFound
             - MessageNotFound
             - ConflictError
             - UnfinishedMessageError
-            - UnfinishedConversationsError
+            - UnfinishedStreamsError
             - MessageIsFinalizedError
             - RecordingFailed
       example:

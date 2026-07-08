@@ -39,7 +39,7 @@ func TestChunkWriter(t *testing.T) {
 		{
 			name: "Test 1",
 			msgHeaders: MessageHeaders{
-				ConversationID: 1,
+				StreamID: 1,
 				MsgID:         1,
 				Sender:         "client",
 				Receiver:       "server",
@@ -50,7 +50,7 @@ func TestChunkWriter(t *testing.T) {
 			expectedChunks: []database.Chunk{
 				{
 					SequenceNumber: 1,
-					ConversationID: 1,
+					StreamID: 1,
 					MsgID:         1,
 					ChunkNumber:    0,
 					Sender:         "client",
@@ -62,7 +62,7 @@ func TestChunkWriter(t *testing.T) {
 				},
 				{
 					SequenceNumber: 2,
-					ConversationID: 1,
+					StreamID: 1,
 					MsgID:         1,
 					ChunkNumber:    1,
 					Sender:         "client",
@@ -74,7 +74,7 @@ func TestChunkWriter(t *testing.T) {
 				},
 				{
 					SequenceNumber: 3,
-					ConversationID: 1,
+					StreamID: 1,
 					MsgID:         1,
 					ChunkNumber:    2,
 					Sender:         "client",
@@ -86,7 +86,7 @@ func TestChunkWriter(t *testing.T) {
 				},
 				{
 					SequenceNumber: 4,
-					ConversationID: 1,
+					StreamID: 1,
 					MsgID:         1,
 					ChunkNumber:    3,
 					Sender:         "client",
@@ -98,7 +98,7 @@ func TestChunkWriter(t *testing.T) {
 				},
 				{
 					SequenceNumber: 5,
-					ConversationID: 1,
+					StreamID: 1,
 					MsgID:         1,
 					ChunkNumber:    4,
 					Sender:         "client",
@@ -113,7 +113,7 @@ func TestChunkWriter(t *testing.T) {
 		{
 			name: "Test 2",
 			msgHeaders: MessageHeaders{
-				ConversationID: 1,
+				StreamID: 1,
 				MsgID:         1,
 				Sender:         "client",
 				Receiver:       "server",
@@ -126,7 +126,7 @@ func TestChunkWriter(t *testing.T) {
 			expectedChunks: []database.Chunk{
 				{
 					SequenceNumber: 1,
-					ConversationID: 1,
+					StreamID: 1,
 					MsgID:         1,
 					ChunkNumber:    0,
 					Sender:         "client",
@@ -140,7 +140,7 @@ func TestChunkWriter(t *testing.T) {
 				},
 				{
 					SequenceNumber: 2,
-					ConversationID: 1,
+					StreamID: 1,
 					MsgID:         1,
 					ChunkNumber:    1,
 					Sender:         "client",
@@ -153,7 +153,7 @@ func TestChunkWriter(t *testing.T) {
 				},
 				{
 					SequenceNumber: 3,
-					ConversationID: 1,
+					StreamID: 1,
 					MsgID:         1,
 					ChunkNumber:    2,
 					Sender:         "client",
@@ -166,7 +166,7 @@ func TestChunkWriter(t *testing.T) {
 				},
 				{
 					SequenceNumber: 4,
-					ConversationID: 1,
+					StreamID: 1,
 					MsgID:         1,
 					ChunkNumber:    3,
 					Sender:         "client",
@@ -179,7 +179,7 @@ func TestChunkWriter(t *testing.T) {
 				},
 				{
 					SequenceNumber: 5,
-					ConversationID: 1,
+					StreamID: 1,
 					MsgID:         1,
 					ChunkNumber:    4,
 					Sender:         "client",

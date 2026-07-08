@@ -137,13 +137,13 @@ func (s *recordServer) SavePlaybook(
 	return recordapi.SavePlaybook204Response{}, nil
 }
 
-func (s *recordServer) StartConversation(
+func (s *recordServer) StartStream(
 	ctx context.Context,
-	req recordapi.StartConversationRequestObject,
-) (recordapi.StartConversationResponseObject, error) {
+	req recordapi.StartStreamRequestObject,
+) (recordapi.StartStreamResponseObject, error) {
 	session := s.getSession(req.SessionId)
 	if session == nil {
-		return recordapi.StartConversation404JSONResponse{
+		return recordapi.StartStream404JSONResponse{
 			Code:    commonapi.SessionNotFound,
 			Message: "No active recording session found with the requested ID",
 		}, nil
@@ -154,41 +154,41 @@ func (s *recordServer) StartConversation(
 		label = *req.Params.Label
 	}
 
-	conversation := session.StartNewConversation(label)
+	stream := session.StartNewStream(label)
 
-	return recordapi.StartConversation201JSONResponse{ConversationId: conversation.ID()}, nil
+	return recordapi.StartStream201JSONResponse{StreamId: stream.ID()}, nil
 }
 
-func (s *recordServer) FinalizeConversation(
+func (s *recordServer) FinalizeStream(
 	ctx context.Context,
-	req recordapi.FinalizeConversationRequestObject,
-) (recordapi.FinalizeConversationResponseObject, error) {
+	req recordapi.FinalizeStreamRequestObject,
+) (recordapi.FinalizeStreamResponseObject, error) {
 	session := s.getSession(req.SessionId)
 	if session == nil {
-		return recordapi.FinalizeConversation404JSONResponse{
+		return recordapi.FinalizeStream404JSONResponse{
 			Code:    commonapi.SessionNotFound,
 			Message: "No active recording session found with the requested ID",
 		}, nil
 	}
 
-	conversation := session.GetConversation(req.ConversationId)
-	if conversation == nil {
-		return recordapi.FinalizeConversation404JSONResponse{
-			Code:    commonapi.ConversationNotFound,
-			Message: "No active conversation found with the requested ID",
+	stream := session.GetStream(req.StreamId)
+	if stream == nil {
+		return recordapi.FinalizeStream404JSONResponse{
+			Code:    commonapi.StreamNotFound,
+			Message: "No active stream found with the requested ID",
 		}, nil
 	}
 
-	err := conversation.Finalize()
+	err := stream.Finalize()
 	if err != nil {
 		if record.IsRecordError(err) {
-			return recordapi.FinalizeConversation409JSONResponse(convertRecordError(err)), nil
+			return recordapi.FinalizeStream409JSONResponse(convertRecordError(err)), nil
 		}
 
 		return nil, err
 	}
 
-	return recordapi.FinalizeConversation204Response{}, nil
+	return recordapi.FinalizeStream204Response{}, nil
 }
 
 func (s *recordServer) CreateMessage(
@@ -203,11 +203,11 @@ func (s *recordServer) CreateMessage(
 		}, nil
 	}
 
-	conversation := session.GetConversation(req.ConversationId)
-	if conversation == nil {
+	stream := session.GetStream(req.StreamId)
+	if stream == nil {
 		return recordapi.CreateMessage404JSONResponse{
-			Code:    commonapi.ConversationNotFound,
-			Message: "No active conversation found with the requested ID",
+			Code:    commonapi.StreamNotFound,
+			Message: "No active stream found with the requested ID",
 		}, nil
 	}
 
@@ -216,7 +216,7 @@ func (s *recordServer) CreateMessage(
 		return nil, err
 	}
 
-	message, err := conversation.StartNewMessage(req.Params.Sender, req.Params.Receiver, string(info))
+	message, err := stream.StartNewMessage(req.Params.Sender, req.Params.Receiver, string(info))
 	if err != nil {
 		if record.IsRecordError(err) {
 			return recordapi.CreateMessage409JSONResponse(convertRecordError(err)), nil
@@ -240,15 +240,15 @@ func (s *recordServer) PutMessage(
 		}, nil
 	}
 
-	conversation := session.GetConversation(req.ConversationId)
-	if conversation == nil {
+	stream := session.GetStream(req.StreamId)
+	if stream == nil {
 		return recordapi.PutMessage404JSONResponse{
-			Code:    commonapi.ConversationNotFound,
-			Message: "No active conversation found with the requested ID",
+			Code:    commonapi.StreamNotFound,
+			Message: "No active stream found with the requested ID",
 		}, nil
 	}
 
-	message := conversation.GetMessage(req.MessageId)
+	message := stream.GetMessage(req.MessageId)
 	if message == nil {
 		return recordapi.PutMessage404JSONResponse{
 			Code:    commonapi.MessageNotFound,
@@ -327,8 +327,8 @@ func convertRecordError(err error) commonapi.Error {
 		code = commonapi.ConflictError
 	case errors.Is(err, record.ErrUnfinishedMessage):
 		code = commonapi.UnfinishedMessageError
-	case errors.Is(err, record.ErrUnfinishedConversations):
-		code = commonapi.UnfinishedConversationsError
+	case errors.Is(err, record.ErrUnfinishedStreams):
+		code = commonapi.UnfinishedStreamsError
 	case errors.Is(err, record.ErrMessageIsFinalized):
 		code = commonapi.MessageIsFinalizedError
 	default:

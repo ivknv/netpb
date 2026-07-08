@@ -12,17 +12,17 @@ import (
 	replayapi "github.com/ivknv/netpb/pkg/api/openapi/replay/client"
 )
 
-// High-level client for running conversation replays. Data can be sent or
+// High-level client for running stream replays. Data can be sent or
 // received using this client.
 //
-// If any error occurs throughout the conversation, it should be considered
-// failed and must be abandoned. [ConversationReplayClient.Close] should be
+// If any error occurs throughout the stream, it should be considered
+// failed and must be abandoned. [StreamReplayClient.Close] should be
 // called after the client is no longer needed.
-type ConversationReplayClient struct {
+type StreamReplayClient struct {
 	ctx                  context.Context
 	httpclient           *replayapi.ClientWithResponses
 	sessionID            int64
-	conversationReplayID int64
+	streamReplayID int64
 	requireMatch         bool
 
 	agentRole  string
@@ -39,24 +39,24 @@ type ConversationReplayClient struct {
 	started bool
 }
 
-// Information about the conversation's message
+// Information about the stream's message
 type MessageInfo struct {
 	Direction string
 }
 
-// Queries information about the conversation replay's current message
+// Queries information about the stream replay's current message
 // Possible error codes:
 //   - [ErrSessionNotFound] no active session was found.
 //   - [ErrSession] on any other failure.
-func (client *ConversationReplayClient) GetMessageInfo() (*MessageInfo, error) {
+func (client *StreamReplayClient) GetMessageInfo() (*MessageInfo, error) {
 	resp, err := client.httpclient.GetMessageInfoWithResponse(
 		client.ctx,
 		client.sessionID,
-		client.conversationReplayID,
+		client.streamReplayID,
 	)
 	if err != nil {
 		return nil, fmt.Errorf(
-			"ConversationReplayClient.GetMessageInfo: %w: %w",
+			"StreamReplayClient.GetMessageInfo: %w: %w",
 			ErrSession,
 			err,
 		)
@@ -75,7 +75,7 @@ func (client *ConversationReplayClient) GetMessageInfo() (*MessageInfo, error) {
 	}
 
 	return nil, fmt.Errorf(
-		"ConversationReplayClient.GetMessageInfo: %w: unexpected status code %v",
+		"StreamReplayClient.GetMessageInfo: %w: unexpected status code %v",
 		ErrSession,
 		resp.StatusCode(),
 	)
@@ -87,9 +87,9 @@ func (client *ConversationReplayClient) GetMessageInfo() (*MessageInfo, error) {
 //   - [ErrMismatch] sent chunks did not match the server's expectation.
 //   - other session-wide errors.
 //   - [ErrSession] on any other failure.
-func (client *ConversationReplayClient) Write(buf []byte) (int, error) {
+func (client *StreamReplayClient) Write(buf []byte) (int, error) {
 	if !client.started {
-		if err := client.startConversation(replayapi.Send); err != nil {
+		if err := client.startStream(replayapi.Send); err != nil {
 			return 0, err
 		}
 	}
@@ -117,7 +117,7 @@ func (client *ConversationReplayClient) Write(buf []byte) (int, error) {
 			resp, err := client.httpclient.SendMessageWithBodyWithResponse(
 				client.ctx,
 				client.sessionID,
-				client.conversationReplayID,
+				client.streamReplayID,
 				"application/octet-stream",
 				pipeReader,
 			)
@@ -134,7 +134,7 @@ func (client *ConversationReplayClient) Write(buf []byte) (int, error) {
 //   - [ErrMismatch] sent chunks did not match the server's expectation.
 //   - other session-wide errors.
 //   - [ErrSession] on any other failure.
-func (client *ConversationReplayClient) FinalizeWrite() error {
+func (client *StreamReplayClient) FinalizeWrite() error {
 	if client.writer != nil {
 		if err := client.writer.Close(); err != nil {
 			return err
@@ -161,13 +161,13 @@ func (client *ConversationReplayClient) FinalizeWrite() error {
 //   - [ErrMismatch] if match was required but no message has matched.
 //   - other session-wide errors.
 //   - [ErrSession] on any other failure.
-func (client *ConversationReplayClient) Read(buf []byte) (int, error) {
+func (client *StreamReplayClient) Read(buf []byte) (int, error) {
 	if !client.started {
-		if err := client.startConversation(replayapi.Receive); err != nil {
+		if err := client.startStream(replayapi.Receive); err != nil {
 			return 0, err
 		}
 
-		if client.conversationReplayID == 0 {
+		if client.streamReplayID == 0 {
 			return 0, io.EOF
 		}
 	}
@@ -176,7 +176,7 @@ func (client *ConversationReplayClient) Read(buf []byte) (int, error) {
 		resp, err := client.httpclient.ReceiveMessage(
 			client.ctx,
 			client.sessionID,
-			client.conversationReplayID,
+			client.streamReplayID,
 		)
 		if err != nil {
 			if err == io.ErrUnexpectedEOF {
@@ -187,7 +187,7 @@ func (client *ConversationReplayClient) Read(buf []byte) (int, error) {
 				return 0, err
 			}
 
-			return 0, fmt.Errorf("ConversationReplayClient.Read: %w: %w", ErrSession, err)
+			return 0, fmt.Errorf("StreamReplayClient.Read: %w: %w", ErrSession, err)
 		}
 
 		if resp.StatusCode == http.StatusNoContent {
@@ -198,7 +198,7 @@ func (client *ConversationReplayClient) Read(buf []byte) (int, error) {
 		if resp.StatusCode != http.StatusOK {
 			parsed, err := replayapi.ParseReceiveMessageResp(resp)
 			if err != nil {
-				return 0, fmt.Errorf("ConversationReplayClient.Read: %w: %w", ErrSession, err)
+				return 0, fmt.Errorf("StreamReplayClient.Read: %w: %w", ErrSession, err)
 			}
 
 			if parsed.JSON400 != nil {
@@ -214,7 +214,7 @@ func (client *ConversationReplayClient) Read(buf []byte) (int, error) {
 			}
 
 			return 0, fmt.Errorf(
-				"ConversationReplayClient.Read: %w: unexpected status code %v",
+				"StreamReplayClient.Read: %w: unexpected status code %v",
 				ErrSession,
 				resp.StatusCode,
 			)
@@ -237,8 +237,8 @@ func (client *ConversationReplayClient) Read(buf []byte) (int, error) {
 	return n, err
 }
 
-// Close the conversation stream. If the call fails, [ErrSession] is returned.
-func (client *ConversationReplayClient) Close() error {
+// Close the stream. If the call fails, [ErrSession] is returned.
+func (client *StreamReplayClient) Close() error {
 	var firstErr error
 	if client.recvResult != nil {
 		firstErr = client.recvResult.Body.Close()
@@ -255,20 +255,20 @@ func (client *ConversationReplayClient) Close() error {
 	client.wg.Wait()
 
 	if firstErr != nil {
-		return fmt.Errorf("ConversationReplayClient.Close: %w: %w", ErrSession, firstErr)
+		return fmt.Errorf("StreamReplayClient.Close: %w: %w", ErrSession, firstErr)
 	}
 
 	return nil
 }
 
 // Set a flag that allows incoming message match failures to not be considered
-// errors. If set, [ConversationReplayClient.Read] will return [io.EOF] instead
+// errors. If set, [StreamReplayClient.Read] will return [io.EOF] instead
 // of [ErrMismatch] (unless there is a session-wide error, of course).
-func (client *ConversationReplayClient) DoNotRequireMatch() {
+func (client *StreamReplayClient) DoNotRequireMatch() {
 	client.requireMatch = false
 }
 
-func (client *ConversationReplayClient) startConversation(direction replayapi.MessageDirection) error {
+func (client *StreamReplayClient) startStream(direction replayapi.MessageDirection) error {
 	requireMatch := client.requireMatch
 	if direction != replayapi.Receive {
 		requireMatch = true
@@ -276,10 +276,10 @@ func (client *ConversationReplayClient) startConversation(direction replayapi.Me
 
 	labelParam := client.label
 
-	resp, err := client.httpclient.ReplayConversationWithResponse(
+	resp, err := client.httpclient.ReplayStreamWithResponse(
 		client.ctx,
 		client.sessionID,
-		&replayapi.ReplayConversationParams{
+		&replayapi.ReplayStreamParams{
 			AgentRole:        client.agentRole,
 			ServerRole:       client.serverRole,
 			InitialDirection: direction,
@@ -288,7 +288,7 @@ func (client *ConversationReplayClient) startConversation(direction replayapi.Me
 		},
 	)
 	if err != nil {
-		return fmt.Errorf("ConversationReplayClient.startConversation: %w: %w", ErrSession, err)
+		return fmt.Errorf("StreamReplayClient.startStream: %w: %w", ErrSession, err)
 	}
 
 	if resp.JSON404 != nil {
@@ -300,7 +300,7 @@ func (client *ConversationReplayClient) startConversation(direction replayapi.Me
 	}
 
 	if resp.JSON201 != nil {
-		client.conversationReplayID = resp.JSON201.ConversationReplayId
+		client.streamReplayID = resp.JSON201.StreamReplayId
 		client.started = true
 		return nil
 	}
@@ -311,13 +311,13 @@ func (client *ConversationReplayClient) startConversation(direction replayapi.Me
 	}
 
 	return fmt.Errorf(
-		"ConversationReplayClient.startConversation: %w: unexpected status code %v",
+		"StreamReplayClient.startStream: %w: unexpected status code %v",
 		ErrSession,
 		resp.StatusCode(),
 	)
 }
 
-func (client *ConversationReplayClient) checkSendResult() error {
+func (client *StreamReplayClient) checkSendResult() error {
 	result := client.sendResult.Load()
 	if result == nil {
 		return nil
@@ -330,7 +330,7 @@ func (client *ConversationReplayClient) checkSendResult() error {
 
 	if result.Err != nil {
 		return fmt.Errorf(
-			"ConversationReplayClient.checkSendResult: %w: %w",
+			"StreamReplayClient.checkSendResult: %w: %w",
 			ErrSession,
 			result.Err,
 		)
@@ -350,7 +350,7 @@ func (client *ConversationReplayClient) checkSendResult() error {
 
 	if result.Response.StatusCode() != http.StatusNoContent {
 		return fmt.Errorf(
-			"ConversationReplayClient.checkSendResult: %w: unexpected status code %v",
+			"StreamReplayClient.checkSendResult: %w: unexpected status code %v",
 			ErrSession,
 			result.Response.StatusCode(),
 		)
@@ -359,14 +359,14 @@ func (client *ConversationReplayClient) checkSendResult() error {
 	return nil
 }
 
-func (client *ConversationReplayClient) getSessionError() error {
+func (client *StreamReplayClient) getSessionError() error {
 	resp, err := client.httpclient.GetReplaySessionStatusWithResponse(
 		client.ctx,
 		client.sessionID,
 	)
 	if err != nil {
 		return fmt.Errorf(
-			"ConversationReplayClient.getSessionError: %w: %w",
+			"StreamReplayClient.getSessionError: %w: %w",
 			ErrSession,
 			err,
 		)
@@ -381,7 +381,7 @@ func (client *ConversationReplayClient) getSessionError() error {
 	}
 
 	return fmt.Errorf(
-		"ConversationReplayClient.getSessionError: %w: unexpected status code %v",
+		"StreamReplayClient.getSessionError: %w: unexpected status code %v",
 		ErrSession,
 		resp.StatusCode(),
 	)

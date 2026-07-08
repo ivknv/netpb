@@ -21,7 +21,7 @@ paths:
         - name: stall_timeout_ms
           description: |
             Stall timeout in milliseconds. If there is no progress during a
-            conversation replay after this amount of time, the replay session
+            stream replay after this amount of time, the replay session
             will fail. This is useful for detecting deadlocks. If the timeout
             is set to 0, it will be disabled, no stalling will be detected.
           in: query
@@ -153,10 +153,10 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
 
-  /replay/sessions/{session_id}/replay-conversation:
+  /replay/sessions/{session_id}/replay-stream:
     post:
-      description: Start replaying a conversation within the specified session
-      operationId: replayConversation
+      description: Start replaying a stream within the specified session
+      operationId: replayStream
       tags:
         - replay
       parameters:
@@ -169,21 +169,21 @@ paths:
         - name: agent_role
           description: |
             A string that identifies the agent's (the API client) role in the
-            conversation
+            stream
           in: query
           required: true
           schema:
             $ref: "../common/common.yaml#/components/schemas/PeerName"
             example: http-client
         - name: server_role
-          description: A string that identifies the server's role in the conversation
+          description: A string that identifies the server's role in the stream
           in: query
           required: true
           schema:
             $ref: "../common/common.yaml#/components/schemas/PeerName"
             example: http-server
         - name: initial_direction
-          description: Initial message direction of the conversation
+          description: Initial message direction of the stream
           in: query
           required: true
           schema:
@@ -193,7 +193,7 @@ paths:
           in: query
           required: false
           schema:
-            $ref: "../common/common.yaml#/components/schemas/ConversationLabel"
+            $ref: "../common/common.yaml#/components/schemas/StreamLabel"
             default: ""
         - name: require_match
           description: |
@@ -208,14 +208,14 @@ paths:
             default: true
       responses:
         "201":
-          description: Conversation replay has been started
+          description: Stream replay has been started
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ReplayConversationResponse"
+                $ref: "#/components/schemas/ReplayStreamResponse"
         "204":
           description: |
-            No conversation matched. This status code is returned only if
+            No stream matched. This status code is returned only if
             require_match flag is set to false.
         "400":
           description: "Bad request"
@@ -238,10 +238,10 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
 
-  /replay/sessions/{session_id}/conversations/{conversation_replay_id}/message-info:
+  /replay/sessions/{session_id}/streams/{stream_replay_id}/message-info:
     get:
       description: |
-        Get information about the current expected message in the conversation replay.
+        Get information about the current expected message in the stream replay.
       operationId: getMessageInfo
       tags:
         - replay
@@ -252,12 +252,12 @@ paths:
           required: true
           schema:
             $ref: "../common/common.yaml#/components/schemas/SessionID"
-        - name: conversation_replay_id
-          description: Conversation replay ID
+        - name: stream_replay_id
+          description: Stream replay ID
           in: path
           required: true
           schema:
-            $ref: "#/components/schemas/ConversationReplayID"
+            $ref: "#/components/schemas/StreamReplayID"
       responses:
         "200":
           description: Information about the next expected message
@@ -272,7 +272,7 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
         "404":
-          description: Session/replay conversation was not found.
+          description: Session/replay stream was not found.
           content:
             application/json:
               schema:
@@ -286,7 +286,7 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
 
-  /replay/sessions/{session_id}/conversations/{conversation_replay_id}/send:
+  /replay/sessions/{session_id}/streams/{stream_replay_id}/send:
     post:
       description: |
         Reenact an outgoing message: client sends chunks of data that must match the
@@ -301,12 +301,12 @@ paths:
           required: true
           schema:
             $ref: "../common/common.yaml#/components/schemas/SessionID"
-        - name: conversation_replay_id
-          description: Conversation replay ID
+        - name: stream_replay_id
+          description: Stream replay ID
           in: path
           required: true
           schema:
-            $ref: "#/components/schemas/ConversationReplayID"
+            $ref: "#/components/schemas/StreamReplayID"
       requestBody:
         description: |
           Message data that matches the replayed playbook. Data is expected to be
@@ -319,7 +319,7 @@ paths:
               format: binary
       responses:
         "204":
-          description: Sent message matches the playbook. Client can continue this replay conversation.
+          description: Sent message matches the playbook. Client can continue this replay stream.
         "400":
           description: "Bad request"
           content:
@@ -327,7 +327,7 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
         "404":
-          description: Session/replay conversation was not found.
+          description: Session/replay stream was not found.
           content:
             application/json:
               schema:
@@ -341,7 +341,7 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
 
-  /replay/sessions/{session_id}/conversations/{conversation_replay_id}/receive:
+  /replay/sessions/{session_id}/streams/{stream_replay_id}/receive:
     post:
       description: "Initiate an incoming message: client receives chunks of data"
       operationId: receiveMessage
@@ -354,12 +354,12 @@ paths:
           required: true
           schema:
             $ref: "../common/common.yaml#/components/schemas/SessionID"
-        - name: conversation_replay_id
-          description: Conversation replay ID
+        - name: stream_replay_id
+          description: Stream replay ID
           in: path
           required: true
           schema:
-            $ref: "#/components/schemas/ConversationReplayID"
+            $ref: "#/components/schemas/StreamReplayID"
       responses:
         "200":
           description: Data has been successfully replayed and sent to the client.
@@ -375,7 +375,7 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
         "404":
-          description: Session/replay conversation was not found.
+          description: Session/replay stream was not found.
           content:
             application/json:
               schema:
@@ -391,11 +391,11 @@ paths:
 
 components:
   schemas:
-    ConversationReplayID:
+    StreamReplayID:
       description: |
-        Conversation replay ID. This refers to the replay specifically and is
-        not related to conversation ID. These IDs are allocated every time a
-        new conversation replay is started.
+        Stream replay ID. This refers to the replay specifically and is
+        not related to stream ID. These IDs are allocated every time a
+        new stream replay is started.
       type: integer
       format: int64
       minimum: 1
@@ -410,17 +410,17 @@ components:
           $ref: "../common/common.yaml#/components/schemas/SessionID"
 
     MessageDirection:
-      description: Direction of the message in the conversation
+      description: Direction of the message in the stream
       type: string
       enum: [send, receive, any, none]
 
-    ReplayConversationResponse:
-      description: Response for the replayConversation operation
+    ReplayStreamResponse:
+      description: Response for the replayStream operation
       type: object
-      required: [conversation_replay_id]
+      required: [stream_replay_id]
       properties:
-        conversation_replay_id:
-          $ref: "#/components/schemas/ConversationReplayID"
+        stream_replay_id:
+          $ref: "#/components/schemas/StreamReplayID"
 
     ReplaySessionStatus:
       description: Current status of a replay session
@@ -472,7 +472,7 @@ components:
           message: Message mismatch, got an unexpected chunk of data
 
     GetMessageInfoResponse:
-      description: Information about the next message in the conversation replay
+      description: Information about the next message in the stream replay
       type: object
       required: [direction]
       properties:
@@ -484,4 +484,4 @@ tags:
   - name: session-control
     description: Operations for session control
   - name: replay
-    description: Operations for replaying conversations within a session
+    description: Operations for replaying streams within a session

@@ -112,20 +112,20 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
 
-  /record/sessions/{session_id}/start-conversation:
+  /record/sessions/{session_id}/start-stream:
     post:
-      summary: Begin a new conversation, retrieve its ID.
+      summary: Begin a new stream, retrieve its ID.
       description: |
-        Begin a new conversation, retrieve its ID.
+        Begin a new stream, retrieve its ID.
 
-        Conversation is a sequence of messages. For example, one message may be
+        Stream is a sequence of messages. For example, one message may be
         an HTTP request, the next message might be a response from the server
-        to the request. Such conversation would include two parties (client and
+        to the request. Such stream would include two parties (client and
         server) and two messages (request and response).
    
-        The conversation needs to be terminated afterwards by calling
-        /record/sessions/{session_id}/conversations/{conversation_id}/finalize.
-      operationId: startConversation
+        The stream needs to be terminated afterwards by calling
+        /record/sessions/{session_id}/streams/{stream_id}/finalize.
+      operationId: startStream
       tags:
         - recording
       parameters:
@@ -137,21 +137,21 @@ paths:
             $ref: "../common/common.yaml#/components/schemas/SessionID"
         - name: label
           description: |
-            Label that will be set for the recorded conversation. Empty by
+            Label that will be set for the recorded stream. Empty by
             default.
           in: query
           required: false
           schema:
-            $ref: "../common/common.yaml#/components/schemas/ConversationLabel"
+            $ref: "../common/common.yaml#/components/schemas/StreamLabel"
             default: ""
 
       responses:
         "201":
-          description: New conversation has been started
+          description: New stream has been started
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/StartConversationResponse"
+                $ref: "#/components/schemas/StartStreamResponse"
         "400":
           description: "Bad request"
           content:
@@ -171,11 +171,11 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
 
-  /record/sessions/{session_id}/conversations/{conversation_id}/finalize:
+  /record/sessions/{session_id}/streams/{stream_id}/finalize:
     post:
-      summary: Finalizes a previously started conversation
-      description: Finalizes a previously started conversation.
-      operationId: finalizeConversation
+      summary: Finalizes a previously started stream
+      description: Finalizes a previously started stream.
+      operationId: finalizeStream
       tags:
         - recording
       parameters:
@@ -185,15 +185,15 @@ paths:
           required: true
           schema:
             $ref: "../common/common.yaml#/components/schemas/SessionID"
-        - name: conversation_id
-          description: Conversation ID that should be terminated
+        - name: stream_id
+          description: Stream ID that should be terminated
           in: path
           required: true
           schema:
-            $ref: "../common/common.yaml#/components/schemas/ConversationID"
+            $ref: "../common/common.yaml#/components/schemas/StreamID"
       responses:
         "204":
-          description: Conversation has been terminated
+          description: Stream has been terminated
         "400":
           description: "Bad request"
           content:
@@ -201,7 +201,7 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
         "404":
-          description: "Session or conversation was not found"
+          description: "Session or stream was not found"
           content:
             application/json:
               schema:
@@ -213,15 +213,15 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
 
-  /record/sessions/{session_id}/conversations/{conversation_id}/create-message:
+  /record/sessions/{session_id}/streams/{stream_id}/create-message:
     post:
-      summary: Start recording a new message as part of the specified conversation.
+      summary: Start recording a new message as part of the specified stream.
       description: |
-        Start recording the message as part of the specified conversation. A message
+        Start recording the message as part of the specified stream. A message
         is a unidirectional stream of data between 2 peers (sender and
         receiver). It can correspond to a single message or request/response.
 
-        The first message in a conversation is used for matching during replay.
+        The first message in a stream is used for matching during replay.
         Other than that, it doesn't matter how exactly it is partitioned.
       operationId: createMessage
       tags:
@@ -233,12 +233,12 @@ paths:
           required: true
           schema:
             $ref: "../common/common.yaml#/components/schemas/SessionID"
-        - name: conversation_id
-          description: Conversation ID associated with the recorded message
+        - name: stream_id
+          description: Stream ID associated with the recorded message
           in: path
           required: true
           schema:
-            $ref: "../common/common.yaml#/components/schemas/ConversationID"
+            $ref: "../common/common.yaml#/components/schemas/StreamID"
         - name: sender
           description: |
             An arbitrary string that identifies the peer that acts as the
@@ -278,7 +278,7 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
         "404":
-          description: Session or conversation was not found
+          description: Session or stream was not found
           content:
             application/json:
               schema:
@@ -290,7 +290,7 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
 
-  /record/sessions/{session_id}/conversations/{conversation_id}/messages/{message_id}:
+  /record/sessions/{session_id}/streams/{stream_id}/messages/{message_id}:
     put:
       summary: |
         Record the message data. Can be called multiple times, message data will be
@@ -306,12 +306,12 @@ paths:
           required: true
           schema:
             $ref: "../common/common.yaml#/components/schemas/SessionID"
-        - name: conversation_id
-          description: Conversation ID associated with the recorded message
+        - name: stream_id
+          description: Stream ID associated with the recorded message
           in: path
           required: true
           schema:
-            $ref: "../common/common.yaml#/components/schemas/ConversationID"
+            $ref: "../common/common.yaml#/components/schemas/StreamID"
         - name: message_id
           description: Message ID
           in: path
@@ -340,7 +340,7 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
         "404":
-          description: Session/conversation/message was not found
+          description: Session/stream/message was not found
           content:
             application/json:
               schema:
@@ -362,16 +362,16 @@ components:
         session_id:
           $ref: "../common/common.yaml#/components/schemas/SessionID"
 
-    StartConversationResponse:
-      description: Response object for the startConversation operation
+    StartStreamResponse:
+      description: Response object for the startStream operation
       type: object
-      required: [conversation_id]
+      required: [stream_id]
       properties:
-        conversation_id:
-          $ref: "../common/common.yaml#/components/schemas/ConversationID"
+        stream_id:
+          $ref: "../common/common.yaml#/components/schemas/StreamID"
 
     CreateMessageResponse:
-      description: Response object for startMessage operation
+      description: Response object for createMessage operation
       type: object
       required: [message_id]
       properties:

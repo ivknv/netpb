@@ -10,13 +10,13 @@ import (
 	"github.com/ivknv/netpb/pkg/database"
 )
 
-type conversationReplayRecvSide struct {
+type streamReplayRecvSide struct {
 	mutex sync.Mutex
 	buf   *bytes.Buffer
 	currentChunk *database.Chunk
 
 	// Flag that is used to help determine the direction after
-	// [ConversationReplay.BeginRecv] was called but no chunks were read from
+	// [StreamReplay.BeginRecv] was called but no chunks were read from
 	// the channel yet.
 	awaitingRecv bool
 
@@ -31,16 +31,16 @@ type conversationReplayRecvSide struct {
 	onMatch func(chan database.Chunk)
 }
 
-func (r *conversationReplayRecvSide) IsActive() bool {
+func (r *streamReplayRecvSide) IsActive() bool {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 
 	return r.awaitingRecv || r.buf.Len() > 0 || (r.currentChunk != nil && r.currentChunk.Sender == r.serverRole)
 }
 
-func (r *conversationReplayRecvSide) Begin() error {
+func (r *streamReplayRecvSide) Begin() error {
 	r.logger.Debug(
-		"Matching conversation by initial incoming message",
+		"Matching stream by initial incoming message",
 		"clientRole", r.clientRole,
 		"serverRole", r.serverRole,
 		"label", r.label,
@@ -59,13 +59,13 @@ func (r *conversationReplayRecvSide) Begin() error {
 			return err
 		}
 
-		chunkCh = r.session.ClaimConversation(sig, chunk)
+		chunkCh = r.session.ClaimStream(sig, chunk)
 
 		if chunkCh == nil {
 			r.logger.Debug(
-				"Retrying incoming message match due to conflict (conversation already claimed)",
+				"Retrying incoming message match due to conflict (stream already claimed)",
 				"SequenceNumber", chunk.SequenceNumber,
-				"ConversationID", chunk.ConversationID,
+				"StreamID", chunk.StreamID,
 				"MsgID", chunk.MsgID,
 				"ChunkNumber", chunk.ChunkNumber,
 				"Sender", chunk.Sender,
@@ -75,7 +75,7 @@ func (r *conversationReplayRecvSide) Begin() error {
 				"serverRole", r.serverRole,
 			)
 
-			sig.MinConversationID = chunk.ConversationID + 1
+			sig.MinStreamID = chunk.StreamID + 1
 		}
 	}
 
@@ -85,13 +85,13 @@ func (r *conversationReplayRecvSide) Begin() error {
 	return nil
 }
 
-func (r *conversationReplayRecvSide) OnPostMatchPhase() {
+func (r *streamReplayRecvSide) OnPostMatchPhase() {
 	r.mutex.Lock()
 	r.awaitingRecv = true
 	r.mutex.Unlock()
 }
 
-func (r *conversationReplayRecvSide) Read(buf []byte) (int, error) {
+func (r *streamReplayRecvSide) Read(buf []byte) (int, error) {
 	offset := 0
 	for {
 		n, err := func() (int, error) {
@@ -130,11 +130,11 @@ func (r *conversationReplayRecvSide) Read(buf []byte) (int, error) {
 	}
 }
 
-func (r *conversationReplayRecvSide) Close() error {
+func (r *streamReplayRecvSide) Close() error {
 	return nil
 }
 
-func (r *conversationReplayRecvSide) AcceptChunk(chunk *database.Chunk) {
+func (r *streamReplayRecvSide) AcceptChunk(chunk *database.Chunk) {
 	if chunk != nil {
 		r.logger.Debug("Accepting chunk", "sequenceNumber", chunk.SequenceNumber)
 	} else {
@@ -152,7 +152,7 @@ func (r *conversationReplayRecvSide) AcceptChunk(chunk *database.Chunk) {
 	}
 }
 
-func (r *conversationReplayRecvSide) AckChunk() error {
+func (r *streamReplayRecvSide) AckChunk() error {
 	r.mutex.Lock()
 	lastChunk := r.currentChunk
 	r.mutex.Unlock()

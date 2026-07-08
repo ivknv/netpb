@@ -27,7 +27,7 @@ type LoopbackReplayAgent struct {
 	wg    sync.WaitGroup
 
 	replayClient  *client.ReplayClient
-	conversations map[int64]*conversationReplayHandle
+	streams map[int64]*streamReplayHandle
 
 	sessionID int64
 	roles     []string
@@ -51,7 +51,7 @@ func NewLoopbackReplayAgent(replayClient *client.ReplayClient, sessionID int64, 
 		sessionCtx:    sessionCtx,
 		cancel:        cancel,
 		replayClient:  replayClient,
-		conversations: make(map[int64]*conversationReplayHandle),
+		streams: make(map[int64]*streamReplayHandle),
 		sessionID:     sessionID,
 		roles:         roles,
 	}
@@ -59,8 +59,7 @@ func NewLoopbackReplayAgent(replayClient *client.ReplayClient, sessionID int64, 
 
 // Steps one chunk through the replay session. Message direction is determined by
 // comparing the [database.Chunk.Sender]/[database.Chunk.Receiver] fields
-// against the configured agent roles ([LoopbackReplayAgentConfig.Roles]).
-// ctx can be used to canceling the step.
+// against the configured agent roles. ctx can be used to canceling the step.
 //
 // Note: canceling ctx will also cancel whole session's context, which may
 // break the replay session if it's continued afterwards.
@@ -85,10 +84,10 @@ func NewLoopbackReplayAgent(replayClient *client.ReplayClient, sessionID int64, 
 //     and reported.
 //   - [base.ErrSession] in other cases.
 func (agent *LoopbackReplayAgent) Step(ctx context.Context, chunk database.Chunk) error {
-	conv := agent.getOrMakeConversation(chunk.ConversationID)
+	stream := agent.getOrMakeStream(chunk.StreamID)
 
 	select {
-	case conv.inputCh <- chunk:
+	case stream.inputCh <- chunk:
 	case <-agent.sessionCtx.Done():
 	case <-ctx.Done():
 		agent.cancel(context.Cause(ctx))
@@ -96,7 +95,7 @@ func (agent *LoopbackReplayAgent) Step(ctx context.Context, chunk database.Chunk
 	}
 
 	select {
-	case <-conv.ackCh:
+	case <-stream.ackCh:
 	case <-agent.sessionCtx.Done():
 	case <-ctx.Done():
 		agent.cancel(context.Cause(ctx))
@@ -110,47 +109,47 @@ func (agent *LoopbackReplayAgent) Step(ctx context.Context, chunk database.Chunk
 	return nil
 }
 
-// Cancels internal context, blocks until all remaining conversations terminate.
+// Cancels internal context, blocks until all remaining streams terminate.
 func (agent *LoopbackReplayAgent) Close() {
 	agent.cancel(nil)
 	agent.wg.Wait()
 }
 
-type conversationReplayHandle struct {
+type streamReplayHandle struct {
 	id      int64
 	agent   *LoopbackReplayAgent
 	inputCh chan database.Chunk
 	ackCh   chan struct{}
 }
 
-func (agent *LoopbackReplayAgent) getOrMakeConversation(conversationID int64) *conversationReplayHandle {
+func (agent *LoopbackReplayAgent) getOrMakeStream(streamID int64) *streamReplayHandle {
 	agent.mutex.Lock()
 	defer agent.mutex.Unlock()
 
-	conv, ok := agent.conversations[conversationID]
+	stream, ok := agent.streams[streamID]
 	if !ok {
-		conv = &conversationReplayHandle{
-			id:      conversationID,
+		stream = &streamReplayHandle{
+			id:      streamID,
 			agent:   agent,
 			inputCh: make(chan database.Chunk),
 			ackCh:   make(chan struct{}),
 		}
 
-		agent.conversations[conversationID] = conv
-		agent.wg.Go(conv.mainloop)
+		agent.streams[streamID] = stream
+		agent.wg.Go(stream.mainloop)
 	}
 
-	return conv
+	return stream
 }
 
-func (agent *LoopbackReplayAgent) deleteConversation(conversationID int64) {
+func (agent *LoopbackReplayAgent) deleteStream(streamID int64) {
 	agent.mutex.Lock()
 	defer agent.mutex.Unlock()
 
-	delete(agent.conversations, conversationID)
+	delete(agent.streams, streamID)
 }
 
-func (c *conversationReplayHandle) mainloop() {
+func (c *streamReplayHandle) mainloop() {
 	defer func() {
 		if r := recover(); r != nil {
 			c.agent.cancel(fmt.Errorf("panic: %v\n%s", r, debug.Stack()))
@@ -159,10 +158,10 @@ func (c *conversationReplayHandle) mainloop() {
 
 	defer close(c.ackCh)
 
-	var conversationClient *client.ConversationReplayClient
+	var streamClient *client.StreamReplayClient
 	defer func() {
-		if conversationClient != nil {
-			_ = conversationClient.Close()
+		if streamClient != nil {
+			_ = streamClient.Close()
 		}
 	}()
 
@@ -207,13 +206,13 @@ func (c *conversationReplayHandle) mainloop() {
 				return
 			}
 
-			if conversationClient == nil {
+			if streamClient == nil {
 				if chunk.MsgNumber != 0 {
 					cancel(&chunk, ErrChunkInconsistency)
 					return
 				}
 
-				conversationClient = c.agent.replayClient.ReplayConversation(
+				streamClient = c.agent.replayClient.ReplayStream(
 					c.agent.sessionCtx,
 					c.agent.sessionID,
 					agentRole,
@@ -224,20 +223,20 @@ func (c *conversationReplayHandle) mainloop() {
 
 			switch direction {
 			case messageDirectionSend:
-				if _, err := conversationClient.Write(chunk.Data); err != nil {
+				if _, err := streamClient.Write(chunk.Data); err != nil {
 					cancel(&chunk, err)
 					return
 				}
 
 				if chunk.Final {
-					if err := conversationClient.FinalizeWrite(); err != nil {
+					if err := streamClient.FinalizeWrite(); err != nil {
 						cancel(&chunk, err)
 						return
 					}
 				}
 			case messageDirectionRecv:
 				buf := make([]byte, len(chunk.Data))
-				n, err := conversationClient.Read(buf)
+				n, err := streamClient.Read(buf)
 				if err != nil && err != io.EOF {
 					cancel(&chunk, err)
 					return
@@ -249,13 +248,13 @@ func (c *conversationReplayHandle) mainloop() {
 				}
 			}
 
-			isDone := chunk.EndOfConversation
+			isDone := chunk.EndOfStream
 			if isDone {
-				// Delete the conversation early on to avoid a potential
+				// Delete the stream early on to avoid a potential
 				// deadlock in [LoopbackReplayAgent.Step]. This can only
-				// happen when input chunks are invalid (same conversation
+				// happen when input chunks are invalid (same stream
 				// started multiple times).
-				c.agent.deleteConversation(c.id)
+				c.agent.deleteStream(c.id)
 			}
 
 			select {

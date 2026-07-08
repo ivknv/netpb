@@ -41,7 +41,7 @@ func TestChunkDatabase(t *testing.T) {
 		_, tx := mustOpenDB(t)
 		expectedChunk := Chunk{
 			SequenceNumber:    1,
-			ConversationID:    1,
+			StreamID:    1,
 			MsgID:            1,
 			ChunkNumber:       0,
 			Sender:            "client",
@@ -50,7 +50,7 @@ func TestChunkDatabase(t *testing.T) {
 			HashSoFar:         "00000000000000000000000000000000",
 			Final:             true,
 			MsgNumber:        0,
-			EndOfConversation: false,
+			EndOfStream: false,
 		}
 
 		err := tx.AddChunk(context.Background(), expectedChunk)
@@ -98,7 +98,7 @@ func TestChunkDatabase(t *testing.T) {
 		chunks := []Chunk{
 			{
 				SequenceNumber:    1,
-				ConversationID:    1,
+				StreamID:    1,
 				MsgID:            1,
 				ChunkNumber:       0,
 				Sender:            "client",
@@ -107,11 +107,11 @@ func TestChunkDatabase(t *testing.T) {
 				HashSoFar:         "00000000000000000000000000000000",
 				Final:             false,
 				MsgNumber:        0,
-				EndOfConversation: false,
+				EndOfStream: false,
 			},
 			{
 				SequenceNumber:    2,
-				ConversationID:    1,
+				StreamID:    1,
 				MsgID:            1,
 				ChunkNumber:       1,
 				Sender:            "client",
@@ -120,11 +120,11 @@ func TestChunkDatabase(t *testing.T) {
 				HashSoFar:         "00000000000000000000000000000001",
 				Final:             true,
 				MsgNumber:        0,
-				EndOfConversation: false,
+				EndOfStream: false,
 			},
 			{
 				SequenceNumber:    3,
-				ConversationID:    2,
+				StreamID:    2,
 				MsgID:            2,
 				ChunkNumber:       0,
 				Sender:            "client",
@@ -133,13 +133,13 @@ func TestChunkDatabase(t *testing.T) {
 				HashSoFar:         "00000000000000000000000000000000",
 				Final:             false,
 				MsgNumber:        0,
-				EndOfConversation: false,
+				EndOfStream: false,
 				Label:             "my-label",
 				Info:              "my-info",
 			},
 			{
 				SequenceNumber:    4,
-				ConversationID:    1,
+				StreamID:    1,
 				MsgID:            3,
 				ChunkNumber:       0,
 				Sender:            "server",
@@ -148,11 +148,11 @@ func TestChunkDatabase(t *testing.T) {
 				HashSoFar:         "00000000000000000000000000000004",
 				Final:             true,
 				MsgNumber:        1,
-				EndOfConversation: true,
+				EndOfStream: true,
 			},
 			{
 				SequenceNumber:    5,
-				ConversationID:    2,
+				StreamID:    2,
 				MsgID:            2,
 				ChunkNumber:       1,
 				Sender:            "client",
@@ -161,13 +161,13 @@ func TestChunkDatabase(t *testing.T) {
 				HashSoFar:         "00000000000000000000000000000002",
 				Final:             true,
 				MsgNumber:        0,
-				EndOfConversation: false,
+				EndOfStream: false,
 				Label:             "my-label",
 				Info:              "my-info",
 			},
 			{
 				SequenceNumber:    6,
-				ConversationID:    2,
+				StreamID:    2,
 				MsgID:            4,
 				ChunkNumber:       0,
 				Sender:            "server",
@@ -176,11 +176,11 @@ func TestChunkDatabase(t *testing.T) {
 				HashSoFar:         "00000000000000000000000000000005",
 				Final:             true,
 				MsgNumber:        1,
-				EndOfConversation: true,
+				EndOfStream: true,
 			},
 			{
 				SequenceNumber:    7,
-				ConversationID:    3,
+				StreamID:    3,
 				MsgID:            5,
 				ChunkNumber:       0,
 				Sender:            "client",
@@ -189,11 +189,11 @@ func TestChunkDatabase(t *testing.T) {
 				HashSoFar:         "00000000000000000000000000000000",
 				Final:             false,
 				MsgNumber:        0,
-				EndOfConversation: false,
+				EndOfStream: false,
 			},
 			{
 				SequenceNumber:    8,
-				ConversationID:    3,
+				StreamID:    3,
 				MsgID:            5,
 				ChunkNumber:       1,
 				Sender:            "client",
@@ -202,7 +202,7 @@ func TestChunkDatabase(t *testing.T) {
 				HashSoFar:         "00000000000000000000000000000009",
 				Final:             true,
 				MsgNumber:        0,
-				EndOfConversation: true,
+				EndOfStream: true,
 			},
 		}
 
@@ -317,7 +317,7 @@ func TestChunkDatabase(t *testing.T) {
 				name: "Match by roles (message 1)",
 				anySignature: &AnyMessageSignature{
 					MinSequenceNumber: 1,
-					MinConversationID: 1,
+					MinStreamID: 1,
 					AgentRole:         "client",
 					ServerRole:        "server",
 				},
@@ -329,7 +329,7 @@ func TestChunkDatabase(t *testing.T) {
 				name: "Match by roles (message 2)",
 				anySignature: &AnyMessageSignature{
 					MinSequenceNumber: 2,
-					MinConversationID: 2,
+					MinStreamID: 2,
 					AgentRole:         "client",
 					ServerRole:        "server",
 					Label:             "my-label",
@@ -409,14 +409,14 @@ func TestChunkDatabase(t *testing.T) {
 	})
 }
 
-func TestFinalizeConversation(t *testing.T) {
+func TestFinalizeStream(t *testing.T) {
 	_, tx := mustOpenDB(t)
 	chunks := []Chunk{
-		{SequenceNumber: 1, ConversationID: 1, MsgID: 1, ChunkNumber: 0, Sender: "a", Receiver: "b", Data: []byte("1234"), HashSoFar: "00000000000000000000000000000000", Final: false},
-		{SequenceNumber: 2, ConversationID: 1, MsgID: 1, ChunkNumber: 1, Sender: "a", Receiver: "b", Data: []byte("5678"), HashSoFar: "00000000000000000000000000000001", Final: true},
-		{SequenceNumber: 3, ConversationID: 1, MsgID: 2, ChunkNumber: 0, Sender: "b", Receiver: "a", Data: []byte("90ab"), HashSoFar: "00000000000000000000000000000002", Final: true},
-		{SequenceNumber: 4, ConversationID: 2, MsgID: 3, ChunkNumber: 0, Sender: "a", Receiver: "b", Data: []byte("cdef"), HashSoFar: "00000000000000000000000000000003", Final: true},
-		{SequenceNumber: 5, ConversationID: 2, MsgID: 4, ChunkNumber: 0, Sender: "a", Receiver: "b", Data: []byte("cdef"), HashSoFar: "00000000000000000000000000000003", Final: true},
+		{SequenceNumber: 1, StreamID: 1, MsgID: 1, ChunkNumber: 0, Sender: "a", Receiver: "b", Data: []byte("1234"), HashSoFar: "00000000000000000000000000000000", Final: false},
+		{SequenceNumber: 2, StreamID: 1, MsgID: 1, ChunkNumber: 1, Sender: "a", Receiver: "b", Data: []byte("5678"), HashSoFar: "00000000000000000000000000000001", Final: true},
+		{SequenceNumber: 3, StreamID: 1, MsgID: 2, ChunkNumber: 0, Sender: "b", Receiver: "a", Data: []byte("90ab"), HashSoFar: "00000000000000000000000000000002", Final: true},
+		{SequenceNumber: 4, StreamID: 2, MsgID: 3, ChunkNumber: 0, Sender: "a", Receiver: "b", Data: []byte("cdef"), HashSoFar: "00000000000000000000000000000003", Final: true},
+		{SequenceNumber: 5, StreamID: 2, MsgID: 4, ChunkNumber: 0, Sender: "a", Receiver: "b", Data: []byte("cdef"), HashSoFar: "00000000000000000000000000000003", Final: true},
 	}
 	for _, c := range chunks {
 		if err := tx.AddChunk(context.Background(), c); err != nil {
@@ -424,9 +424,9 @@ func TestFinalizeConversation(t *testing.T) {
 		}
 	}
 
-	conversationID := int64(1)
-	if err := tx.FinalizeConversation(context.Background(), conversationID); err != nil {
-		t.Fatalf("FinalizeConversation: %v", err)
+	streamID := int64(1)
+	if err := tx.FinalizeStream(context.Background(), streamID); err != nil {
+		t.Fatalf("FinalizeStream: %v", err)
 	}
 
 	firstMsgSequenceNumbers := []int64{1, 2}
@@ -438,8 +438,8 @@ func TestFinalizeConversation(t *testing.T) {
 		if chunk.MsgNumber != 0 {
 			t.Errorf("expected msgnum=0, on seqnum %d (first message)", sequenceNumber)
 		}
-		if chunk.EndOfConversation {
-			t.Errorf("unexpected endofconv on seqnum %d", sequenceNumber)
+		if chunk.EndOfStream {
+			t.Errorf("unexpected endofstream on seqnum %d", sequenceNumber)
 		}
 	}
 
@@ -452,13 +452,13 @@ func TestFinalizeConversation(t *testing.T) {
 		if chunk.MsgNumber == 0 {
 			t.Errorf("unexpected msgnum=0 on seqnum %d", sequenceNumber)
 		}
-		if !chunk.EndOfConversation {
-			t.Errorf("expected endofconv on seqnum %d (last chunk of conv 1)", sequenceNumber)
+		if !chunk.EndOfStream {
+			t.Errorf("expected endofstream on seqnum %d (last chunk of stream 1)", sequenceNumber)
 		}
 	}
 
-	otherConversationSequenceNumbers := []int64{4, 5}
-	for _, sequenceNumber := range otherConversationSequenceNumbers {
+	otherStreamSequenceNumbers := []int64{4, 5}
+	for _, sequenceNumber := range otherStreamSequenceNumbers {
 		chunk, err := tx.GetChunk(context.Background(), sequenceNumber)
 		if err != nil {
 			t.Fatalf("GetChunk(%d): %v", sequenceNumber, err)
@@ -466,10 +466,10 @@ func TestFinalizeConversation(t *testing.T) {
 
 		// It was 0 initially, should remain unset
 		if chunk.MsgNumber != 0 {
-			t.Errorf("unexpected msgnum!=0 on seqnum %d (different conversation)", sequenceNumber)
+			t.Errorf("unexpected msgnum!=0 on seqnum %d (different stream)", sequenceNumber)
 		}
-		if chunk.EndOfConversation {
-			t.Errorf("unexpected endofconv on seqnum %d (different conversation)", sequenceNumber)
+		if chunk.EndOfStream {
+			t.Errorf("unexpected endofstream on seqnum %d (different stream)", sequenceNumber)
 		}
 	}
 }
@@ -477,10 +477,10 @@ func TestFinalizeConversation(t *testing.T) {
 func TestDeleteMessage(t *testing.T) {
 	_, tx := mustOpenDB(t)
 	chunks := []Chunk{
-		{SequenceNumber: 1, ConversationID: 1, MsgID: 1, ChunkNumber: 0, Sender: "a", Receiver: "b", Data: []byte("1234"), HashSoFar: "00000000000000000000000000000000", Final: false},
-		{SequenceNumber: 2, ConversationID: 1, MsgID: 1, ChunkNumber: 1, Sender: "a", Receiver: "b", Data: []byte("5678"), HashSoFar: "00000000000000000000000000000001", Final: true},
-		{SequenceNumber: 3, ConversationID: 1, MsgID: 2, ChunkNumber: 0, Sender: "b", Receiver: "a", Data: []byte("90ab"), HashSoFar: "00000000000000000000000000000002", Final: false},
-		{SequenceNumber: 4, ConversationID: 1, MsgID: 2, ChunkNumber: 0, Sender: "b", Receiver: "a", Data: []byte("90ab"), HashSoFar: "00000000000000000000000000000003", Final: true},
+		{SequenceNumber: 1, StreamID: 1, MsgID: 1, ChunkNumber: 0, Sender: "a", Receiver: "b", Data: []byte("1234"), HashSoFar: "00000000000000000000000000000000", Final: false},
+		{SequenceNumber: 2, StreamID: 1, MsgID: 1, ChunkNumber: 1, Sender: "a", Receiver: "b", Data: []byte("5678"), HashSoFar: "00000000000000000000000000000001", Final: true},
+		{SequenceNumber: 3, StreamID: 1, MsgID: 2, ChunkNumber: 0, Sender: "b", Receiver: "a", Data: []byte("90ab"), HashSoFar: "00000000000000000000000000000002", Final: false},
+		{SequenceNumber: 4, StreamID: 1, MsgID: 2, ChunkNumber: 0, Sender: "b", Receiver: "a", Data: []byte("90ab"), HashSoFar: "00000000000000000000000000000003", Final: true},
 	}
 	for _, c := range chunks {
 		if err := tx.AddChunk(context.Background(), c); err != nil {
@@ -489,9 +489,9 @@ func TestDeleteMessage(t *testing.T) {
 	}
 
 	msgIDToDelete := int64(2)
-	associatedConversationID := int64(1)
+	associatedStreamID := int64(1)
 
-	if err := tx.DeleteMessage(context.Background(), associatedConversationID, msgIDToDelete); err != nil {
+	if err := tx.DeleteMessage(context.Background(), associatedStreamID, msgIDToDelete); err != nil {
 		t.Fatalf("DeleteMessage: %v", err)
 	}
 

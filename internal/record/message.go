@@ -11,7 +11,7 @@ type Message struct {
 	mutex sync.Mutex
 	writer *MessageWriter
 	session *RecordSession
-	conversation *Conversation
+	stream *Stream
 
 	empty bool
 }
@@ -73,10 +73,10 @@ func (f *Message) Flush() error {
 }
 
 // Closes the writer and finalizes the message. This method must be called before
-// starting a new message or finalizing the conversation.
+// starting a new message or finalizing the stream.
 func (f *Message) Close() error {
 	err := f.closeImpl()
-	f.conversation.unsetCurrentMessage(f)
+	f.stream.unsetCurrentMessage(f)
 
 	return err
 }
@@ -111,7 +111,7 @@ func (f *Message) Clear() error {
 		f.writer = nil
 	}
 
-	err := f.session.deleteMessage(f.headers.ConversationID, f.headers.MsgID)
+	err := f.session.deleteMessage(f.headers.StreamID, f.headers.MsgID)
 	if err != nil {
 		return err
 	}

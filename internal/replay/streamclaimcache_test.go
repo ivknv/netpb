@@ -6,9 +6,9 @@ import (
 	"github.com/ivknv/netpb/pkg/database"
 )
 
-func TestConversationClaimCache(t *testing.T) {
+func TestStreamClaimCache(t *testing.T) {
 	t.Run("set_and_get_send_signature", func(t *testing.T) {
-		cache := newConversationClaimCache()
+		cache := newStreamClaimCache()
 		sig := database.OutgoingMessageSignature{
 			Sender:      "client",
 			Receiver:    "server",
@@ -24,7 +24,7 @@ func TestConversationClaimCache(t *testing.T) {
 	})
 
 	t.Run("set_and_get_recv_signature", func(t *testing.T) {
-		cache := newConversationClaimCache()
+		cache := newStreamClaimCache()
 		sig := database.IncomingMessageSignature{
 			Sender:   "server",
 			Receiver: "client",
@@ -37,7 +37,7 @@ func TestConversationClaimCache(t *testing.T) {
 	})
 
 	t.Run("set_and_get_any_signature", func(t *testing.T) {
-		cache := newConversationClaimCache()
+		cache := newStreamClaimCache()
 		sig := database.AnyMessageSignature{
 			AgentRole:  "producer",
 			ServerRole: "consumer",
@@ -50,7 +50,7 @@ func TestConversationClaimCache(t *testing.T) {
 	})
 
 	t.Run("overwrite_existing_key", func(t *testing.T) {
-		cache := newConversationClaimCache()
+		cache := newStreamClaimCache()
 		sig := database.OutgoingMessageSignature{
 			Sender:      "client",
 			Receiver:    "server",
@@ -67,7 +67,7 @@ func TestConversationClaimCache(t *testing.T) {
 	})
 
 	t.Run("get_returns_0_for_unset_key", func(t *testing.T) {
-		cache := newConversationClaimCache()
+		cache := newStreamClaimCache()
 		setSig := database.OutgoingMessageSignature{
 			Sender:      "client",
 			Receiver:    "server",
@@ -90,7 +90,7 @@ func TestConversationClaimCache(t *testing.T) {
 	})
 
 	t.Run("different_chunk_numbers_no_collision", func(t *testing.T) {
-		cache := newConversationClaimCache()
+		cache := newStreamClaimCache()
 		sig0 := database.OutgoingMessageSignature{
 			Sender:      "client",
 			Receiver:    "server",
@@ -117,7 +117,7 @@ func TestConversationClaimCache(t *testing.T) {
 	})
 
 	t.Run("different_hashes_no_collision", func(t *testing.T) {
-		cache := newConversationClaimCache()
+		cache := newStreamClaimCache()
 		sigA := database.OutgoingMessageSignature{
 			Sender:      "client",
 			Receiver:    "server",
@@ -140,7 +140,7 @@ func TestConversationClaimCache(t *testing.T) {
 	})
 
 	t.Run("different_final_flags_no_collision", func(t *testing.T) {
-		cache := newConversationClaimCache()
+		cache := newStreamClaimCache()
 		sigNonFinal := database.OutgoingMessageSignature{
 			Sender:      "client",
 			Receiver:    "server",
@@ -167,7 +167,7 @@ func TestConversationClaimCache(t *testing.T) {
 	})
 
 	t.Run("send_vs_recv_isolation", func(t *testing.T) {
-		cache := newConversationClaimCache()
+		cache := newStreamClaimCache()
 		sendSig := database.OutgoingMessageSignature{
 			Sender:      "client",
 			Receiver:    "server",
@@ -187,7 +187,7 @@ func TestConversationClaimCache(t *testing.T) {
 	})
 
 	t.Run("send_vs_any_isolation", func(t *testing.T) {
-		cache := newConversationClaimCache()
+		cache := newStreamClaimCache()
 		sendSig := database.OutgoingMessageSignature{
 			Sender:      "client",
 			Receiver:    "server",
@@ -204,7 +204,7 @@ func TestConversationClaimCache(t *testing.T) {
 	})
 
 	t.Run("recv_vs_any_isolation", func(t *testing.T) {
-		cache := newConversationClaimCache()
+		cache := newStreamClaimCache()
 		recvSig := database.IncomingMessageSignature{
 			Sender:   "client",
 			Receiver: "server",
@@ -221,7 +221,7 @@ func TestConversationClaimCache(t *testing.T) {
 	})
 
 	t.Run("unknown_signature_type", func(t *testing.T) {
-		cache := newConversationClaimCache()
+		cache := newStreamClaimCache()
 
 		func() {
 			defer func() {

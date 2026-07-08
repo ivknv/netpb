@@ -27,16 +27,16 @@ deadlock.
 
 - **Session** — An active recording or replay process. A recording session
   captures data into a playbook; a replay session reads a playbook to reproduce
-  the traffic. Each session contains one or more conversations.
+the traffic. Each session contains one or more streams.
 
-- **Conversation** — A bidirectional exchange between two peers. For example,
-  an HTTP request (client → server) together with its response (server →
-  client) forms one conversation. Multiple conversations can happen
-  concurrently (interleave).
+- **Stream** — A bidirectional exchange between two peers. For example,
+   an HTTP request (client → server) together with its response (server →
+   client) forms one stream. Multiple streams can happen
+   concurrently (interleave).
 
-- **Message** — A unidirectional sequence of data within a conversation. Every
-  message has a sender and a receiver. A conversation consists of one or more
-  messages.
+- **Message** — A unidirectional sequence of data within a stream. Every
+   message has a sender and a receiver. A stream consists of one or more
+   messages.
 
 - **Peer roles** — Endpoints are identified by opaque string labels (e.g.,
   `"client"` and `"server"`, or `"producer"` and `"consumer"`). These labels
@@ -46,12 +46,12 @@ deadlock.
 - **Chunk** — Data within a message is split into fixed-size chunks. A rolling
   hash is computed incrementally over each chunk in a message and stored alongside
   it in the database. These hashes are used during replay to quickly identify
-  which recorded conversation an incoming request belongs to.
+  which recorded stream an incoming request belongs to.
 
 ## How Recording Works
 
 A recording session is active until explicitly saved or cancelled. Within a
-session, the user creates conversations and records messages by streaming raw
+session, the user creates streams and records messages by streaming raw
 binary data. The tool splits the data into chunks of a configurable size
 (default 32 KiB), computes a rolling hash for each chunk, and persists
 everything to a SQLite database. The entire recording session is committed
@@ -60,20 +60,20 @@ atomically.
 ## How Replay Works
 
 A replay session loads a playbook and makes all chunks available to a
-dispatcher that fans them out to individual conversations. Each conversation is
+dispatcher that fans them out to individual streams. Each stream is
 then replayed through an alternating outgoing/incoming protocol.
 
 **Outgoing messages (send).** The application under test sends requests. The
 replay engine computes the rolling hash incrementally for each chunk. After
 each chunk, it queries the database for the chunk with a matching rolling hash,
-which allows to identify the message ID and conversation ID. This matching
+which allows to identify the message ID and stream ID. This matching
 using the rolling hash is what makes concurrent replay practical: it converges
-on the correct conversation with minimal buffering and database lookups. If
+on the correct stream with minimal buffering and database lookups. If
 the hashes do not match any recorded message, the session fails immediately —
 the tool does not attempt to guess or recover from unexpected input.
 
-**Incoming messages (receive).** Once a conversation has been identified, the
-recorded response data for that conversation is streamed back to the
+**Incoming messages (receive).** Once a stream has been identified, the
+recorded response data for that stream is streamed back to the
 application in accordance with the recorded chunk-level order of events.
 
 **Ordering.** The replay engine tracks progress through the recorded sequence.

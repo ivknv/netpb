@@ -6,26 +6,26 @@ import (
 	"github.com/ivknv/netpb/pkg/database"
 )
 
-// Simple cache that stores a mapping of last claimed conversation IDs for each
-// signature. This is used to accelerate conversation claim loops in
-// [ConversationReplay]. This allows to cut down the number of database queries
+// Simple cache that stores a mapping of last claimed stream IDs for each
+// signature. This is used to accelerate stream claim loops in
+// [StreamReplay]. This allows to cut down the number of database queries
 // on loop retries to a minimum.
-type conversationClaimCache struct {
+type streamReplayCache struct {
 	entries map[signatureKey]int64
 }
 
-// Make new [conversationClaimCache] instance.
-func newConversationClaimCache() conversationClaimCache {
-	return conversationClaimCache{entries: make(map[signatureKey]int64)}
+// Make new [streamReplayCache] instance.
+func newStreamClaimCache() streamReplayCache {
+	return streamReplayCache{entries: make(map[signatureKey]int64)}
 }
 
-// Get the last claimed conversation ID for the provided signature. The
+// Get the last claimed stream ID for the provided signature. The
 // signature must be one of [database.OutgoingMessageSignature],
 // [database.IncomingMessageSignature], or [database.AnyMessageSignature].
 //
-// If found in the cache, returns the last claimed conversation ID.
+// If found in the cache, returns the last claimed stream ID.
 // If not found, returns 0.
-func (c *conversationClaimCache) GetLastClaimedID(signature any) int64 {
+func (c *streamReplayCache) GetLastClaimedID(signature any) int64 {
 	var key signatureKey
 
 	switch sig := signature.(type) {
@@ -42,10 +42,10 @@ func (c *conversationClaimCache) GetLastClaimedID(signature any) int64 {
 	return c.entries[key]
 }
 
-// Set the last claimed conversation ID for the provided signature.  The
+// Set the last claimed stream ID for the provided signature.  The
 // signature must be one of [database.OutgoingMessageSignature],
 // [database.IncomingMessageSignature], or [database.AnyMessageSignature].
-func (c *conversationClaimCache) SetLastClaimedID(signature any, conversationID int64) {
+func (c *streamReplayCache) SetLastClaimedID(signature any, streamID int64) {
 	var key signatureKey
 
 	switch sig := signature.(type) {
@@ -59,7 +59,7 @@ func (c *conversationClaimCache) SetLastClaimedID(signature any, conversationID 
 		panic(fmt.Errorf("invalid signature type: %T", signature))
 	}
 
-	c.entries[key] = conversationID
+	c.entries[key] = streamID
 }
 
 type signatureType int

@@ -126,31 +126,31 @@ func (client *RecordClient) CancelSession(ctx context.Context, sessionID int64) 
 	return nil
 }
 
-// Begin recording a new conversation. ctx is the context that will be passed
+// Begin recording a new stream. ctx is the context that will be passed
 // to HTTP requests.
 //
-// On success, returns a [ConversationRecorderClient] instance.
+// On success, returns a [StreamRecorderClient] instance.
 //
 // Possible error codes:
 //   - [ErrSessionNotFound] if the session is not active.
 //   - [ErrSession] on any other failure.
-func (client *RecordClient) NewConversation(ctx context.Context, sessionID int64, label string) (*ConversationRecorderClient, error) {
-	labelParam := commonapi.ConversationLabel(label)
+func (client *RecordClient) StartNewStream(ctx context.Context, sessionID int64, label string) (*StreamRecorderClient, error) {
+	labelParam := commonapi.StreamLabel(label)
 
-	resp, err := client.httpClient.StartConversationWithResponse(
+	resp, err := client.httpClient.StartStreamWithResponse(
 		ctx,
 		sessionID,
-		&recordapi.StartConversationParams{Label: &labelParam},
+		&recordapi.StartStreamParams{Label: &labelParam},
 	)
 	if err != nil {
-		return nil, fmt.Errorf("RecordClient.NewConversation: %w: %w", ErrSession, err)
+		return nil, fmt.Errorf("RecordClient.NewStream: %w: %w", ErrSession, err)
 	}
 
 	if resp.JSON201 != nil {
-		return &ConversationRecorderClient{
+		return &StreamRecorderClient{
 			httpclient:     client.httpClient,
 			sessionID:      sessionID,
-			conversationID: resp.JSON201.ConversationId,
+			streamID: resp.JSON201.StreamId,
 		}, nil
 	}
 
@@ -163,7 +163,7 @@ func (client *RecordClient) NewConversation(ctx context.Context, sessionID int64
 	}
 
 	return nil, fmt.Errorf(
-		"RecordClient.NewConversation: %w: got unexpected status code %v",
+		"RecordClient.NewStream: %w: got unexpected status code %v",
 		ErrSession,
 		resp.StatusCode(),
 	)

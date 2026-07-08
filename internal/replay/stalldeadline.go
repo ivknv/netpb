@@ -7,11 +7,11 @@ import (
 )
 
 // An auxiliary type for managing stall deadlines within a replay session.
-// Stalling happens when one or more replayed conversations is waiting for
+// Stalling happens when one or more replayed streams is waiting for
 // future chunks from the database that are not available. This can happen if a
 // particular chunk is requested/sent out of order. Sometimes, this is normal
 // behavior and is only temporary, other times it could be due to a deadlock,
-// when all conversations are stuck waiting for their turn that never arrives.
+// when all streams are stuck waiting for their turn that never arrives.
 // Deadlocks are generally the client's fault. Setting a timeout for stalling
 // is the most robust way to detect them.
 type StallDeadline struct {
