@@ -17,16 +17,16 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// CreateMessageResponse Response object for startMessage operation
+type CreateMessageResponse struct {
+	// MessageId Message ID
+	MessageId externalRef0.MessageID `json:"message_id"`
+}
+
 // StartConversationResponse Response object for the startConversation operation
 type StartConversationResponse struct {
 	// ConversationId Conversation ID
 	ConversationId externalRef0.ConversationID `json:"conversation_id"`
-}
-
-// StartFlowResponse Response object for startFlow operation
-type StartFlowResponse struct {
-	// FlowId Flow ID
-	FlowId externalRef0.FlowID `json:"flow_id"`
 }
 
 // StartRecordSessionResponse Response object for the startRecordSession operation
@@ -35,17 +35,17 @@ type StartRecordSessionResponse struct {
 	SessionId externalRef0.SessionID `json:"session_id"`
 }
 
-// StartFlowJSONBody defines parameters for StartFlow.
-type StartFlowJSONBody = map[string]interface{}
+// CreateMessageJSONBody defines parameters for CreateMessage.
+type CreateMessageJSONBody = map[string]interface{}
 
-// StartFlowParams defines parameters for StartFlow.
-type StartFlowParams struct {
+// CreateMessageParams defines parameters for CreateMessage.
+type CreateMessageParams struct {
 	// Sender An arbitrary string that identifies the peer that acts as the
-	// sender in this flow
+	// sender in this message
 	Sender externalRef0.PeerName `form:"sender" json:"sender"`
 
 	// Receiver An arbitrary string that identifies the peer that acts as the
-	// receiver in this flow
+	// receiver in this message
 	Receiver externalRef0.PeerName `form:"receiver" json:"receiver"`
 }
 
@@ -65,8 +65,8 @@ type StartRecordSessionParams struct {
 	ChunkSize *int64 `form:"chunk_size,omitempty" json:"chunk_size,omitempty"`
 }
 
-// StartFlowJSONRequestBody defines body for StartFlow for application/json ContentType.
-type StartFlowJSONRequestBody = StartFlowJSONBody
+// CreateMessageJSONRequestBody defines body for CreateMessage for application/json ContentType.
+type CreateMessageJSONRequestBody = CreateMessageJSONBody
 
 // RequestEditorFn  is the function signature for the RequestEditor callback function
 type RequestEditorFn func(ctx context.Context, req *http.Request) error
@@ -144,16 +144,16 @@ type ClientInterface interface {
 	// CancelRecordSession request
 	CancelRecordSession(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// CreateMessageWithBody request with any body
+	CreateMessageWithBody(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, params *CreateMessageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	CreateMessage(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, params *CreateMessageParams, body CreateMessageJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// FinalizeConversation request
 	FinalizeConversation(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// PutFlowWithBody request with any body
-	PutFlowWithBody(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, flowId externalRef0.FlowID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// StartFlowWithBody request with any body
-	StartFlowWithBody(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, params *StartFlowParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	StartFlow(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, params *StartFlowParams, body StartFlowJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// PutMessageWithBody request with any body
+	PutMessageWithBody(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, messageId externalRef0.MessageID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// SavePlaybook request
 	SavePlaybook(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -177,6 +177,30 @@ func (c *Client) CancelRecordSession(ctx context.Context, sessionId externalRef0
 	return c.Client.Do(req)
 }
 
+func (c *Client) CreateMessageWithBody(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, params *CreateMessageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateMessageRequestWithBody(c.Server, sessionId, conversationId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateMessage(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, params *CreateMessageParams, body CreateMessageJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateMessageRequest(c.Server, sessionId, conversationId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) FinalizeConversation(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewFinalizeConversationRequest(c.Server, sessionId, conversationId)
 	if err != nil {
@@ -189,32 +213,8 @@ func (c *Client) FinalizeConversation(ctx context.Context, sessionId externalRef
 	return c.Client.Do(req)
 }
 
-func (c *Client) PutFlowWithBody(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, flowId externalRef0.FlowID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewPutFlowRequestWithBody(c.Server, sessionId, conversationId, flowId, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) StartFlowWithBody(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, params *StartFlowParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewStartFlowRequestWithBody(c.Server, sessionId, conversationId, params, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) StartFlow(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, params *StartFlowParams, body StartFlowJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewStartFlowRequest(c.Server, sessionId, conversationId, params, body)
+func (c *Client) PutMessageWithBody(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, messageId externalRef0.MessageID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPutMessageRequestWithBody(c.Server, sessionId, conversationId, messageId, contentType, body)
 	if err != nil {
 		return nil, err
 	}
@@ -295,110 +295,19 @@ func NewCancelRecordSessionRequest(server string, sessionId externalRef0.Session
 	return req, nil
 }
 
-// NewFinalizeConversationRequest generates requests for FinalizeConversation
-func NewFinalizeConversationRequest(server string, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "session_id", sessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "conversation_id", conversationId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/record/sessions/%s/conversations/%s/finalize", pathParam0, pathParam1)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewPutFlowRequestWithBody generates requests for PutFlow with any type of body
-func NewPutFlowRequestWithBody(server string, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, flowId externalRef0.FlowID, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "session_id", sessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "conversation_id", conversationId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam2 string
-
-	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "flow_id", flowId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/record/sessions/%s/conversations/%s/flows/%s", pathParam0, pathParam1, pathParam2)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
-// NewStartFlowRequest calls the generic StartFlow builder with application/json body
-func NewStartFlowRequest(server string, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, params *StartFlowParams, body StartFlowJSONRequestBody) (*http.Request, error) {
+// NewCreateMessageRequest calls the generic CreateMessage builder with application/json body
+func NewCreateMessageRequest(server string, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, params *CreateMessageParams, body CreateMessageJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
 	buf, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
 	}
 	bodyReader = bytes.NewReader(buf)
-	return NewStartFlowRequestWithBody(server, sessionId, conversationId, params, "application/json", bodyReader)
+	return NewCreateMessageRequestWithBody(server, sessionId, conversationId, params, "application/json", bodyReader)
 }
 
-// NewStartFlowRequestWithBody generates requests for StartFlow with any type of body
-func NewStartFlowRequestWithBody(server string, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, params *StartFlowParams, contentType string, body io.Reader) (*http.Request, error) {
+// NewCreateMessageRequestWithBody generates requests for CreateMessage with any type of body
+func NewCreateMessageRequestWithBody(server string, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, params *CreateMessageParams, contentType string, body io.Reader) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -420,7 +329,7 @@ func NewStartFlowRequestWithBody(server string, sessionId externalRef0.SessionID
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/record/sessions/%s/conversations/%s/start-flow", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/record/sessions/%s/conversations/%s/create-message", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -462,6 +371,97 @@ func NewStartFlowRequestWithBody(server string, sessionId externalRef0.SessionID
 	}
 
 	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewFinalizeConversationRequest generates requests for FinalizeConversation
+func NewFinalizeConversationRequest(server string, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "session_id", sessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "conversation_id", conversationId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/record/sessions/%s/conversations/%s/finalize", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewPutMessageRequestWithBody generates requests for PutMessage with any type of body
+func NewPutMessageRequestWithBody(server string, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, messageId externalRef0.MessageID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "session_id", sessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "conversation_id", conversationId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "message_id", messageId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/record/sessions/%s/conversations/%s/messages/%s", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
 	if err != nil {
 		return nil, err
 	}
@@ -674,16 +674,16 @@ type ClientWithResponsesInterface interface {
 	// CancelRecordSessionWithResponse request
 	CancelRecordSessionWithResponse(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*CancelRecordSessionResp, error)
 
+	// CreateMessageWithBodyWithResponse request with any body
+	CreateMessageWithBodyWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, params *CreateMessageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateMessageResp, error)
+
+	CreateMessageWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, params *CreateMessageParams, body CreateMessageJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateMessageResp, error)
+
 	// FinalizeConversationWithResponse request
 	FinalizeConversationWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, reqEditors ...RequestEditorFn) (*FinalizeConversationResp, error)
 
-	// PutFlowWithBodyWithResponse request with any body
-	PutFlowWithBodyWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, flowId externalRef0.FlowID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PutFlowResp, error)
-
-	// StartFlowWithBodyWithResponse request with any body
-	StartFlowWithBodyWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, params *StartFlowParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*StartFlowResp, error)
-
-	StartFlowWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, params *StartFlowParams, body StartFlowJSONRequestBody, reqEditors ...RequestEditorFn) (*StartFlowResp, error)
+	// PutMessageWithBodyWithResponse request with any body
+	PutMessageWithBodyWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, messageId externalRef0.MessageID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PutMessageResp, error)
 
 	// SavePlaybookWithResponse request
 	SavePlaybookWithResponse(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*SavePlaybookResp, error)
@@ -727,6 +727,39 @@ func (r CancelRecordSessionResp) ContentType() string {
 	return ""
 }
 
+type CreateMessageResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *CreateMessageResponse
+	JSON400      *externalRef0.Error
+	JSON404      *externalRef0.Error
+	JSON409      *externalRef0.Error
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateMessageResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateMessageResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateMessageResp) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type FinalizeConversationResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -759,7 +792,7 @@ func (r FinalizeConversationResp) ContentType() string {
 	return ""
 }
 
-type PutFlowResp struct {
+type PutMessageResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON400      *externalRef0.Error
@@ -768,7 +801,7 @@ type PutFlowResp struct {
 }
 
 // Status returns HTTPResponse.Status
-func (r PutFlowResp) Status() string {
+func (r PutMessageResp) Status() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Status
 	}
@@ -776,7 +809,7 @@ func (r PutFlowResp) Status() string {
 }
 
 // StatusCode returns HTTPResponse.StatusCode
-func (r PutFlowResp) StatusCode() int {
+func (r PutMessageResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -784,40 +817,7 @@ func (r PutFlowResp) StatusCode() int {
 }
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r PutFlowResp) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
-type StartFlowResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON201      *StartFlowResponse
-	JSON400      *externalRef0.Error
-	JSON404      *externalRef0.Error
-	JSON409      *externalRef0.Error
-}
-
-// Status returns HTTPResponse.Status
-func (r StartFlowResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r StartFlowResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r StartFlowResp) ContentType() string {
+func (r PutMessageResp) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -929,6 +929,23 @@ func (c *ClientWithResponses) CancelRecordSessionWithResponse(ctx context.Contex
 	return ParseCancelRecordSessionResp(rsp)
 }
 
+// CreateMessageWithBodyWithResponse request with arbitrary body returning *CreateMessageResp
+func (c *ClientWithResponses) CreateMessageWithBodyWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, params *CreateMessageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateMessageResp, error) {
+	rsp, err := c.CreateMessageWithBody(ctx, sessionId, conversationId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateMessageResp(rsp)
+}
+
+func (c *ClientWithResponses) CreateMessageWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, params *CreateMessageParams, body CreateMessageJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateMessageResp, error) {
+	rsp, err := c.CreateMessage(ctx, sessionId, conversationId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateMessageResp(rsp)
+}
+
 // FinalizeConversationWithResponse request returning *FinalizeConversationResp
 func (c *ClientWithResponses) FinalizeConversationWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, reqEditors ...RequestEditorFn) (*FinalizeConversationResp, error) {
 	rsp, err := c.FinalizeConversation(ctx, sessionId, conversationId, reqEditors...)
@@ -938,30 +955,13 @@ func (c *ClientWithResponses) FinalizeConversationWithResponse(ctx context.Conte
 	return ParseFinalizeConversationResp(rsp)
 }
 
-// PutFlowWithBodyWithResponse request with arbitrary body returning *PutFlowResp
-func (c *ClientWithResponses) PutFlowWithBodyWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, flowId externalRef0.FlowID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PutFlowResp, error) {
-	rsp, err := c.PutFlowWithBody(ctx, sessionId, conversationId, flowId, contentType, body, reqEditors...)
+// PutMessageWithBodyWithResponse request with arbitrary body returning *PutMessageResp
+func (c *ClientWithResponses) PutMessageWithBodyWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, messageId externalRef0.MessageID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PutMessageResp, error) {
+	rsp, err := c.PutMessageWithBody(ctx, sessionId, conversationId, messageId, contentType, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
-	return ParsePutFlowResp(rsp)
-}
-
-// StartFlowWithBodyWithResponse request with arbitrary body returning *StartFlowResp
-func (c *ClientWithResponses) StartFlowWithBodyWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, params *StartFlowParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*StartFlowResp, error) {
-	rsp, err := c.StartFlowWithBody(ctx, sessionId, conversationId, params, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseStartFlowResp(rsp)
-}
-
-func (c *ClientWithResponses) StartFlowWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, params *StartFlowParams, body StartFlowJSONRequestBody, reqEditors ...RequestEditorFn) (*StartFlowResp, error) {
-	rsp, err := c.StartFlow(ctx, sessionId, conversationId, params, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseStartFlowResp(rsp)
+	return ParsePutMessageResp(rsp)
 }
 
 // SavePlaybookWithResponse request returning *SavePlaybookResp
@@ -1031,6 +1031,53 @@ func ParseCancelRecordSessionResp(rsp *http.Response) (*CancelRecordSessionResp,
 	return response, nil
 }
 
+// ParseCreateMessageResp parses an HTTP response from a CreateMessageWithResponse call
+func ParseCreateMessageResp(rsp *http.Response) (*CreateMessageResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateMessageResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest CreateMessageResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest externalRef0.Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest externalRef0.Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest externalRef0.Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseFinalizeConversationResp parses an HTTP response from a FinalizeConversationWithResponse call
 func ParseFinalizeConversationResp(rsp *http.Response) (*FinalizeConversationResp, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -1071,67 +1118,20 @@ func ParseFinalizeConversationResp(rsp *http.Response) (*FinalizeConversationRes
 	return response, nil
 }
 
-// ParsePutFlowResp parses an HTTP response from a PutFlowWithResponse call
-func ParsePutFlowResp(rsp *http.Response) (*PutFlowResp, error) {
+// ParsePutMessageResp parses an HTTP response from a PutMessageWithResponse call
+func ParsePutMessageResp(rsp *http.Response) (*PutMessageResp, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
 	defer func() { _ = rsp.Body.Close() }()
 	if err != nil {
 		return nil, err
 	}
 
-	response := &PutFlowResp{
+	response := &PutMessageResp{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}
 
 	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest externalRef0.Error
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest externalRef0.Error
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest externalRef0.Error
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON409 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseStartFlowResp parses an HTTP response from a StartFlowWithResponse call
-func ParseStartFlowResp(rsp *http.Response) (*StartFlowResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &StartFlowResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
-		var dest StartFlowResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON201 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
 		var dest externalRef0.Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {

@@ -20,8 +20,8 @@ func newConversationClaimCache() conversationClaimCache {
 }
 
 // Get the last claimed conversation ID for the provided signature. The
-// signature must be one of [database.SendFlowSignature],
-// [database.RecvFlowSignature], or [database.AnyFlowSignature].
+// signature must be one of [database.OutgoingMessageSignature],
+// [database.IncomingMessageSignature], or [database.AnyMessageSignature].
 //
 // If found in the cache, returns the last claimed conversation ID.
 // If not found, returns 0.
@@ -29,12 +29,12 @@ func (c *conversationClaimCache) GetLastClaimedID(signature any) int64 {
 	var key signatureKey
 
 	switch sig := signature.(type) {
-	case database.SendFlowSignature:
-		key = convertSendSignatureToKey(sig)
-	case database.RecvFlowSignature:
-		key = convertRecvSignatureToKey(sig)
-	case database.AnyFlowSignature:
-		key = convertAnySignatureToKey(sig)
+	case database.OutgoingMessageSignature:
+		key = convertOutgoingMsgSigToKey(sig)
+	case database.IncomingMessageSignature:
+		key = convertIncomingMsgSigToKey(sig)
+	case database.AnyMessageSignature:
+		key = convertAnyMsgSigToKey(sig)
 	default:
 		panic(fmt.Errorf("invalid signature type: %T", signature))
 	}
@@ -43,18 +43,18 @@ func (c *conversationClaimCache) GetLastClaimedID(signature any) int64 {
 }
 
 // Set the last claimed conversation ID for the provided signature.  The
-// signature must be one of [database.SendFlowSignature],
-// [database.RecvFlowSignature], or [database.AnyFlowSignature].
+// signature must be one of [database.OutgoingMessageSignature],
+// [database.IncomingMessageSignature], or [database.AnyMessageSignature].
 func (c *conversationClaimCache) SetLastClaimedID(signature any, conversationID int64) {
 	var key signatureKey
 
 	switch sig := signature.(type) {
-	case database.SendFlowSignature:
-		key = convertSendSignatureToKey(sig)
-	case database.RecvFlowSignature:
-		key = convertRecvSignatureToKey(sig)
-	case database.AnyFlowSignature:
-		key = convertAnySignatureToKey(sig)
+	case database.OutgoingMessageSignature:
+		key = convertOutgoingMsgSigToKey(sig)
+	case database.IncomingMessageSignature:
+		key = convertIncomingMsgSigToKey(sig)
+	case database.AnyMessageSignature:
+		key = convertAnyMsgSigToKey(sig)
 	default:
 		panic(fmt.Errorf("invalid signature type: %T", signature))
 	}
@@ -81,7 +81,7 @@ type signatureKey struct {
 	Label       string
 }
 
-func convertSendSignatureToKey(sendSig database.SendFlowSignature) signatureKey {
+func convertOutgoingMsgSigToKey(sendSig database.OutgoingMessageSignature) signatureKey {
 	return signatureKey{
 		Type:        signatureTypeSend,
 		ChunkNumber: sendSig.ChunkNumber,
@@ -93,7 +93,7 @@ func convertSendSignatureToKey(sendSig database.SendFlowSignature) signatureKey 
 	}
 }
 
-func convertRecvSignatureToKey(recvSig database.RecvFlowSignature) signatureKey {
+func convertIncomingMsgSigToKey(recvSig database.IncomingMessageSignature) signatureKey {
 	return signatureKey{
 		Type:  signatureTypeRecv,
 		Peer1: recvSig.Sender,
@@ -102,7 +102,7 @@ func convertRecvSignatureToKey(recvSig database.RecvFlowSignature) signatureKey 
 	}
 }
 
-func convertAnySignatureToKey(anySig database.AnyFlowSignature) signatureKey {
+func convertAnyMsgSigToKey(anySig database.AnyMessageSignature) signatureKey {
 	return signatureKey{
 		Type:  signatureTypeAny,
 		Peer1: anySig.AgentRole,

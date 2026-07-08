@@ -54,7 +54,7 @@ func NewLoopbackRecordAgent(recordClient *client.RecordClient, sessionID int64) 
 // Possible error codes:
 //   - [base.ErrSessionNotFound] when the record session is not active.
 //   - [ErrChunkInconsistency] when an inconsistency is detected in the input
-//     chunk (e.g. unexpected value of [database.Chunk.FlowNumber]),
+//     chunk (e.g. unexpected value of [database.Chunk.MessageNumber]),
 //     this means the chunk is invalid. Only some inconsistencies are detected
 //     and reported.
 //   - [base.ErrSession] in other cases.
@@ -143,10 +143,10 @@ func (c *conversationRecordingHandle) mainloop() {
 	defer close(c.ackCh)
 
 	var conversationClient *client.ConversationRecorderClient
-	var flowClient *client.FlowRecorderClient
+	var msgClient *client.MessageRecorderClient
 	defer func() {
-		if flowClient != nil {
-			_ = flowClient.Close()
+		if msgClient != nil {
+			_ = msgClient.Close()
 		}
 	}()
 
@@ -166,7 +166,7 @@ func (c *conversationRecordingHandle) mainloop() {
 			return
 		case chunk := <-c.inputCh:
 			if conversationClient == nil {
-				if chunk.FlowNumber != 0 {
+				if chunk.MsgNumber != 0 {
 					cancel(&chunk, ErrChunkInconsistency)
 					return
 				}
@@ -183,7 +183,7 @@ func (c *conversationRecordingHandle) mainloop() {
 				}
 			}
 
-			if flowClient == nil {
+			if msgClient == nil {
 				if chunk.ChunkNumber != 0 {
 					cancel(&chunk, ErrChunkInconsistency)
 					return
@@ -200,7 +200,7 @@ func (c *conversationRecordingHandle) mainloop() {
 				}
 
 				var err error
-				flowClient, err = conversationClient.StartNewFlow(
+				msgClient, err = conversationClient.CreateMessage(
 					c.agent.sessionCtx,
 					chunk.Sender,
 					chunk.Receiver,
@@ -215,19 +215,19 @@ func (c *conversationRecordingHandle) mainloop() {
 				return
 			}
 
-			_, err := flowClient.Write(chunk.Data)
+			_, err := msgClient.Write(chunk.Data)
 			if err != nil {
 				cancel(&chunk, err)
 				return
 			}
 
 			if chunk.Final {
-				if err := flowClient.Close(); err != nil {
+				if err := msgClient.Close(); err != nil {
 					cancel(&chunk, err)
 					return
 				}
 
-				flowClient = nil
+				msgClient = nil
 			}
 
 			if chunk.EndOfConversation {

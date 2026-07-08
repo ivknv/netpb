@@ -14,9 +14,7 @@ import (
 // [RecordSession.Commit] or [RecordSession.Rollback] is called.
 //
 // Use [OpenRecordSession] to create a new session. Within a session, create
-// conversations with [RecordSession.NewConversation], then record data flows
-// via [RecordSession.MakeFlowWriter]. Each flow belongs to exactly one
-// conversation and has a single sender-receiver pair.
+// conversations with [RecordSession.StartNewConversation].
 //
 // [RecordSession] is safe for concurrent use.
 type RecordSession struct {
@@ -25,7 +23,7 @@ type RecordSession struct {
 	chunkdb            *database.ChunkDatabase
 	tx                 *database.ChunkDatabaseTx
 	lastSequenceNumber int64
-	lastFlowID         atomic.Int64
+	lastMsgID          atomic.Int64
 	lastConversationID atomic.Int64
 	chunkSize          int
 
@@ -42,8 +40,8 @@ type RecordSession struct {
 // [RecordSession.Rollback] discards it.
 //
 // chunkSize determines the maximum size of individual chunk data stored
-// in the database. Larger values may reduce the number of chunks per flow but
-// also lead to more buffering - interleaving will become more coarse, flow
+// in the database. Larger values may reduce the number of chunks per message but
+// also lead to more buffering - interleaving will become more coarse, message
 // matching during replay may also require more buffering as a result.
 //
 // Returns a database error if the database cannot be opened, a transaction
@@ -70,7 +68,7 @@ func OpenRecordSession(ctx context.Context, dbPath string, chunkSize int) (*Reco
 }
 
 // Start recording a new conversation. Returns a [Conversation] instance, which
-// allows recording individual flows. All chunks of the conversation will have
+// allows recording individual messages. All chunks of the conversation will have
 // label set to the provided value.
 func (s *RecordSession) StartNewConversation(label string) *Conversation {
 	conversationID := s.allocateNewConversationID()
@@ -79,7 +77,7 @@ func (s *RecordSession) StartNewConversation(label string) *Conversation {
 		label:     label,
 		chunkSize: s.chunkSize,
 		session:   s,
-		flows:     make(map[int64]*Flow),
+		messages:  make(map[int64]*Message),
 	}
 
 	s.mutex.Lock()
@@ -154,15 +152,15 @@ func (s *RecordSession) allocateNewConversationID() int64 {
 	return s.lastConversationID.Add(1)
 }
 
-func (s *RecordSession) allocateNewFlowID() int64 {
-	return s.lastFlowID.Add(1)
+func (s *RecordSession) allocateNewMsgID() int64 {
+	return s.lastMsgID.Add(1)
 }
 
-func (s *RecordSession) deleteFlow(conversationID int64, flowID int64) error {
+func (s *RecordSession) deleteMessage(conversationID int64, msgID int64) error {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
-	err := s.tx.DeleteFlow(s.ctx, conversationID, flowID)
+	err := s.tx.DeleteMessage(s.ctx, conversationID, msgID)
 	if err != nil {
 		return err
 	}
@@ -177,8 +175,8 @@ func (s *RecordSession) finalizeConversation(conversation *Conversation) error {
 	conversation.mutex.Lock()
 	defer conversation.mutex.Unlock()
 
-	if conversation.currentFlow != nil {
-		return fmt.Errorf("cannot finalize conversation: %w", ErrUnfinishedFlow)
+	if conversation.currentMessage != nil {
+		return fmt.Errorf("cannot finalize conversation: %w", ErrUnfinishedMessage)
 	}
 
 	if err := s.tx.FinalizeConversation(s.ctx, conversation.id); err != nil {
@@ -191,11 +189,11 @@ func (s *RecordSession) finalizeConversation(conversation *Conversation) error {
 	return nil
 }
 
-type recordSessionFlowWriterOutput struct {
+type recordSessionMessageWriterOutput struct {
 	session *RecordSession
 }
 
-func (o *recordSessionFlowWriterOutput) WriteChunk(chunk database.Chunk) error {
+func (o *recordSessionMessageWriterOutput) WriteChunk(chunk database.Chunk) error {
 	o.session.mutex.Lock()
 	defer o.session.mutex.Unlock()
 
@@ -210,6 +208,6 @@ func (o *recordSessionFlowWriterOutput) WriteChunk(chunk database.Chunk) error {
 	return nil
 }
 
-func (o *recordSessionFlowWriterOutput) Close() error {
+func (o *recordSessionMessageWriterOutput) Close() error {
 	return nil
 }

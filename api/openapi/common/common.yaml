@@ -20,8 +20,8 @@ components:
       minimum: 1
       example: 7
 
-    FlowID:
-      description: Flow ID
+    MessageID:
+      description: Message ID
       type: integer
       format: int64
       minimum: 1
@@ -77,17 +77,17 @@ components:
             - InvalidPlaybookFilename
             - SessionNotFound
             - SessionNotDone
-            - FlowMismatch
-            - NoMatchingFlow
+            - MessageMismatch
+            - NoMatchingMessage
             - ReplaySessionStalled
             - ReplayFailed
             - CannotOpenPlaybook
             - ConversationNotFound
-            - FlowNotFound
+            - MessageNotFound
             - ConflictError
-            - UnfinishedFlowError
+            - UnfinishedMessageError
             - UnfinishedConversationsError
-            - FlowIsFinalizedError
+            - MessageIsFinalizedError
             - RecordingFailed
       example:
         message: Invalid playbook filename

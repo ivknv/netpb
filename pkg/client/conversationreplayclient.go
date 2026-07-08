@@ -29,7 +29,7 @@ type ConversationReplayClient struct {
 	serverRole string
 	label      string
 
-	sendResult atomic.Pointer[flowSendResult]
+	sendResult atomic.Pointer[sendMessageResult]
 	recvResult *http.Response
 
 	writer *io.PipeWriter
@@ -39,24 +39,24 @@ type ConversationReplayClient struct {
 	started bool
 }
 
-// Information about the conversation's flow
-type FlowInfo struct {
+// Information about the conversation's message
+type MessageInfo struct {
 	Direction string
 }
 
-// Queries information about the conversation replay's current flow
+// Queries information about the conversation replay's current message
 // Possible error codes:
 //   - [ErrSessionNotFound] no active session was found.
 //   - [ErrSession] on any other failure.
-func (client *ConversationReplayClient) GetFlowInfo() (*FlowInfo, error) {
-	resp, err := client.httpclient.GetFlowInfoWithResponse(
+func (client *ConversationReplayClient) GetMessageInfo() (*MessageInfo, error) {
+	resp, err := client.httpclient.GetMessageInfoWithResponse(
 		client.ctx,
 		client.sessionID,
 		client.conversationReplayID,
 	)
 	if err != nil {
 		return nil, fmt.Errorf(
-			"ConversationReplayClient.GetFlowInfo: %w: %w",
+			"ConversationReplayClient.GetMessageInfo: %w: %w",
 			ErrSession,
 			err,
 		)
@@ -71,11 +71,11 @@ func (client *ConversationReplayClient) GetFlowInfo() (*FlowInfo, error) {
 	}
 
 	if resp.JSON200 != nil {
-		return &FlowInfo{Direction: string(resp.JSON200.Direction)}, nil
+		return &MessageInfo{Direction: string(resp.JSON200.Direction)}, nil
 	}
 
 	return nil, fmt.Errorf(
-		"ConversationReplayClient.GetFlowInfo: %w: unexpected status code %v",
+		"ConversationReplayClient.GetMessageInfo: %w: unexpected status code %v",
 		ErrSession,
 		resp.StatusCode(),
 	)
@@ -106,7 +106,7 @@ func (client *ConversationReplayClient) Write(buf []byte) (int, error) {
 		client.wg.Go(func() {
 			defer func() {
 				if err := recover(); err != nil {
-					client.sendResult.Store(&flowSendResult{
+					client.sendResult.Store(&sendMessageResult{
 						Err: fmt.Errorf("panic: %v\n%s", err, debug.Stack()),
 					})
 				}
@@ -114,21 +114,21 @@ func (client *ConversationReplayClient) Write(buf []byte) (int, error) {
 
 			defer func() { _ = pipeReader.Close() }()
 
-			resp, err := client.httpclient.SendFlowWithBodyWithResponse(
+			resp, err := client.httpclient.SendMessageWithBodyWithResponse(
 				client.ctx,
 				client.sessionID,
 				client.conversationReplayID,
 				"application/octet-stream",
 				pipeReader,
 			)
-			client.sendResult.Store(&flowSendResult{Response: resp, Err: err})
+			client.sendResult.Store(&sendMessageResult{Response: resp, Err: err})
 		})
 	}
 
 	return client.writer.Write(buf)
 }
 
-// End the current send-flow and wait for the server's response.
+// End the current outgoing message and wait for the server's response.
 //
 // Possible error codes:
 //   - [ErrMismatch] sent chunks did not match the server's expectation.
@@ -158,7 +158,7 @@ func (client *ConversationReplayClient) FinalizeWrite() error {
 //
 // Possible error codes:
 //   - [io.EOF] when there's nothing to receive.
-//   - [ErrMismatch] if match was required but no flow has matched.
+//   - [ErrMismatch] if match was required but no message has matched.
 //   - other session-wide errors.
 //   - [ErrSession] on any other failure.
 func (client *ConversationReplayClient) Read(buf []byte) (int, error) {
@@ -173,7 +173,7 @@ func (client *ConversationReplayClient) Read(buf []byte) (int, error) {
 	}
 
 	if client.recvResult == nil {
-		resp, err := client.httpclient.ReceiveFlow(
+		resp, err := client.httpclient.ReceiveMessage(
 			client.ctx,
 			client.sessionID,
 			client.conversationReplayID,
@@ -196,7 +196,7 @@ func (client *ConversationReplayClient) Read(buf []byte) (int, error) {
 		}
 
 		if resp.StatusCode != http.StatusOK {
-			parsed, err := replayapi.ParseReceiveFlowResp(resp)
+			parsed, err := replayapi.ParseReceiveMessageResp(resp)
 			if err != nil {
 				return 0, fmt.Errorf("ConversationReplayClient.Read: %w: %w", ErrSession, err)
 			}
@@ -261,14 +261,14 @@ func (client *ConversationReplayClient) Close() error {
 	return nil
 }
 
-// Set a flag that allows receive-flow match failures to not be considered
+// Set a flag that allows incoming message match failures to not be considered
 // errors. If set, [ConversationReplayClient.Read] will return [io.EOF] instead
 // of [ErrMismatch] (unless there is a session-wide error, of course).
 func (client *ConversationReplayClient) DoNotRequireMatch() {
 	client.requireMatch = false
 }
 
-func (client *ConversationReplayClient) startConversation(direction replayapi.FlowDirection) error {
+func (client *ConversationReplayClient) startConversation(direction replayapi.MessageDirection) error {
 	requireMatch := client.requireMatch
 	if direction != replayapi.Receive {
 		requireMatch = true
@@ -280,11 +280,11 @@ func (client *ConversationReplayClient) startConversation(direction replayapi.Fl
 		client.ctx,
 		client.sessionID,
 		&replayapi.ReplayConversationParams{
-			AgentRole:            client.agentRole,
-			ServerRole:           client.serverRole,
-			InitialFlowDirection: direction,
-			Label:                &labelParam,
-			RequireMatch:         &requireMatch,
+			AgentRole:        client.agentRole,
+			ServerRole:       client.serverRole,
+			InitialDirection: direction,
+			Label:            &labelParam,
+			RequireMatch:     &requireMatch,
 		},
 	)
 	if err != nil {
@@ -387,7 +387,7 @@ func (client *ConversationReplayClient) getSessionError() error {
 	)
 }
 
-type flowSendResult struct {
-	Response *replayapi.SendFlowResp
+type sendMessageResult struct {
+	Response *replayapi.SendMessageResp
 	Err      error
 }

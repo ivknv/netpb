@@ -16,16 +16,16 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
-// Defines values for FlowDirection.
+// Defines values for MessageDirection.
 const (
-	Any     FlowDirection = "any"
-	None    FlowDirection = "none"
-	Receive FlowDirection = "receive"
-	Send    FlowDirection = "send"
+	Any     MessageDirection = "any"
+	None    MessageDirection = "none"
+	Receive MessageDirection = "receive"
+	Send    MessageDirection = "send"
 )
 
-// Valid indicates whether the value is a known member of the FlowDirection enum.
-func (e FlowDirection) Valid() bool {
+// Valid indicates whether the value is a known member of the MessageDirection enum.
+func (e MessageDirection) Valid() bool {
 	switch e {
 	case Any:
 		return true
@@ -66,14 +66,14 @@ func (e ReplaySessionStatusStatus) Valid() bool {
 // new conversation replay is started.
 type ConversationReplayID = int64
 
-// FlowDirection Direction of the flow in the conversation
-type FlowDirection string
-
-// GetFlowInfoResponse Information about the next flow in the conversation replay
-type GetFlowInfoResponse struct {
-	// Direction Direction of the flow in the conversation
-	Direction FlowDirection `json:"direction"`
+// GetMessageInfoResponse Information about the next message in the conversation replay
+type GetMessageInfoResponse struct {
+	// Direction Direction of the message in the conversation
+	Direction MessageDirection `json:"direction"`
 }
+
+// MessageDirection Direction of the message in the conversation
+type MessageDirection string
 
 // ReplayConversationResponse Response for the replayConversation operation
 type ReplayConversationResponse struct {
@@ -119,16 +119,16 @@ type ReplayConversationParams struct {
 	// ServerRole A string that identifies the server's role in the conversation
 	ServerRole externalRef0.PeerName `form:"server_role" json:"server_role"`
 
-	// InitialFlowDirection Initial flow direction of the conversation
-	InitialFlowDirection FlowDirection `form:"initial_flow_direction" json:"initial_flow_direction"`
+	// InitialDirection Initial message direction of the conversation
+	InitialDirection MessageDirection `form:"initial_direction" json:"initial_direction"`
 
-	// Label Flow label. Only flows with this label will be matched.
+	// Label Message label. Only messages with this label will be matched.
 	Label *externalRef0.ConversationLabel `form:"label,omitempty" json:"label,omitempty"`
 
 	// RequireMatch A flag that when set, will cause the request to fail the replay
-	// session if no matching flow was found at this stage. This flag
-	// works for both send- and receive-flows but makes sense only when
-	// initial flow direction is "receive".
+	// session if no matching message was found at this stage. This flag
+	// works for both incoming and outgoing messages but makes sense only when
+	// initial message direction is "receive".
 	RequireMatch *bool `form:"require_match,omitempty" json:"require_match,omitempty"`
 }
 
@@ -220,14 +220,14 @@ type ClientInterface interface {
 	// CancelReplaySession request
 	CancelReplaySession(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// GetFlowInfo request
-	GetFlowInfo(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// GetMessageInfo request
+	GetMessageInfo(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// ReceiveFlow request
-	ReceiveFlow(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// ReceiveMessage request
+	ReceiveMessage(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// SendFlowWithBody request with any body
-	SendFlowWithBody(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// SendMessageWithBody request with any body
+	SendMessageWithBody(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// EndReplaySession request
 	EndReplaySession(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -254,8 +254,8 @@ func (c *Client) CancelReplaySession(ctx context.Context, sessionId externalRef0
 	return c.Client.Do(req)
 }
 
-func (c *Client) GetFlowInfo(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetFlowInfoRequest(c.Server, sessionId, conversationReplayId)
+func (c *Client) GetMessageInfo(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetMessageInfoRequest(c.Server, sessionId, conversationReplayId)
 	if err != nil {
 		return nil, err
 	}
@@ -266,8 +266,8 @@ func (c *Client) GetFlowInfo(ctx context.Context, sessionId externalRef0.Session
 	return c.Client.Do(req)
 }
 
-func (c *Client) ReceiveFlow(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewReceiveFlowRequest(c.Server, sessionId, conversationReplayId)
+func (c *Client) ReceiveMessage(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReceiveMessageRequest(c.Server, sessionId, conversationReplayId)
 	if err != nil {
 		return nil, err
 	}
@@ -278,8 +278,8 @@ func (c *Client) ReceiveFlow(ctx context.Context, sessionId externalRef0.Session
 	return c.Client.Do(req)
 }
 
-func (c *Client) SendFlowWithBody(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewSendFlowRequestWithBody(c.Server, sessionId, conversationReplayId, contentType, body)
+func (c *Client) SendMessageWithBody(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSendMessageRequestWithBody(c.Server, sessionId, conversationReplayId, contentType, body)
 	if err != nil {
 		return nil, err
 	}
@@ -372,8 +372,8 @@ func NewCancelReplaySessionRequest(server string, sessionId externalRef0.Session
 	return req, nil
 }
 
-// NewGetFlowInfoRequest generates requests for GetFlowInfo
-func NewGetFlowInfoRequest(server string, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID) (*http.Request, error) {
+// NewGetMessageInfoRequest generates requests for GetMessageInfo
+func NewGetMessageInfoRequest(server string, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -395,7 +395,7 @@ func NewGetFlowInfoRequest(server string, sessionId externalRef0.SessionID, conv
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/replay/sessions/%s/conversations/%s/flow-info", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/replay/sessions/%s/conversations/%s/message-info", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -413,8 +413,8 @@ func NewGetFlowInfoRequest(server string, sessionId externalRef0.SessionID, conv
 	return req, nil
 }
 
-// NewReceiveFlowRequest generates requests for ReceiveFlow
-func NewReceiveFlowRequest(server string, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID) (*http.Request, error) {
+// NewReceiveMessageRequest generates requests for ReceiveMessage
+func NewReceiveMessageRequest(server string, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -454,8 +454,8 @@ func NewReceiveFlowRequest(server string, sessionId externalRef0.SessionID, conv
 	return req, nil
 }
 
-// NewSendFlowRequestWithBody generates requests for SendFlow with any type of body
-func NewSendFlowRequestWithBody(server string, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, contentType string, body io.Reader) (*http.Request, error) {
+// NewSendMessageRequestWithBody generates requests for SendMessage with any type of body
+func NewSendMessageRequestWithBody(server string, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, contentType string, body io.Reader) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -582,7 +582,7 @@ func NewReplayConversationRequest(server string, sessionId externalRef0.SessionI
 			}
 		}
 
-		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "initial_flow_direction", params.InitialFlowDirection, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "initial_direction", params.InitialDirection, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 			return nil, err
 		} else {
 			for _, qp := range strings.Split(queryFrag, "&") {
@@ -770,14 +770,14 @@ type ClientWithResponsesInterface interface {
 	// CancelReplaySessionWithResponse request
 	CancelReplaySessionWithResponse(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*CancelReplaySessionResp, error)
 
-	// GetFlowInfoWithResponse request
-	GetFlowInfoWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, reqEditors ...RequestEditorFn) (*GetFlowInfoResp, error)
+	// GetMessageInfoWithResponse request
+	GetMessageInfoWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, reqEditors ...RequestEditorFn) (*GetMessageInfoResp, error)
 
-	// ReceiveFlowWithResponse request
-	ReceiveFlowWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, reqEditors ...RequestEditorFn) (*ReceiveFlowResp, error)
+	// ReceiveMessageWithResponse request
+	ReceiveMessageWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, reqEditors ...RequestEditorFn) (*ReceiveMessageResp, error)
 
-	// SendFlowWithBodyWithResponse request with any body
-	SendFlowWithBodyWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SendFlowResp, error)
+	// SendMessageWithBodyWithResponse request with any body
+	SendMessageWithBodyWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SendMessageResp, error)
 
 	// EndReplaySessionWithResponse request
 	EndReplaySessionWithResponse(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*EndReplaySessionResp, error)
@@ -823,17 +823,17 @@ func (r CancelReplaySessionResp) ContentType() string {
 	return ""
 }
 
-type GetFlowInfoResp struct {
+type GetMessageInfoResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
-	JSON200      *GetFlowInfoResponse
+	JSON200      *GetMessageInfoResponse
 	JSON400      *externalRef0.Error
 	JSON404      *externalRef0.Error
 	JSON409      *externalRef0.Error
 }
 
 // Status returns HTTPResponse.Status
-func (r GetFlowInfoResp) Status() string {
+func (r GetMessageInfoResp) Status() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Status
 	}
@@ -841,7 +841,7 @@ func (r GetFlowInfoResp) Status() string {
 }
 
 // StatusCode returns HTTPResponse.StatusCode
-func (r GetFlowInfoResp) StatusCode() int {
+func (r GetMessageInfoResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -849,14 +849,14 @@ func (r GetFlowInfoResp) StatusCode() int {
 }
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r GetFlowInfoResp) ContentType() string {
+func (r GetMessageInfoResp) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
 	return ""
 }
 
-type ReceiveFlowResp struct {
+type ReceiveMessageResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON400      *externalRef0.Error
@@ -865,7 +865,7 @@ type ReceiveFlowResp struct {
 }
 
 // Status returns HTTPResponse.Status
-func (r ReceiveFlowResp) Status() string {
+func (r ReceiveMessageResp) Status() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Status
 	}
@@ -873,7 +873,7 @@ func (r ReceiveFlowResp) Status() string {
 }
 
 // StatusCode returns HTTPResponse.StatusCode
-func (r ReceiveFlowResp) StatusCode() int {
+func (r ReceiveMessageResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -881,14 +881,14 @@ func (r ReceiveFlowResp) StatusCode() int {
 }
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r ReceiveFlowResp) ContentType() string {
+func (r ReceiveMessageResp) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
 	return ""
 }
 
-type SendFlowResp struct {
+type SendMessageResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON400      *externalRef0.Error
@@ -897,7 +897,7 @@ type SendFlowResp struct {
 }
 
 // Status returns HTTPResponse.Status
-func (r SendFlowResp) Status() string {
+func (r SendMessageResp) Status() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Status
 	}
@@ -905,7 +905,7 @@ func (r SendFlowResp) Status() string {
 }
 
 // StatusCode returns HTTPResponse.StatusCode
-func (r SendFlowResp) StatusCode() int {
+func (r SendMessageResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -913,7 +913,7 @@ func (r SendFlowResp) StatusCode() int {
 }
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r SendFlowResp) ContentType() string {
+func (r SendMessageResp) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -1058,31 +1058,31 @@ func (c *ClientWithResponses) CancelReplaySessionWithResponse(ctx context.Contex
 	return ParseCancelReplaySessionResp(rsp)
 }
 
-// GetFlowInfoWithResponse request returning *GetFlowInfoResp
-func (c *ClientWithResponses) GetFlowInfoWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, reqEditors ...RequestEditorFn) (*GetFlowInfoResp, error) {
-	rsp, err := c.GetFlowInfo(ctx, sessionId, conversationReplayId, reqEditors...)
+// GetMessageInfoWithResponse request returning *GetMessageInfoResp
+func (c *ClientWithResponses) GetMessageInfoWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, reqEditors ...RequestEditorFn) (*GetMessageInfoResp, error) {
+	rsp, err := c.GetMessageInfo(ctx, sessionId, conversationReplayId, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
-	return ParseGetFlowInfoResp(rsp)
+	return ParseGetMessageInfoResp(rsp)
 }
 
-// ReceiveFlowWithResponse request returning *ReceiveFlowResp
-func (c *ClientWithResponses) ReceiveFlowWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, reqEditors ...RequestEditorFn) (*ReceiveFlowResp, error) {
-	rsp, err := c.ReceiveFlow(ctx, sessionId, conversationReplayId, reqEditors...)
+// ReceiveMessageWithResponse request returning *ReceiveMessageResp
+func (c *ClientWithResponses) ReceiveMessageWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, reqEditors ...RequestEditorFn) (*ReceiveMessageResp, error) {
+	rsp, err := c.ReceiveMessage(ctx, sessionId, conversationReplayId, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
-	return ParseReceiveFlowResp(rsp)
+	return ParseReceiveMessageResp(rsp)
 }
 
-// SendFlowWithBodyWithResponse request with arbitrary body returning *SendFlowResp
-func (c *ClientWithResponses) SendFlowWithBodyWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SendFlowResp, error) {
-	rsp, err := c.SendFlowWithBody(ctx, sessionId, conversationReplayId, contentType, body, reqEditors...)
+// SendMessageWithBodyWithResponse request with arbitrary body returning *SendMessageResp
+func (c *ClientWithResponses) SendMessageWithBodyWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SendMessageResp, error) {
+	rsp, err := c.SendMessageWithBody(ctx, sessionId, conversationReplayId, contentType, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
-	return ParseSendFlowResp(rsp)
+	return ParseSendMessageResp(rsp)
 }
 
 // EndReplaySessionWithResponse request returning *EndReplaySessionResp
@@ -1154,22 +1154,22 @@ func ParseCancelReplaySessionResp(rsp *http.Response) (*CancelReplaySessionResp,
 	return response, nil
 }
 
-// ParseGetFlowInfoResp parses an HTTP response from a GetFlowInfoWithResponse call
-func ParseGetFlowInfoResp(rsp *http.Response) (*GetFlowInfoResp, error) {
+// ParseGetMessageInfoResp parses an HTTP response from a GetMessageInfoWithResponse call
+func ParseGetMessageInfoResp(rsp *http.Response) (*GetMessageInfoResp, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
 	defer func() { _ = rsp.Body.Close() }()
 	if err != nil {
 		return nil, err
 	}
 
-	response := &GetFlowInfoResp{
+	response := &GetMessageInfoResp{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest GetFlowInfoResponse
+		var dest GetMessageInfoResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -1201,15 +1201,15 @@ func ParseGetFlowInfoResp(rsp *http.Response) (*GetFlowInfoResp, error) {
 	return response, nil
 }
 
-// ParseReceiveFlowResp parses an HTTP response from a ReceiveFlowWithResponse call
-func ParseReceiveFlowResp(rsp *http.Response) (*ReceiveFlowResp, error) {
+// ParseReceiveMessageResp parses an HTTP response from a ReceiveMessageWithResponse call
+func ParseReceiveMessageResp(rsp *http.Response) (*ReceiveMessageResp, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
 	defer func() { _ = rsp.Body.Close() }()
 	if err != nil {
 		return nil, err
 	}
 
-	response := &ReceiveFlowResp{
+	response := &ReceiveMessageResp{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}
@@ -1241,15 +1241,15 @@ func ParseReceiveFlowResp(rsp *http.Response) (*ReceiveFlowResp, error) {
 	return response, nil
 }
 
-// ParseSendFlowResp parses an HTTP response from a SendFlowWithResponse call
-func ParseSendFlowResp(rsp *http.Response) (*SendFlowResp, error) {
+// ParseSendMessageResp parses an HTTP response from a SendMessageWithResponse call
+func ParseSendMessageResp(rsp *http.Response) (*SendMessageResp, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
 	defer func() { _ = rsp.Body.Close() }()
 	if err != nil {
 		return nil, err
 	}
 
-	response := &SendFlowResp{
+	response := &SendMessageResp{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}

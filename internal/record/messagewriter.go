@@ -10,7 +10,7 @@ import (
 	"github.com/ivknv/netpb/pkg/database"
 )
 
-type FlowWriterOutput interface {
+type MessageWriterOutput interface {
 	// Write a chunk (e.g. to a database). Chunk's sequence number should be
 	// automatically assigned by this method.
 	WriteChunk(chunk database.Chunk) error
@@ -19,28 +19,28 @@ type FlowWriterOutput interface {
 	Close() error
 }
 
-// [FlowWriter] provides an [io.Writer]-like interface for writing chunks into
-// a session database as a single flow. Written data is automatically merged
-// into chunks of fixed size.
-type FlowWriter struct {
-	output          FlowWriterOutput
+// [MessageWriter] provides an [io.Writer]-like interface for writing chunks
+// into a session database as a single message. Written data is automatically
+// merged into chunks of fixed size.
+type MessageWriter struct {
+	output          MessageWriterOutput
 	chunkSize       int
-	flowHeaders     FlowHeaders
+	msgHeaders      MessageHeaders
 	buffer          *bytes.Buffer
 	hasher          *xxh3.Hasher128
 	lastChunkNumber int64
 }
 
-// Create a new [FlowWriter] instance.
-// output is an instance of [FlowWriterOutput] that determines how the chunks
+// Create a new [MessageWriter] instance.
+// output is an instance of [MessageWriterOutput] that determines how the chunks
 // are actually written,
-// headers specifies flow metadata,
+// headers specifies message metadata,
 // chunkSize specifies the maximum chunk size
-func NewFlowWriter(output FlowWriterOutput, headers FlowHeaders, chunkSize int) *FlowWriter {
-	return &FlowWriter{
+func NewMessageWriter(output MessageWriterOutput, headers MessageHeaders, chunkSize int) *MessageWriter {
+	return &MessageWriter{
 		output:          output,
 		chunkSize:       chunkSize,
-		flowHeaders:     headers,
+		msgHeaders:      headers,
 		buffer:          bytes.NewBuffer(make([]byte, 0)),
 		hasher:          xxh3.New128(),
 		lastChunkNumber: -1,
@@ -48,7 +48,7 @@ func NewFlowWriter(output FlowWriterOutput, headers FlowHeaders, chunkSize int) 
 }
 
 // Flush the buffer and close the writer.
-func (w *FlowWriter) Close() error {
+func (w *MessageWriter) Close() error {
 	if err := w.Flush(); err != nil {
 		return err
 	}
@@ -63,7 +63,7 @@ func (w *FlowWriter) Close() error {
 }
 
 // Write buffered data into the database
-func (w *FlowWriter) Flush() error {
+func (w *MessageWriter) Flush() error {
 	if w.buffer.Len() > 0 || w.lastChunkNumber < 0 {
 		if err := w.flush(true); err != nil {
 			return err
@@ -76,9 +76,9 @@ func (w *FlowWriter) Flush() error {
 // Write chunks into the database. Data is accumulated in an
 // internal buffer. If after writing, buffer's size exceeds configured chunk
 // size, the chunk is appended to the database.
-func (w *FlowWriter) Write(dataChunk []byte) (n int, err error) {
+func (w *MessageWriter) Write(dataChunk []byte) (n int, err error) {
 	if w.output == nil {
-		return 0, errors.New("FlowWriter is not open")
+		return 0, errors.New("MessageWriter is not open")
 	}
 
 	offset := 0
@@ -105,15 +105,15 @@ func (w *FlowWriter) Write(dataChunk []byte) (n int, err error) {
 	return offset, err
 }
 
-func (w *FlowWriter) flush(final bool) error {
+func (w *MessageWriter) flush(final bool) error {
 	if w.buffer.Len() > w.chunkSize || (w.buffer.Len() < w.chunkSize && !final) {
-		panic(errors.New("invalid chunk size in FlowWriter.flush()"))
+		panic(errors.New("invalid chunk size in MessageWriter.flush()"))
 	}
 
 	chunkNumber := w.lastChunkNumber + 1
 
 	hash := w.hasher.Sum128().Bytes()
-	info := w.flowHeaders.Info
+	info := w.msgHeaders.Info
 
 	// Store info only for the first chunk
 	if chunkNumber != 0 {
@@ -121,16 +121,16 @@ func (w *FlowWriter) flush(final bool) error {
 	}
 
 	err := w.output.WriteChunk(database.Chunk{
-		ConversationID:      w.flowHeaders.ConversationID,
-		FlowID:              w.flowHeaders.FlowID,
+		ConversationID:      w.msgHeaders.ConversationID,
+		MsgID:               w.msgHeaders.MsgID,
 		ChunkNumber:         chunkNumber,
-		Sender:              w.flowHeaders.Sender,
-		Receiver:            w.flowHeaders.Receiver,
+		Sender:              w.msgHeaders.Sender,
+		Receiver:            w.msgHeaders.Receiver,
 		Data:                w.buffer.Bytes(),
 		HashSoFar:           hex.EncodeToString(hash[:]),
 		Final:               final,
-		FlowNumber:          w.flowHeaders.FlowNumber,
-		Label:               w.flowHeaders.Label,
+		MsgNumber:           w.msgHeaders.MsgNumber,
+		Label:               w.msgHeaders.Label,
 		Info:                info,
 	})
 	if err != nil {

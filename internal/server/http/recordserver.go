@@ -182,7 +182,7 @@ func (s *recordServer) FinalizeConversation(
 	err := conversation.Finalize()
 	if err != nil {
 		if record.IsRecordError(err) {
-			return recordapi.FinalizeConversation409JSONResponse(convertRecordError(err)), nil	
+			return recordapi.FinalizeConversation409JSONResponse(convertRecordError(err)), nil
 		}
 
 		return nil, err
@@ -191,13 +191,13 @@ func (s *recordServer) FinalizeConversation(
 	return recordapi.FinalizeConversation204Response{}, nil
 }
 
-func (s *recordServer) StartFlow(
+func (s *recordServer) CreateMessage(
 	ctx context.Context,
-	req recordapi.StartFlowRequestObject,
-) (recordapi.StartFlowResponseObject, error) {
+	req recordapi.CreateMessageRequestObject,
+) (recordapi.CreateMessageResponseObject, error) {
 	session := s.getSession(req.SessionId)
 	if session == nil {
-		return recordapi.StartFlow404JSONResponse{
+		return recordapi.CreateMessage404JSONResponse{
 			Code:    commonapi.SessionNotFound,
 			Message: "No active recording session found with the requested ID",
 		}, nil
@@ -205,7 +205,7 @@ func (s *recordServer) StartFlow(
 
 	conversation := session.GetConversation(req.ConversationId)
 	if conversation == nil {
-		return recordapi.StartFlow404JSONResponse{
+		return recordapi.CreateMessage404JSONResponse{
 			Code:    commonapi.ConversationNotFound,
 			Message: "No active conversation found with the requested ID",
 		}, nil
@@ -216,25 +216,25 @@ func (s *recordServer) StartFlow(
 		return nil, err
 	}
 
-	flow, err := conversation.StartNewFlow(req.Params.Sender, req.Params.Receiver, string(info))
+	message, err := conversation.StartNewMessage(req.Params.Sender, req.Params.Receiver, string(info))
 	if err != nil {
 		if record.IsRecordError(err) {
-			return recordapi.StartFlow409JSONResponse(convertRecordError(err)), nil
+			return recordapi.CreateMessage409JSONResponse(convertRecordError(err)), nil
 		}
 
 		return nil, err
 	}
 
-	return recordapi.StartFlow201JSONResponse{FlowId: flow.Headers().FlowID}, nil
+	return recordapi.CreateMessage201JSONResponse{MessageId: message.Headers().MsgID}, nil
 }
 
-func (s *recordServer) PutFlow(
+func (s *recordServer) PutMessage(
 	ctx context.Context,
-	req recordapi.PutFlowRequestObject,
-) (recordapi.PutFlowResponseObject, error) {
+	req recordapi.PutMessageRequestObject,
+) (recordapi.PutMessageResponseObject, error) {
 	session := s.getSession(req.SessionId)
 	if session == nil {
-		return recordapi.PutFlow404JSONResponse{
+		return recordapi.PutMessage404JSONResponse{
 			Code:    commonapi.SessionNotFound,
 			Message: "No active recording session found with the requested ID",
 		}, nil
@@ -242,53 +242,53 @@ func (s *recordServer) PutFlow(
 
 	conversation := session.GetConversation(req.ConversationId)
 	if conversation == nil {
-		return recordapi.PutFlow404JSONResponse{
+		return recordapi.PutMessage404JSONResponse{
 			Code:    commonapi.ConversationNotFound,
 			Message: "No active conversation found with the requested ID",
 		}, nil
 	}
 
-	flow := conversation.GetFlow(req.FlowId)
-	if flow == nil {
-		return recordapi.PutFlow404JSONResponse{
-			Code:    commonapi.FlowNotFound,
-			Message: "No active flow found with the requested ID",
+	message := conversation.GetMessage(req.MessageId)
+	if message == nil {
+		return recordapi.PutMessage404JSONResponse{
+			Code:    commonapi.MessageNotFound,
+			Message: "No active message found with the requested ID",
 		}, nil
 	}
-	defer func() { _ = flow.Close() }()
+	defer func() { _ = message.Close() }()
 
-	alreadyRecorded := flow.IsRecorded()
+	alreadyRecorded := message.IsRecorded()
 	if alreadyRecorded {
-		if err := flow.Clear(); err != nil {
+		if err := message.Clear(); err != nil {
 			if record.IsRecordError(err) {
-				return recordapi.PutFlow409JSONResponse(convertRecordError(err)), nil
+				return recordapi.PutMessage409JSONResponse(convertRecordError(err)), nil
 			}
 
 			return nil, err
 		}
 	}
 
-	_, err := io.Copy(flow, req.Body)
+	_, err := io.Copy(message, req.Body)
 	if err != nil {
 		if record.IsRecordError(err) {
-			return recordapi.PutFlow409JSONResponse(convertRecordError(err)), nil
+			return recordapi.PutMessage409JSONResponse(convertRecordError(err)), nil
 		}
 
 		return nil, err
 	}
 
-	if err := flow.Close(); err != nil {
+	if err := message.Close(); err != nil {
 		if record.IsRecordError(err) {
-			return recordapi.PutFlow409JSONResponse(convertRecordError(err)), nil
+			return recordapi.PutMessage409JSONResponse(convertRecordError(err)), nil
 		}
 
 		return nil, err
 	}
 
 	if alreadyRecorded {
-		return recordapi.PutFlow204Response{}, nil
+		return recordapi.PutMessage204Response{}, nil
 	} else {
-		return recordapi.PutFlow201Response{}, nil
+		return recordapi.PutMessage201Response{}, nil
 	}
 }
 
@@ -325,12 +325,12 @@ func convertRecordError(err error) commonapi.Error {
 	switch {
 	case errors.Is(err, record.ErrConflict):
 		code = commonapi.ConflictError
-	case errors.Is(err, record.ErrUnfinishedFlow):
-		code = commonapi.UnfinishedFlowError
+	case errors.Is(err, record.ErrUnfinishedMessage):
+		code = commonapi.UnfinishedMessageError
 	case errors.Is(err, record.ErrUnfinishedConversations):
 		code = commonapi.UnfinishedConversationsError
-	case errors.Is(err, record.ErrFlowIsFinalized):
-		code = commonapi.FlowIsFinalizedError
+	case errors.Is(err, record.ErrMessageIsFinalized):
+		code = commonapi.MessageIsFinalizedError
 	default:
 		code = commonapi.RecordingFailed
 	}

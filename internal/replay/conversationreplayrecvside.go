@@ -40,13 +40,13 @@ func (r *conversationReplayRecvSide) IsActive() bool {
 
 func (r *conversationReplayRecvSide) Begin() error {
 	r.logger.Debug(
-		"Matching conversation by initial receive-flow",
+		"Matching conversation by initial incoming message",
 		"clientRole", r.clientRole,
 		"serverRole", r.serverRole,
 		"label", r.label,
 	)
 
-	sig := database.RecvFlowSignature{
+	sig := database.IncomingMessageSignature{
 		Sender: r.serverRole,
 		Receiver: r.clientRole,
 		Label: r.label,
@@ -54,7 +54,7 @@ func (r *conversationReplayRecvSide) Begin() error {
 
 	var chunkCh chan database.Chunk
 	for chunkCh == nil {
-		chunk, err := r.session.matchRecvFlow(sig)
+		chunk, err := r.session.matchIncomingMsg(sig)
 		if err != nil {
 			return err
 		}
@@ -63,10 +63,10 @@ func (r *conversationReplayRecvSide) Begin() error {
 
 		if chunkCh == nil {
 			r.logger.Debug(
-				"Retrying receive-flow match due to conflict (conversation already claimed)",
+				"Retrying incoming message match due to conflict (conversation already claimed)",
 				"SequenceNumber", chunk.SequenceNumber,
 				"ConversationID", chunk.ConversationID,
-				"FlowID", chunk.FlowID,
+				"MsgID", chunk.MsgID,
 				"ChunkNumber", chunk.ChunkNumber,
 				"Sender", chunk.Sender,
 				"Receiver", chunk.Receiver,

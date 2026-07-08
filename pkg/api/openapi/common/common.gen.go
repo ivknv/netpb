@@ -9,18 +9,18 @@ const (
 	CannotOpenPlaybook           ErrorCode = "CannotOpenPlaybook"
 	ConflictError                ErrorCode = "ConflictError"
 	ConversationNotFound         ErrorCode = "ConversationNotFound"
-	FlowIsFinalizedError         ErrorCode = "FlowIsFinalizedError"
-	FlowMismatch                 ErrorCode = "FlowMismatch"
-	FlowNotFound                 ErrorCode = "FlowNotFound"
 	InvalidPlaybookFilename      ErrorCode = "InvalidPlaybookFilename"
-	NoMatchingFlow               ErrorCode = "NoMatchingFlow"
+	MessageIsFinalizedError      ErrorCode = "MessageIsFinalizedError"
+	MessageMismatch              ErrorCode = "MessageMismatch"
+	MessageNotFound              ErrorCode = "MessageNotFound"
+	NoMatchingMessage            ErrorCode = "NoMatchingMessage"
 	RecordingFailed              ErrorCode = "RecordingFailed"
 	ReplayFailed                 ErrorCode = "ReplayFailed"
 	ReplaySessionStalled         ErrorCode = "ReplaySessionStalled"
 	SessionNotDone               ErrorCode = "SessionNotDone"
 	SessionNotFound              ErrorCode = "SessionNotFound"
 	UnfinishedConversationsError ErrorCode = "UnfinishedConversationsError"
-	UnfinishedFlowError          ErrorCode = "UnfinishedFlowError"
+	UnfinishedMessageError       ErrorCode = "UnfinishedMessageError"
 )
 
 // Valid indicates whether the value is a known member of the ErrorCode enum.
@@ -34,15 +34,15 @@ func (e ErrorCode) Valid() bool {
 		return true
 	case ConversationNotFound:
 		return true
-	case FlowIsFinalizedError:
-		return true
-	case FlowMismatch:
-		return true
-	case FlowNotFound:
-		return true
 	case InvalidPlaybookFilename:
 		return true
-	case NoMatchingFlow:
+	case MessageIsFinalizedError:
+		return true
+	case MessageMismatch:
+		return true
+	case MessageNotFound:
+		return true
+	case NoMatchingMessage:
 		return true
 	case RecordingFailed:
 		return true
@@ -56,7 +56,7 @@ func (e ErrorCode) Valid() bool {
 		return true
 	case UnfinishedConversationsError:
 		return true
-	case UnfinishedFlowError:
+	case UnfinishedMessageError:
 		return true
 	default:
 		return false
@@ -79,8 +79,8 @@ type Error struct {
 // ErrorCode defines model for Error.Code.
 type ErrorCode string
 
-// FlowID Flow ID
-type FlowID = int64
+// MessageID Message ID
+type MessageID = int64
 
 // PeerName An arbitrary string that identifies the peer. It's often useful to
 // include the protocol name in the string. The same peer name can be

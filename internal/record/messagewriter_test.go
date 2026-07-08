@@ -8,12 +8,12 @@ import (
 	"github.com/ivknv/netpb/pkg/database"
 )
 
-type testFlowWriterOutput struct {
+type testMessageWriterOutput struct {
 	chunks             []database.Chunk
 	lastSequenceNumber int64
 }
 
-func (o *testFlowWriterOutput) WriteChunk(chunk database.Chunk) error {
+func (o *testMessageWriterOutput) WriteChunk(chunk database.Chunk) error {
 	chunk.SequenceNumber = o.lastSequenceNumber + 1
 	chunk.Data = bytes.Clone(chunk.Data)
 	chunk.HashSoFar = strings.Clone(chunk.HashSoFar)
@@ -24,26 +24,26 @@ func (o *testFlowWriterOutput) WriteChunk(chunk database.Chunk) error {
 	return nil
 }
 
-func (o *testFlowWriterOutput) Close() error {
+func (o *testMessageWriterOutput) Close() error {
 	return nil
 }
 
 func TestChunkWriter(t *testing.T) {
 	tests := []struct {
 		name           string
-		flowHeaders    FlowHeaders
+		msgHeaders     MessageHeaders
 		chunkSize      int
 		chunksToWrite  []string
 		expectedChunks []database.Chunk
 	}{
 		{
 			name: "Test 1",
-			flowHeaders: FlowHeaders{
+			msgHeaders: MessageHeaders{
 				ConversationID: 1,
-				FlowID:         1,
+				MsgID:         1,
 				Sender:         "client",
 				Receiver:       "server",
-				FlowNumber:     0,
+				MsgNumber:     0,
 			},
 			chunkSize:     8,
 			chunksToWrite: []string{"some chunk of data", "another chunk of data"},
@@ -51,73 +51,73 @@ func TestChunkWriter(t *testing.T) {
 				{
 					SequenceNumber: 1,
 					ConversationID: 1,
-					FlowID:         1,
+					MsgID:         1,
 					ChunkNumber:    0,
 					Sender:         "client",
 					Receiver:       "server",
 					Data:           []byte("some chu"),
 					HashSoFar:      "223195634a70889222a35181a1451a4b",
 					Final:          false,
-					FlowNumber:     0,
+					MsgNumber:     0,
 				},
 				{
 					SequenceNumber: 2,
 					ConversationID: 1,
-					FlowID:         1,
+					MsgID:         1,
 					ChunkNumber:    1,
 					Sender:         "client",
 					Receiver:       "server",
 					Data:           []byte("nk of da"),
 					HashSoFar:      "6692783c12adf0b88dd7f9633ebfc346",
 					Final:          false,
-					FlowNumber:     0,
+					MsgNumber:     0,
 				},
 				{
 					SequenceNumber: 3,
 					ConversationID: 1,
-					FlowID:         1,
+					MsgID:         1,
 					ChunkNumber:    2,
 					Sender:         "client",
 					Receiver:       "server",
 					Data:           []byte("taanothe"),
 					HashSoFar:      "a3757c7a0bcc6e2b30537456530c9559",
 					Final:          false,
-					FlowNumber:     0,
+					MsgNumber:     0,
 				},
 				{
 					SequenceNumber: 4,
 					ConversationID: 1,
-					FlowID:         1,
+					MsgID:         1,
 					ChunkNumber:    3,
 					Sender:         "client",
 					Receiver:       "server",
 					Data:           []byte("r chunk "),
 					HashSoFar:      "16152f21120807fcb2eadcbd8f6c0b9a",
 					Final:          false,
-					FlowNumber:     0,
+					MsgNumber:     0,
 				},
 				{
 					SequenceNumber: 5,
 					ConversationID: 1,
-					FlowID:         1,
+					MsgID:         1,
 					ChunkNumber:    4,
 					Sender:         "client",
 					Receiver:       "server",
 					Data:           []byte("of data"),
 					HashSoFar:      "ab5d0a124669670d01e67af4a018d6e7",
 					Final:          true,
-					FlowNumber:     0,
+					MsgNumber:     0,
 				},
 			},
 		},
 		{
 			name: "Test 2",
-			flowHeaders: FlowHeaders{
+			msgHeaders: MessageHeaders{
 				ConversationID: 1,
-				FlowID:         1,
+				MsgID:         1,
 				Sender:         "client",
 				Receiver:       "server",
-				FlowNumber:     0,
+				MsgNumber:     0,
 				Label:          "test-label",
 				Info:           "{\"test\": 1}",
 			},
@@ -127,67 +127,67 @@ func TestChunkWriter(t *testing.T) {
 				{
 					SequenceNumber: 1,
 					ConversationID: 1,
-					FlowID:         1,
+					MsgID:         1,
 					ChunkNumber:    0,
 					Sender:         "client",
 					Receiver:       "server",
 					Data:           []byte("some chu"),
 					HashSoFar:      "223195634a70889222a35181a1451a4b",
 					Final:          false,
-					FlowNumber:     0,
+					MsgNumber:     0,
 					Label:          "test-label",
 					Info:           "{\"test\": 1}",
 				},
 				{
 					SequenceNumber: 2,
 					ConversationID: 1,
-					FlowID:         1,
+					MsgID:         1,
 					ChunkNumber:    1,
 					Sender:         "client",
 					Receiver:       "server",
 					Data:           []byte("nk of da"),
 					HashSoFar:      "6692783c12adf0b88dd7f9633ebfc346",
 					Final:          false,
-					FlowNumber:     0,
+					MsgNumber:     0,
 					Label:          "test-label",
 				},
 				{
 					SequenceNumber: 3,
 					ConversationID: 1,
-					FlowID:         1,
+					MsgID:         1,
 					ChunkNumber:    2,
 					Sender:         "client",
 					Receiver:       "server",
 					Data:           []byte("taanothe"),
 					HashSoFar:      "a3757c7a0bcc6e2b30537456530c9559",
 					Final:          false,
-					FlowNumber:     0,
+					MsgNumber:     0,
 					Label:          "test-label",
 				},
 				{
 					SequenceNumber: 4,
 					ConversationID: 1,
-					FlowID:         1,
+					MsgID:         1,
 					ChunkNumber:    3,
 					Sender:         "client",
 					Receiver:       "server",
 					Data:           []byte("r chunk "),
 					HashSoFar:      "16152f21120807fcb2eadcbd8f6c0b9a",
 					Final:          false,
-					FlowNumber:     0,
+					MsgNumber:     0,
 					Label:          "test-label",
 				},
 				{
 					SequenceNumber: 5,
 					ConversationID: 1,
-					FlowID:         1,
+					MsgID:         1,
 					ChunkNumber:    4,
 					Sender:         "client",
 					Receiver:       "server",
 					Data:           []byte("of data"),
 					HashSoFar:      "ab5d0a124669670d01e67af4a018d6e7",
 					Final:          true,
-					FlowNumber:     0,
+					MsgNumber:     0,
 					Label:          "test-label",
 				},
 			},
@@ -196,8 +196,8 @@ func TestChunkWriter(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			output := testFlowWriterOutput{}
-			writer := NewFlowWriter(&output, test.flowHeaders, test.chunkSize)
+			output := testMessageWriterOutput{}
+			writer := NewMessageWriter(&output, test.msgHeaders, test.chunkSize)
 
 			for _, dataChunk := range test.chunksToWrite {
 				_, err := writer.Write([]byte(dataChunk))

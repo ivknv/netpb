@@ -57,7 +57,7 @@ func NewLoopbackReplayAgent(replayClient *client.ReplayClient, sessionID int64, 
 	}
 }
 
-// Steps one chunk through the replay session. Flow direction is determined by
+// Steps one chunk through the replay session. Message direction is determined by
 // comparing the [database.Chunk.Sender]/[database.Chunk.Receiver] fields
 // against the configured agent roles ([LoopbackReplayAgentConfig.Roles]).
 // ctx can be used to canceling the step.
@@ -74,13 +74,13 @@ func NewLoopbackReplayAgent(replayClient *client.ReplayClient, sessionID int64, 
 // Possible error codes:
 //   - [base.ErrMismatch] when a chunk mismatch is detected.
 //   - [base.ErrSessionNotFound] when the replay session is not active.
-//   - [ErrAmbiguousDirection] when flow direction is ambiguous because of
+//   - [ErrAmbiguousDirection] when message direction is ambiguous because of
 //     misconfigured agent roles (sender and seceiver fields both match
 //     configured agent roles).
 //   - [ErrNoAgentRoleMatched] when neither chunk's sender nor receiver fields
 //     match any of configured agent roles.
 //   - [ErrChunkInconsistency] when an inconsistency is detected in the input
-//     chunk (e.g. unexpected value of [database.Chunk.FlowNumber]),
+//     chunk (e.g. unexpected value of [database.Chunk.MessageNumber]),
 //     this means the chunk is invalid. Only some inconsistencies are detected
 //     and reported.
 //   - [base.ErrSession] in other cases.
@@ -181,34 +181,34 @@ func (c *conversationReplayHandle) mainloop() {
 		case <-c.agent.sessionCtx.Done():
 			return
 		case chunk := <-c.inputCh:
-			direction := flowDirectionNone
+			direction := messageDirectionNone
 			var agentRole string
 			var serverRole string
 
 			if slices.Contains(c.agent.roles, chunk.Sender) {
-				direction |= flowDirectionSend
+				direction |= messageDirectionSend
 				agentRole = chunk.Sender
 				serverRole = chunk.Receiver
 			}
 
 			if slices.Contains(c.agent.roles, chunk.Receiver) {
-				if direction != flowDirectionNone {
+				if direction != messageDirectionNone {
 					cancel(&chunk, ErrAmbiguousDirection)
 					return
 				}
 
-				direction |= flowDirectionRecv
+				direction |= messageDirectionRecv
 				agentRole = chunk.Receiver
 				serverRole = chunk.Sender
 			}
 
-			if direction == flowDirectionNone {
+			if direction == messageDirectionNone {
 				cancel(&chunk, ErrNoAgentRoleMatched)
 				return
 			}
 
 			if conversationClient == nil {
-				if chunk.FlowNumber != 0 {
+				if chunk.MsgNumber != 0 {
 					cancel(&chunk, ErrChunkInconsistency)
 					return
 				}
@@ -223,7 +223,7 @@ func (c *conversationReplayHandle) mainloop() {
 			}
 
 			switch direction {
-			case flowDirectionSend:
+			case messageDirectionSend:
 				if _, err := conversationClient.Write(chunk.Data); err != nil {
 					cancel(&chunk, err)
 					return
@@ -235,7 +235,7 @@ func (c *conversationReplayHandle) mainloop() {
 						return
 					}
 				}
-			case flowDirectionRecv:
+			case messageDirectionRecv:
 				buf := make([]byte, len(chunk.Data))
 				n, err := conversationClient.Read(buf)
 				if err != nil && err != io.EOF {
@@ -271,10 +271,10 @@ func (c *conversationReplayHandle) mainloop() {
 	}
 }
 
-type flowDirection uint
+type messageDirection uint
 
 const (
-	flowDirectionNone flowDirection = 0
-	flowDirectionSend flowDirection = 1
-	flowDirectionRecv flowDirection = 2
+	messageDirectionNone messageDirection = 0
+	messageDirectionSend messageDirection = 1
+	messageDirectionRecv messageDirection = 2
 )

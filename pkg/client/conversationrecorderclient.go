@@ -16,30 +16,30 @@ type ConversationRecorderClient struct {
 	conversationID int64
 }
 
-// Begin recording a new flow within the current conversation. ctx is the
+// Begin recording a new message within the current conversation. ctx is the
 // context that will be passed to gRPC method calls. Sender is the peer that is
 // sending the data. Receiver is the peer that receives the data from the
 // sender peer.
 //
-// Returns a [FlowRecorderClient] instance.
-func (client *ConversationRecorderClient) StartNewFlow(
+// Returns a [MessageRecorderClient] instance.
+func (client *ConversationRecorderClient) CreateMessage(
 	ctx context.Context,
 	sender string,
 	receiver string,
 	info map[string]any,
-) (*FlowRecorderClient, error) {
-	params := recordapi.StartFlowParams{Sender: sender, Receiver: receiver}
+) (*MessageRecorderClient, error) {
+	params := recordapi.CreateMessageParams{Sender: sender, Receiver: receiver}
 
-	resp, err := client.httpclient.StartFlowWithResponse(
+	resp, err := client.httpclient.CreateMessageWithResponse(
 		ctx,
 		client.sessionID,
 		client.conversationID,
 		&params,
-		recordapi.StartFlowJSONRequestBody(info),
+		recordapi.CreateMessageJSONRequestBody(info),
 	)
 
 	if err != nil {
-		return nil, fmt.Errorf("ConversationRecorderClient.StartNewFlow: %w: %w", ErrSession, err)
+		return nil, fmt.Errorf("ConversationRecorderClient.CreateMessage: %w: %w", ErrSession, err)
 	}
 
 	if resp.JSON404 != nil {
@@ -50,30 +50,30 @@ func (client *ConversationRecorderClient) StartNewFlow(
 		return nil, convertErrorObject(resp.JSON409)
 	}
 
-	var flowID int64
+	var msgID int64
 	if resp.JSON201 != nil {
-		flowID = resp.JSON201.FlowId
+		msgID = resp.JSON201.MessageId
 	} else {
 		return nil, fmt.Errorf(
-			"ConversationRecorderClient.StartNewFlow: %w: got unexpected status code %v",
+			"ConversationRecorderClient.CreateMessage: %w: got unexpected status code %v",
 			ErrSession,
 			resp.StatusCode(),
 		)
 	}
 
-	flowRecorderClient := FlowRecorderClient{
+	msgRecorderClient := MessageRecorderClient{
 		httpclient:     client.httpclient,
 		sessionID:      client.sessionID,
 		conversationID: client.conversationID,
-		flowID:         flowID,
+		msgID:         msgID,
 	}
 
-	flowRecorderClient.startUpload(ctx)
+	msgRecorderClient.startUpload(ctx)
 
-	return &flowRecorderClient, nil
+	return &msgRecorderClient, nil
 }
 
-// End the conversation. This method must be called after the final flow in the
+// End the conversation. This method must be called after the final message in the
 // conversation has been sent.
 //
 // Possible error codes:
@@ -104,7 +104,7 @@ func (client *ConversationRecorderClient) Finalize(ctx context.Context) error {
 	return nil
 }
 
-type flowPutResult struct {
-	Response *recordapi.PutFlowResp
+type putMessageResult struct {
+	Response *recordapi.PutMessageResp
 	Err      error
 }

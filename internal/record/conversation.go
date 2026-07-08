@@ -5,7 +5,7 @@ import (
 	"sync"
 )
 
-// Provides an interface to record flows as part of the conversation.
+// Provides an interface to record messages as part of the conversation.
 type Conversation struct {
 	id        int64
 	label     string
@@ -13,10 +13,10 @@ type Conversation struct {
 
 	session *RecordSession
 
-	mutex        sync.Mutex
-	flows        map[int64]*Flow
-	currentFlow  *Flow
-	previousFlow *Flow
+	mutex           sync.Mutex
+	messages        map[int64]*Message
+	currentMessage  *Message
+	previousMessage *Message
 
 	finalized bool
 }
@@ -26,26 +26,26 @@ func (c *Conversation) ID() int64 {
 	return c.id
 }
 
-// Starts recording a new flow. If there's an unfinished flow, will fail with
-// [ErrUnfinishedFlow].
-func (c *Conversation) StartNewFlow(sender string, receiver string, info string) (*Flow, error) {
+// Starts recording a new message. If there's an unfinished message, will fail with
+// [ErrUnfinishedMessage].
+func (c *Conversation) StartNewMessage(sender string, receiver string, info string) (*Message, error) {
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
 
 	if c.finalized {
-		return nil, fmt.Errorf("cannot start new flow: %w", ErrConversationIsFinalized)
+		return nil, fmt.Errorf("cannot start new message: %w", ErrConversationIsFinalized)
 	}
 
-	if c.currentFlow != nil {
-		return nil, fmt.Errorf("cannot start new flow: %w", ErrUnfinishedFlow)
+	if c.currentMessage != nil {
+		return nil, fmt.Errorf("cannot start new message: %w", ErrUnfinishedMessage)
 	}
 
-	flowID := c.session.allocateNewFlowID()
+	msgID := c.session.allocateNewMsgID()
 
-	flow := Flow{
-		headers: FlowHeaders{
+	msg := Message{
+		headers: MessageHeaders{
 			ConversationID: c.id,
-			FlowID:         flowID,
+			MsgID:          msgID,
 			Sender:         sender,
 			Receiver:       receiver,
 			Label:          c.label,
@@ -57,58 +57,58 @@ func (c *Conversation) StartNewFlow(sender string, receiver string, info string)
 		empty:        true,
 	}
 
-	c.flows[flowID] = &flow
-	c.currentFlow = &flow
+	c.messages[msgID] = &msg
+	c.currentMessage = &msg
 
-	if c.previousFlow != nil {
-		delete(c.flows, c.previousFlow.headers.FlowID)
-		c.previousFlow = nil
+	if c.previousMessage != nil {
+		delete(c.messages, c.previousMessage.headers.MsgID)
+		c.previousMessage = nil
 	}
 
-	return &flow, nil
+	return &msg, nil
 }
 
-// Closes all active flows.
+// Closes all active messages.
 func (c *Conversation) Close() error {
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
 
 	var firstErr error
 
-	for flowID, flow := range c.flows {
-		if err := flow.closeImpl(); err != nil && firstErr == nil {
+	for msgID, msg := range c.messages {
+		if err := msg.closeImpl(); err != nil && firstErr == nil {
 			firstErr = err
 		}
 
-		delete(c.flows, flowID)
+		delete(c.messages, msgID)
 	}
 
 	return firstErr
 }
 
-// Get the [Flow] instance for the given flow ID. If there is no such flow,
-// returns nil.
-func (c *Conversation) GetFlow(flowID int64) *Flow {
+// Get the [Message] instance for the given message ID. If there is no such
+// message, returns nil.
+func (c *Conversation) GetMessage(msgID int64) *Message {
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
 
-	return c.flows[flowID]
+	return c.messages[msgID]
 }
 
 // Finalize the conversation. After the conversation is finalized it can no
 // longer be accessed.
 //
-// If there's an unfinished flow, will fail with [ErrUnfinishedFlow].
+// If there's an unfinished message, will fail with [ErrUnfinishedMessage].
 func (c *Conversation) Finalize() error {
 	return c.session.finalizeConversation(c)
 }
 
-func (c *Conversation) unsetCurrentFlow(flow *Flow) {
+func (c *Conversation) unsetCurrentMessage(msg *Message) {
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
 
-	if c.currentFlow == flow {
-		c.currentFlow = nil
-		c.previousFlow = flow
+	if c.currentMessage == msg {
+		c.currentMessage = nil
+		c.previousMessage = msg
 	}
 }

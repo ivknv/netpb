@@ -25,9 +25,9 @@ func convertErrorObject(errobj *commonapi.Error) error {
 		return fmt.Errorf("%w: %v", ErrSessionNotFound, errobj.Message)
 	case commonapi.SessionNotDone:
 		return fmt.Errorf("%w: %v", ErrSessionNotDone, errobj.Message)
-	case commonapi.FlowMismatch:
+	case commonapi.MessageMismatch:
 		return fmt.Errorf("%w: %v", ErrMismatch, errobj.Message)
-	case commonapi.NoMatchingFlow:
+	case commonapi.NoMatchingMessage:
 		return fmt.Errorf("%w: %v", ErrMismatch, errobj.Message)
 	case commonapi.ReplaySessionStalled:
 		return fmt.Errorf("%w: %v", ErrSessionStalled, errobj.Message)

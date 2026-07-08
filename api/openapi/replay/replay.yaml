@@ -182,14 +182,14 @@ paths:
           schema:
             $ref: "../common/common.yaml#/components/schemas/PeerName"
             example: http-server
-        - name: initial_flow_direction
-          description: Initial flow direction of the conversation
+        - name: initial_direction
+          description: Initial message direction of the conversation
           in: query
           required: true
           schema:
-            $ref: "#/components/schemas/FlowDirection"
+            $ref: "#/components/schemas/MessageDirection"
         - name: label
-          description: Flow label. Only flows with this label will be matched.
+          description: Message label. Only messages with this label will be matched.
           in: query
           required: false
           schema:
@@ -198,9 +198,9 @@ paths:
         - name: require_match
           description: |
             A flag that when set, will cause the request to fail the replay
-            session if no matching flow was found at this stage. This flag
-            works for both send- and receive-flows but makes sense only when
-            initial flow direction is "receive".
+            session if no matching message was found at this stage. This flag
+            works for both incoming and outgoing messages but makes sense only when
+            initial message direction is "receive".
           in: query
           required: false
           schema:
@@ -238,11 +238,11 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
 
-  /replay/sessions/{session_id}/conversations/{conversation_replay_id}/flow-info:
+  /replay/sessions/{session_id}/conversations/{conversation_replay_id}/message-info:
     get:
       description: |
-        Get information about the current expected flow in the conversation replay.
-      operationId: getFlowInfo
+        Get information about the current expected message in the conversation replay.
+      operationId: getMessageInfo
       tags:
         - replay
       parameters:
@@ -260,11 +260,11 @@ paths:
             $ref: "#/components/schemas/ConversationReplayID"
       responses:
         "200":
-          description: Information about the next expected flow
+          description: Information about the next expected message
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/GetFlowInfoResponse"
+                $ref: "#/components/schemas/GetMessageInfoResponse"
         "400":
           description: "Bad request"
           content:
@@ -289,9 +289,9 @@ paths:
   /replay/sessions/{session_id}/conversations/{conversation_replay_id}/send:
     post:
       description: |
-        Reenact a send-flow: client sends chunks of data that must match the
+        Reenact an outgoing message: client sends chunks of data that must match the
         playbook
-      operationId: sendFlow
+      operationId: sendMessage
       tags:
         - replay
       parameters:
@@ -309,7 +309,7 @@ paths:
             $ref: "#/components/schemas/ConversationReplayID"
       requestBody:
         description: |
-          Flow data that matches the replayed playbook. Data is expected to be
+          Message data that matches the replayed playbook. Data is expected to be
           binary, it's not parsed in any way.
         required: true
         content:
@@ -319,7 +319,7 @@ paths:
               format: binary
       responses:
         "204":
-          description: Sent flow matches the playbook. Client can continue this replay conversation.
+          description: Sent message matches the playbook. Client can continue this replay conversation.
         "400":
           description: "Bad request"
           content:
@@ -343,8 +343,8 @@ paths:
 
   /replay/sessions/{session_id}/conversations/{conversation_replay_id}/receive:
     post:
-      description: "Initiate a receive-flow: client receives chunks of data"
-      operationId: receiveFlow
+      description: "Initiate an incoming message: client receives chunks of data"
+      operationId: receiveMessage
       tags:
         - replay
       parameters:
@@ -409,8 +409,8 @@ components:
         session_id:
           $ref: "../common/common.yaml#/components/schemas/SessionID"
 
-    FlowDirection:
-      description: Direction of the flow in the conversation
+    MessageDirection:
+      description: Direction of the message in the conversation
       type: string
       enum: [send, receive, any, none]
 
@@ -463,22 +463,22 @@ components:
           value:
             status: failed
             error:
-              code: FlowMismatch
-              message: Flow mismatch, got an unexpected chunk of data
+              code: MessageMismatch
+              message: Message mismatch, got an unexpected chunk of data
       example:
         status: failed
         error:
-          code: FlowMismatch
-          message: Flow mismatch, got an unexpected chunk of data
+          code: MessageMismatch
+          message: Message mismatch, got an unexpected chunk of data
 
-    GetFlowInfoResponse:
-      description: Information about the next flow in the conversation replay
+    GetMessageInfoResponse:
+      description: Information about the next message in the conversation replay
       type: object
       required: [direction]
       properties:
         direction:
-          description: Direction of the next expected flow
-          $ref: "#/components/schemas/FlowDirection"
+          description: Direction of the next expected message
+          $ref: "#/components/schemas/MessageDirection"
 
 tags:
   - name: session-control

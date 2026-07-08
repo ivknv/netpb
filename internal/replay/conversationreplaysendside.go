@@ -13,7 +13,7 @@ import (
 type conversationReplaySendSide struct {
 	mutex       sync.Mutex
 	buf         *bytes.Buffer
-	sendMatcher *SendFlowMatcher
+	sendMatcher *OutgoingMessageMatcher
 	nextChunk   *database.Chunk
 
 	clientRole string
@@ -39,14 +39,14 @@ func (s *conversationReplaySendSide) isActiveUnsafe() bool {
 }
 
 func (s *conversationReplaySendSide) Begin() error {
-	matcher := s.session.makeSendFlowMatcher(s.clientRole, s.serverRole, s.label)
+	matcher := s.session.makeOutgoingMessageMatcher(s.clientRole, s.serverRole, s.label)
 
 	s.mutex.Lock()
 	s.sendMatcher = matcher
 	s.mutex.Unlock()
 
 	s.logger.Debug(
-		"Matching conversation by initial send-flow",
+		"Matching conversation by initial outgoing message",
 		"clientRole", s.clientRole,
 		"serverRole", s.serverRole,
 		"label", s.label,
@@ -72,14 +72,14 @@ func (s *conversationReplaySendSide) writeMatchPhase(buf []byte) (int, *database
 
 	if s.nextChunk != nil {
 		if !s.isActiveUnsafe() {
-			return 0, nil, ErrFlowMismatch
+			return 0, nil, ErrMessageMismatch
 		}
 
 		return 0, nil, nil
 	}
 
 	if !s.isActiveUnsafe() {
-		return 0, nil, ErrFlowMismatch
+		return 0, nil, ErrMessageMismatch
 	}
 
 	matcher := s.sendMatcher
@@ -97,10 +97,10 @@ func (s *conversationReplaySendSide) writeMatchPhase(buf []byte) (int, *database
 		chunkCh := s.session.ClaimConversation(matcher.Signature(false), matcher.MatchingChunk())
 		if chunkCh == nil {
 			s.logger.Debug(
-				"Retrying send-flow match due to conflict (conversation already claimed)",
+				"Retrying outgoing message match due to conflict (conversation already claimed)",
 				"SequenceNumber", matcher.MatchingChunk().SequenceNumber,
 				"ConversationID", matcher.MatchingChunk().ConversationID,
-				"FlowID", matcher.MatchingChunk().FlowID,
+				"MsgID", matcher.MatchingChunk().MsgID,
 				"ChunkNumber", matcher.MatchingChunk().ChunkNumber,
 				"Sender", matcher.MatchingChunk().Sender,
 				"Receiver", matcher.MatchingChunk().Receiver,
@@ -112,7 +112,7 @@ func (s *conversationReplaySendSide) writeMatchPhase(buf []byte) (int, *database
 			matcher.ResetMatch()
 
 			err = matcher.Match(false)
-			if err != nil && !errors.Is(err, ErrAmbiguousFlow) {
+			if err != nil && !errors.Is(err, ErrMessageIsAmbiguous) {
 				return offset, nil, err
 			}
 		} else {
@@ -122,10 +122,10 @@ func (s *conversationReplaySendSide) writeMatchPhase(buf []byte) (int, *database
 	}
 
 	s.logger.Debug(
-		"Send-flow successfully matched",
+		"Outgoing message successfully matched",
 		"SequenceNumber", matcher.MatchingChunk().SequenceNumber,
 		"ConversationID", matcher.MatchingChunk().ConversationID,
-		"FlowID", matcher.MatchingChunk().FlowID,
+		"MsgID", matcher.MatchingChunk().MsgID,
 		"ChunkNumber", matcher.MatchingChunk().ChunkNumber,
 		"Sender", matcher.MatchingChunk().Sender,
 		"Receiver", matcher.MatchingChunk().Receiver,
@@ -180,7 +180,7 @@ func (s *conversationReplaySendSide) finalizeWriteMatchPhase() (*database.Chunk,
 	defer s.mutex.Unlock()
 
 	if !s.isActiveUnsafe() {
-		return nil, ErrFlowMismatch
+		return nil, ErrMessageMismatch
 	}
 
 	if s.nextChunk != nil {
@@ -197,10 +197,10 @@ func (s *conversationReplaySendSide) finalizeWriteMatchPhase() (*database.Chunk,
 		chunkCh := s.session.ClaimConversation(matcher.Signature(true), matcher.MatchingChunk())
 		if chunkCh == nil {
 			s.logger.Debug(
-				"Retrying send-flow match due to conflict (conversation already claimed)",
+				"Retrying outgoing message match due to conflict (conversation already claimed)",
 				"SequenceNumber", matcher.MatchingChunk().SequenceNumber,
 				"ConversationID", matcher.MatchingChunk().ConversationID,
-				"FlowID", matcher.MatchingChunk().FlowID,
+				"MsgID", matcher.MatchingChunk().MsgID,
 				"ChunkNumber", matcher.MatchingChunk().ChunkNumber,
 				"Sender", matcher.MatchingChunk().Sender,
 				"Receiver", matcher.MatchingChunk().Receiver,
@@ -218,10 +218,10 @@ func (s *conversationReplaySendSide) finalizeWriteMatchPhase() (*database.Chunk,
 	}
 
 	s.logger.Debug(
-		"Send-flow successfully matched",
+		"Outgoing message successfully matched",
 		"SequenceNumber", matcher.MatchingChunk().SequenceNumber,
 		"ConversationID", matcher.MatchingChunk().ConversationID,
-		"FlowID", matcher.MatchingChunk().FlowID,
+		"MsgID", matcher.MatchingChunk().MsgID,
 		"ChunkNumber", matcher.MatchingChunk().ChunkNumber,
 		"Sender", matcher.MatchingChunk().Sender,
 		"Receiver", matcher.MatchingChunk().Receiver,
@@ -288,11 +288,11 @@ func (s *conversationReplaySendSide) checkSentChunks(finalize bool) error {
 
 		// We want to get the next chunk from the database and then see if it
 		// matches what we have in the buffer.
-		// If it doesn't, the function will fail with ErrFlowMismatch
+		// If it doesn't, the function will fail with ErrMessageMismatch
 		if nextChunk == nil || nextChunk.Sender != s.clientRole {
 			// No more chunks are expected
 			if bufLen != 0 {
-				return ErrFlowMismatch
+				return ErrMessageMismatch
 			}
 
 			break
@@ -309,14 +309,14 @@ func (s *conversationReplaySendSide) checkSentChunks(finalize bool) error {
 		}()
 
 		if !bytes.Equal(bufferedChunk, nextChunk.Data) {
-			return ErrFlowMismatch
+			return ErrMessageMismatch
 		}
 
 		if len(bufferedChunk) <= s.chunkSize && bufLen == 0 && finalize {
-			// This looks like the final chunk in the flow
+			// This looks like the final chunk in the message
 
 			if !nextChunk.Final {
-				return ErrFlowMismatch
+				return ErrMessageMismatch
 			}
 
 			if _, err := s.onNextChunkRequested(); err != nil {

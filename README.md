@@ -34,24 +34,24 @@ deadlock.
   client) forms one conversation. Multiple conversations can happen
   concurrently (interleave).
 
-- **Flow** — A unidirectional sequence of data within a conversation. Every
-  flow has a sender and a receiver. A conversation consists of one or more
-  flows.
+- **Message** — A unidirectional sequence of data within a conversation. Every
+  message has a sender and a receiver. A conversation consists of one or more
+  messages.
 
 - **Peer roles** — Endpoints are identified by opaque string labels (e.g.,
   `"client"` and `"server"`, or `"producer"` and `"consumer"`). These labels
   encode the role of each peer. Conventionally they include protocol
   information as well, but the tool itself treats them as arbitrary strings.
 
-- **Chunk** — Data within a flow is split into fixed-size chunks. A rolling
-  hash is computed incrementally over each chunk in a flow and stored alongside
+- **Chunk** — Data within a message is split into fixed-size chunks. A rolling
+  hash is computed incrementally over each chunk in a message and stored alongside
   it in the database. These hashes are used during replay to quickly identify
   which recorded conversation an incoming request belongs to.
 
 ## How Recording Works
 
 A recording session is active until explicitly saved or cancelled. Within a
-session, the user creates conversations and records flows by streaming raw
+session, the user creates conversations and records messages by streaming raw
 binary data. The tool splits the data into chunks of a configurable size
 (default 32 KiB), computes a rolling hash for each chunk, and persists
 everything to a SQLite database. The entire recording session is committed
@@ -61,21 +61,20 @@ atomically.
 
 A replay session loads a playbook and makes all chunks available to a
 dispatcher that fans them out to individual conversations. Each conversation is
-then replayed through an alternating send/receive protocol.
+then replayed through an alternating outgoing/incoming protocol.
 
-**Send-flows.** The application under test sends requests. As the data arrives,
-the replay engine computes the rolling hash incrementally for each chunk.
-After each chunk, it queries the database for the chunk with a matching rolling
-hash, which allows to identify the flow ID and conversation ID. This matching
-using the rollish hash is what makes concurrent replay
-practical: it converges on the correct conversation within a minimal buffering
-and database lookups. If the hashes do not match any recorded flow, the session
-fails immediately — the tool does not attempt to guess or recover from
-unexpected input.
+**Outgoing messages (send).** The application under test sends requests. The
+replay engine computes the rolling hash incrementally for each chunk. After
+each chunk, it queries the database for the chunk with a matching rolling hash,
+which allows to identify the message ID and conversation ID. This matching
+using the rolling hash is what makes concurrent replay practical: it converges
+on the correct conversation with minimal buffering and database lookups. If
+the hashes do not match any recorded message, the session fails immediately —
+the tool does not attempt to guess or recover from unexpected input.
 
-**Receive-flows.** Once a conversation has been identified, the recorded
-response data for that conversation is streamed back to the application in
-accordance with the recorded chunk-level order of events.
+**Incoming messages (receive).** Once a conversation has been identified, the
+recorded response data for that conversation is streamed back to the
+application in accordance with the recorded chunk-level order of events.
 
 **Ordering.** The replay engine tracks progress through the recorded sequence.
 If a request arrives too early, it is buffered and delivered later. This allows

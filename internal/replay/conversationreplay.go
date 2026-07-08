@@ -28,17 +28,17 @@ const (
 // [ConversationReplay] manages the replay of a single bidirectional conversation.
 // It behaves a lot like [io.ReadWriter].
 //
-// A conversation alternates between send-flows (client to server) and
-// receive-flows (server to client). Callers begin each flow with either
+// A conversation alternates between outgoing messages (client to server) and
+// incoming messages (server to client). Callers begin each message with either
 // [ConversationReplay.BeginSend] or [ConversationReplay.BeginRecv], then use
 // [ConversationReplay.Write] and [ConversationReplay.Read] to exchange data.
-// [ConversationReplay.FinalizeWrite] terminates the current send-flow.
+// [ConversationReplay.FinalizeWrite] terminates the current outgoing message.
 //
-// On the first send-flow, the conversation is automatically identified by
+// On the first outgoing message, the conversation is automatically identified by
 // matching incoming data against recorded chunks. Once identified, subsequent
 // data is verified chunk-by-chunk against the recording.
 //
-// [ConversationReplay.IsOver] reports whether all flows in the conversation
+// [ConversationReplay.IsOver] reports whether all messages in the conversation
 // have been replayed. The caller must call [ConversationReplay.Close] to
 // release resources when done.
 //
@@ -126,8 +126,8 @@ func (r *ConversationReplay) Direction() ConversationReplayDirection {
 	return ConversationReplayDirectionNone
 }
 
-// Prepares the conversation for a matching a send-flow. It creates a
-// [SendFlowMatcher] that will match incoming data against recorded chunks
+// Prepares the conversation for a matching an outgoing message. It creates a
+// [OutgoingMessageMatcher] that will match incoming data against recorded chunks
 // to identify the conversation.
 //
 // Must be called before the first [ConversationReplay.Write].
@@ -139,13 +139,13 @@ func (r *ConversationReplay) BeginSend() error {
 	return r.sendSide.Begin()
 }
 
-// Prepares the conversation for a receive-flow. It queries the
-// database for a receive-flow matching the (server, agent) role pair.
+// Prepares the conversation for an incoming message. It queries the
+// database for an incoming message matching the (server, agent) role pair.
 //
 // Must be called before the first [ConversationReplay.Read].
 //
 // Possible errors:
-//   - [ErrNoMatchingFlow] if there are no receive-flows available to replay
+//   - [ErrNoMatchingMessage] if there are no incoming messages available to replay
 //     for the given role pair. Whether or not this is a replay failure is up
 //     for interpretation by the client. This error can be used as a sentinel
 //     value to detect end of data gracefully (nothing more to receive).
@@ -160,11 +160,11 @@ func (r *ConversationReplay) BeginRecv() error {
 	return r.recvSide.Begin()
 }
 
-// Prepares the conversation for either send- or receive-flow. It queries the
-// database for a flow matching the (server, agent) role pair.
+// Prepares the conversation for either send- or incoming message. It queries the
+// database for a message matching the (server, agent) role pair.
 //
 // Possible errors:
-//   - [ErrNoMatchingFlow] if there are no flows available to replay for the
+//   - [ErrNoMatchingMessage] if there are no messages available to replay for the
 //     given role pair. Whether or not this is a replay failure is up for
 //     interpretation by the client. This error can be used as a sentinel value
 //     to detect end of data gracefully (nothing more to receive).
@@ -182,7 +182,7 @@ func (r *ConversationReplay) BeginAny() error {
 		"serverRole", r.serverRole,
 	)
 
-	sig := database.AnyFlowSignature{
+	sig := database.AnyMessageSignature{
 		ServerRole: r.serverRole,
 		AgentRole:  r.clientRole,
 		Label:      r.label,
@@ -190,7 +190,7 @@ func (r *ConversationReplay) BeginAny() error {
 
 	var chunkCh chan database.Chunk
 	for {
-		chunk, err := r.session.matchAnyFlow(sig)
+		chunk, err := r.session.matchAnyMsg(sig)
 		if err != nil {
 			return err
 		}
@@ -199,10 +199,10 @@ func (r *ConversationReplay) BeginAny() error {
 
 		if chunkCh == nil {
 			r.logger.Debug(
-				"Retrying any flow match due to conflict (conversation already claimed)",
+				"Retrying any message match due to conflict (conversation already claimed)",
 				"SequenceNumber", chunk.SequenceNumber,
 				"ConversationID", chunk.ConversationID,
-				"FlowID", chunk.FlowID,
+				"MsgID", chunk.MsgID,
 				"ChunkNumber", chunk.ChunkNumber,
 				"Sender", chunk.Sender,
 				"Receiver", chunk.Receiver,
@@ -245,13 +245,13 @@ func (r *ConversationReplay) Read(buf []byte) (int, error) {
 	return r.recvSide.Read(buf)
 }
 
-// Write handles incoming send-flow data. It serves two phases:
+// Write handles incoming outgoing message data. It serves two phases:
 //
 //  1. Conversation identification — until the conversation is identified
-//     (only on the first send-flow), Write hashes the data and queries
-//     the database to find a matching recorded flow.
+//     (only on the first outgoing message), Write hashes the data and queries
+//     the database to find a matching recorded message.
 //  2. Data verification — once identified, Write buffers the remaining data
-//     and verifies it chunk-by-chunk against the recorded flow.
+//     and verifies it chunk-by-chunk against the recorded message.
 //
 // The number of bytes consumed from buf is returned as n. Callers must
 // always check n, even when an error is returned, as partial progress
@@ -260,12 +260,12 @@ func (r *ConversationReplay) Read(buf []byte) (int, error) {
 // Errors are grouped by phase:
 //
 // Phase 1 (identification):
-//   - [ErrNoMatchingFlow] — the data does not match any recorded flow.
-//   - [ErrFlowMismatch] — the conversation's direction is inconsistent
-//     (e.g., Write called during a receive-flow).
+//   - [ErrNoMatchingMessage] — the data does not match any recorded message.
+//   - [ErrMessageMismatch] — the conversation's direction is inconsistent
+//     (e.g., Write called during an incoming message).
 //
 // Phase 2 (verification):
-//   - [ErrFlowMismatch] — buffered data does not match the recorded chunk.
+//   - [ErrMessageMismatch] — buffered data does not match the recorded chunk.
 //   - [ErrStall] — the session stalled while advancing to the next chunk.
 //
 // All of these errors are terminal: the conversation must be abandoned and the
@@ -280,19 +280,19 @@ func (r *ConversationReplay) Write(buf []byte) (int, error) {
 	return r.sendSide.Write(buf)
 }
 
-// Signals the end of the current send-flow. It flushes any
-// remaining buffered data and verifies it against the recorded flow.
+// Signals the end of the current outgoing message. It flushes any
+// remaining buffered data and verifies it against the recorded message.
 //
 // If the conversation has not yet been identified (no prior successful
 // [ConversationReplay.Write] identified a match), FinalizeWrite first
 // attempts to match the accumulated data.
 //
 // Must be called after the last [ConversationReplay.Write] for the current
-// send-flow.
+// outgoing message.
 //
 // Returns:
-//   - [ErrNoMatchingFlow] — accumulated data does not match any recorded flow.
-//   - [ErrFlowMismatch] — buffered data does not match the recorded flow,
+//   - [ErrNoMatchingMessage] — accumulated data does not match any recorded message.
+//   - [ErrMessageMismatch] — buffered data does not match the recorded message,
 //     or the conversation's direction is inconsistent.
 //   - [ErrStall] — the session stalled while advancing chunks.
 //

@@ -18,7 +18,7 @@ import (
 //
 // Use [OpenReplaySession] to create a session from a database file, then
 // [ReplaySession.BeginConversation] to create replay conversations. Each
-// conversation independently replays its send and receive flows.
+// conversation independently replays its send and receive messages.
 //
 // Chunk dispatch runs in a background goroutine that reads chunks from the
 // database sequentially and feeds them into per-conversation channels. A
@@ -145,8 +145,8 @@ func (s *ReplaySession) Cancel(cause error) {
 // The signature is used for keeping track of the last claimed conversation ID
 // per signature. This is used for reducing the number of database queries due
 // to claim loop retries in [ConversationReplay]. It must be one of
-// [database.SendFlowSignature], [database.RecvFlowSignature], or
-// [database.AnyFlowSignature].
+// [database.OutgoingMessageSignature], [database.IncomingMessageSignature], or
+// [database.AnyMessageSignature].
 func (s *ReplaySession) ClaimConversation(signature any, chunk *database.Chunk) chan database.Chunk {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
@@ -235,14 +235,14 @@ func (s *ReplaySession) IsDone() bool {
 
 // Creates a new [ConversationReplay] instance for the given role pair. The
 // conversation begins in an idle state; call [ConversationReplay.BeginSend] or
-// [ConversationReplay.BeginRecv] to start the first flow.
+// [ConversationReplay.BeginRecv] to start the first message.
 //
 // The clientRole and serverRole are opaque labels that must match the roles
 // used during recording. They will be used for matching by sender and receiver
 // columns in the database.
 //
 // Possible errors:
-//   - [ErrNoMatchingFlow] when session is already done
+//   - [ErrNoMatchingMessage] when session is already done
 //   - any other context error
 //
 // On success, returns a new [ConversationReplay] instance.
@@ -268,7 +268,7 @@ func (s *ReplaySession) BeginConversation(
 	}
 
 	if s.done {
-		return nil, fmt.Errorf("%w: session is already done", ErrNoMatchingFlow)
+		return nil, fmt.Errorf("%w: session is already done", ErrNoMatchingMessage)
 	}
 
 	c := newConversationReplay(s, conversationReplayID, clientRole, serverRole, label)
@@ -348,7 +348,7 @@ func (s *ReplaySession) dispatchLoop() {
 				"Next chunk",
 				"SequenceNumber", chunkOrError.Chunk.SequenceNumber,
 				"ConversationID", chunkOrError.Chunk.ConversationID,
-				"FlowID", chunkOrError.Chunk.FlowID,
+				"MsgID", chunkOrError.Chunk.MsgID,
 				"ChunkNumber", chunkOrError.Chunk.ChunkNumber,
 				"Sender", chunkOrError.Chunk.Sender,
 				"Receiver", chunkOrError.Chunk.Receiver,
@@ -366,7 +366,7 @@ func (s *ReplaySession) dispatchLoop() {
 			}()
 
 			// We reset the stall deadline every time there's progress in
-			// the replay session (every time there's chunk flow). This
+			// the replay session (every time there's chunk message). This
 			// works for both send and receive directions, since they both
 			// involve reading from the chunk channel.
 			s.stallDeadline.Heartbeat()
@@ -482,17 +482,17 @@ func (s *ReplaySession) setDone() {
 	s.logger.Info("Replay session is done")
 }
 
-func (s *ReplaySession) makeSendFlowMatcher(sender string, receiver string, label string) *SendFlowMatcher {
-	return NewSendFlowMatcher(
+func (s *ReplaySession) makeOutgoingMessageMatcher(sender string, receiver string, label string) *OutgoingMessageMatcher {
+	return NewOutgoingMessageMatcher(
 		sender,
 		receiver,
 		label,
 		s.chunkdb.ChunkSize,
-		s.matchSendFlow,
+		s.matchOutgoingMsg,
 	)
 }
 
-func (s *ReplaySession) matchRecvFlow(sig database.RecvFlowSignature) (*database.Chunk, error) {
+func (s *ReplaySession) matchIncomingMsg(sig database.IncomingMessageSignature) (*database.Chunk, error) {
 	func() {
 		s.mutex.Lock()
 		defer s.mutex.Unlock()
@@ -503,7 +503,7 @@ func (s *ReplaySession) matchRecvFlow(sig database.RecvFlowSignature) (*database
 		sig.MinConversationID = max(sig.MinConversationID, lastClaimedID + 1)
 
 		if lastClaimedID > 0 && sig.MinConversationID == lastClaimedID + 1 {
-			s.logger.Debug("matchRecvFlow(): used claim cache", "minConversationID", sig.MinConversationID)
+			s.logger.Debug("matchIncomingMsg(): used claim cache", "minConversationID", sig.MinConversationID)
 		}
 	}()
 
@@ -512,7 +512,7 @@ func (s *ReplaySession) matchRecvFlow(sig database.RecvFlowSignature) (*database
 		return nil, err
 	}
 
-	chunk, err := tx.MatchConversationByRecvSig(s.Context(), sig)
+	chunk, err := tx.MatchByIncomingMsgSig(s.Context(), sig)
 	if err != nil {
 		_ = tx.Rollback()
 		return nil, err
@@ -524,7 +524,7 @@ func (s *ReplaySession) matchRecvFlow(sig database.RecvFlowSignature) (*database
 
 	if chunk != nil {
 		s.logger.Debug(
-			"Found matching receive-flow",
+			"Found matching incoming message",
 			"MinSequenceNumber", sig.MinSequenceNumber,
 			"MinConversationID", sig.MinConversationID,
 			"Sender", sig.Sender,
@@ -532,14 +532,14 @@ func (s *ReplaySession) matchRecvFlow(sig database.RecvFlowSignature) (*database
 			"Label", sig.Label,
 			"SequenceNumber", chunk.SequenceNumber,
 			"ConversationID", chunk.ConversationID,
-			"FlowID", chunk.FlowID,
+			"MsgID", chunk.MsgID,
 			"HashSoFar", chunk.HashSoFar,
 		)
 		return chunk, nil
 	}
 
 	s.logger.Debug(
-		"No matching receive-flow was found",
+		"No matching incoming message was found",
 		"MinSequenceNumber", sig.MinSequenceNumber,
 		"MinConversationID", sig.MinConversationID,
 		"Sender", sig.Sender,
@@ -547,10 +547,10 @@ func (s *ReplaySession) matchRecvFlow(sig database.RecvFlowSignature) (*database
 		"Label", sig.Label,
 	)
 
-	return nil, ErrNoMatchingFlow
+	return nil, ErrNoMatchingMessage
 }
 
-func (s *ReplaySession) matchAnyFlow(sig database.AnyFlowSignature) (*database.Chunk, error) {
+func (s *ReplaySession) matchAnyMsg(sig database.AnyMessageSignature) (*database.Chunk, error) {
 	func() {
 		s.mutex.Lock()
 		defer s.mutex.Unlock()
@@ -561,7 +561,7 @@ func (s *ReplaySession) matchAnyFlow(sig database.AnyFlowSignature) (*database.C
 		sig.MinConversationID = max(sig.MinConversationID, lastClaimedID + 1)
 
 		if lastClaimedID > 0 && sig.MinConversationID == lastClaimedID + 1 {
-			s.logger.Debug("matchAnyFlow(): used claim cache", "minConversationID", sig.MinConversationID)
+			s.logger.Debug("matchAnyMsg(): used claim cache", "minConversationID", sig.MinConversationID)
 		}
 	}()
 
@@ -570,7 +570,7 @@ func (s *ReplaySession) matchAnyFlow(sig database.AnyFlowSignature) (*database.C
 		return nil, err
 	}
 
-	chunk, err := tx.MatchFlowByRoles(s.Context(), sig)
+	chunk, err := tx.MatchByRoles(s.Context(), sig)
 	if err != nil {
 		_ = tx.Rollback()
 		return nil, err
@@ -582,7 +582,7 @@ func (s *ReplaySession) matchAnyFlow(sig database.AnyFlowSignature) (*database.C
 
 	if chunk != nil {
 		s.logger.Debug(
-			"Found matching flow",
+			"Found matching message",
 			"MinSequenceNumber", sig.MinSequenceNumber,
 			"MinConversationID", sig.MinConversationID,
 			"ServerRole", sig.ServerRole,
@@ -590,14 +590,14 @@ func (s *ReplaySession) matchAnyFlow(sig database.AnyFlowSignature) (*database.C
 			"Label", sig.Label,
 			"SequenceNumber", chunk.SequenceNumber,
 			"ConversationID", chunk.ConversationID,
-			"FlowID", chunk.FlowID,
+			"MsgID", chunk.MsgID,
 			"HashSoFar", chunk.HashSoFar,
 		)
 		return chunk, nil
 	}
 
 	s.logger.Debug(
-		"No matching flow was found",
+		"No matching message was found",
 		"MinSequenceNumber", sig.MinSequenceNumber,
 		"MinConversationID", sig.MinConversationID,
 		"ServerRole", sig.ServerRole,
@@ -605,10 +605,10 @@ func (s *ReplaySession) matchAnyFlow(sig database.AnyFlowSignature) (*database.C
 		"Label", sig.Label,
 	)
 
-	return nil, ErrNoMatchingFlow
+	return nil, ErrNoMatchingMessage
 }
 
-func (s *ReplaySession) matchSendFlow(sig database.SendFlowSignature) (*database.Chunk, error) {
+func (s *ReplaySession) matchOutgoingMsg(sig database.OutgoingMessageSignature) (*database.Chunk, error) {
 	func() {
 		s.mutex.Lock()
 		defer s.mutex.Unlock()
@@ -619,12 +619,12 @@ func (s *ReplaySession) matchSendFlow(sig database.SendFlowSignature) (*database
 		sig.MinConversationID = max(sig.MinConversationID, lastClaimedID + 1)
 
 		if lastClaimedID > 0 && sig.MinConversationID == lastClaimedID + 1 {
-			s.logger.Debug("matchSendFlow(): used claim cache", "minConversationID", sig.MinConversationID)
+			s.logger.Debug("matchOutgoingMsg(): used claim cache", "minConversationID", sig.MinConversationID)
 		}
 	}()
 
 	s.logger.Debug(
-		"Matching a send-flow",
+		"Matching an outgoing message",
 		"MinSequenceNumber", sig.MinSequenceNumber,
 		"MinConversationID", sig.MinConversationID,
 		"Sender", sig.Sender,
@@ -640,10 +640,10 @@ func (s *ReplaySession) matchSendFlow(sig database.SendFlowSignature) (*database
 		return nil, err
 	}
 
-	chunk, err := tx.MatchConversationBySendSig(s.Context(), sig)
+	chunk, err := tx.MatchByOutgoingMsgSig(s.Context(), sig)
 	if chunk != nil {
 		s.logger.Debug(
-			"Found a matching send-flow",
+			"Found a matching outgoing message",
 			"MinSequenceNumber", sig.MinSequenceNumber,
 			"MinConversationID", sig.MinConversationID,
 			"Sender", sig.Sender,
@@ -654,11 +654,11 @@ func (s *ReplaySession) matchSendFlow(sig database.SendFlowSignature) (*database
 			"Final", sig.Final,
 			"SequenceNumber", chunk.SequenceNumber,
 			"ConversationID", chunk.ConversationID,
-			"FlowID", chunk.FlowID,
+			"MsgID", chunk.MsgID,
 		)
 	} else {
 		s.logger.Debug(
-			"Could not match send-flow",
+			"Could not match outgoing message",
 			"err", err,
 			"MinSequenceNumber", sig.MinSequenceNumber,
 			"MinConversationID", sig.MinConversationID,
