@@ -71,7 +71,7 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
         "409":
-          description: An error occured due to API misuse
+          description: An error occurred due to API misuse
           content:
             application/json:
               schema:
@@ -106,7 +106,7 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
         "409":
-          description: An error occured due to API misuse
+          description: An error occurred due to API misuse
           content:
             application/json:
               schema:
@@ -165,7 +165,7 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
         "409":
-          description: An error occured due to API misuse
+          description: An error occurred due to API misuse
           content:
             application/json:
               schema:
@@ -207,7 +207,7 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
         "409":
-          description: An error occured due to API misuse
+          description: An error occurred due to API misuse
           content:
             application/json:
               schema:
@@ -284,7 +284,7 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
         "409":
-          description: An error occured due to API misuse
+          description: An error occurred due to API misuse
           content:
             application/json:
               schema:
@@ -346,7 +346,7 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
         "409":
-          description: An error occured due to API misuse
+          description: An error occurred due to API misuse
           content:
             application/json:
               schema:

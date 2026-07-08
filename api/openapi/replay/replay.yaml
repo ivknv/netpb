@@ -289,8 +289,8 @@ paths:
   /replay/sessions/{session_id}/streams/{stream_replay_id}/send:
     post:
       description: |
-        Reenact an outgoing message: client sends chunks of data that must match the
-        playbook
+        Verify an outgoing message and advance the stream: client sends chunks
+        of data that must match the playbook.
       operationId: sendMessage
       tags:
         - replay
@@ -343,7 +343,9 @@ paths:
 
   /replay/sessions/{session_id}/streams/{stream_replay_id}/receive:
     post:
-      description: "Initiate an incoming message: client receives chunks of data"
+      description: |
+        Read an incoming message: client receives chunks of data and advances
+        the stream.
       operationId: receiveMessage
       tags:
         - replay
