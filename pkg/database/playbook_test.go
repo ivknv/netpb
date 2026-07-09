@@ -7,36 +7,36 @@ import (
 	"testing"
 )
 
-func mustOpenDB(t *testing.T) (*ChunkDatabase, *ChunkDatabaseTx) {
+func mustOpenDB(t *testing.T) (*Playbook, *PlaybookTx) {
 	t.Helper()
 
 	testChunkSize := 4
-	db, err := OpenChunkDatabase(context.Background(), "file::memory:?cache=shared", testChunkSize, true)
+	db, err := OpenPlaybook(context.Background(), "file::memory:?cache=shared", testChunkSize, true)
 	if err != nil {
-		t.Fatalf("OpenChunkDatabase(): %v", err)
+		t.Fatalf("OpenPlaybook(): %v", err)
 	}
 
 	tx, err := db.Begin()
 	if err != nil {
-		t.Fatalf("ChunkDatabase.Begin(): %v", err)
+		t.Fatalf("Playbook.Begin(): %v", err)
 	}
 
 	t.Cleanup(func() {
 		err := tx.Commit()
 		if err != nil {
-			t.Errorf("ChunkDatabase.Close(): %v", err)
+			t.Errorf("Playbook.Close(): %v", err)
 		}
 
 		err = db.Close()
 		if err != nil {
-			t.Fatalf("ChunkDatabase.Close(): %v", err)
+			t.Fatalf("Playbook.Close(): %v", err)
 		}
 	})
 
 	return db, tx
 }
 
-func TestChunkDatabase(t *testing.T) {
+func TestPlaybook(t *testing.T) {
 	t.Run("Add and then get chunk", func(t *testing.T) {
 		_, tx := mustOpenDB(t)
 		expectedChunk := Chunk{
@@ -73,7 +73,7 @@ func TestChunkDatabase(t *testing.T) {
 
 		chunkCount, err := tx.GetChunkCount(context.Background())
 		if err != nil {
-			t.Errorf("ChunkDatabase.GetChunkCount(): %v", err)
+			t.Errorf("PlaybookTx.GetChunkCount(): %v", err)
 		}
 
 		if chunkCount != 1 {

@@ -20,8 +20,8 @@ import (
 type RecordSession struct {
 	ctx                context.Context
 	mutex              sync.Mutex
-	chunkdb            *database.ChunkDatabase
-	tx                 *database.ChunkDatabaseTx
+	playbook            *database.Playbook
+	tx                 *database.PlaybookTx
 	lastSequenceNumber int64
 	lastMsgID          atomic.Int64
 	lastStreamID atomic.Int64
@@ -47,7 +47,7 @@ type RecordSession struct {
 // Returns a database error if the database cannot be opened, a transaction
 // cannot be started, or the schema cannot be created.
 func OpenRecordSession(ctx context.Context, dbPath string, chunkSize int) (*RecordSession, error) {
-	db, err := database.OpenChunkDatabase(ctx, dbPath, chunkSize, true)
+	db, err := database.OpenPlaybook(ctx, dbPath, chunkSize, true)
 	if err != nil {
 		return nil, err
 	}
@@ -60,7 +60,7 @@ func OpenRecordSession(ctx context.Context, dbPath string, chunkSize int) (*Reco
 
 	return &RecordSession{
 		ctx:           ctx,
-		chunkdb:       db,
+		playbook:       db,
 		tx:            tx,
 		chunkSize:     chunkSize,
 		streams: make(map[int64]*Stream),
@@ -109,11 +109,11 @@ func (s *RecordSession) Commit() error {
 	}
 
 	if err := s.tx.Commit(); err != nil {
-		_ = s.chunkdb.Close()
+		_ = s.playbook.Close()
 		return err
 	}
 
-	return s.chunkdb.Close()
+	return s.playbook.Close()
 }
 
 // Discards all data recorded since the session was opened. The session must
@@ -139,7 +139,7 @@ func (s *RecordSession) Rollback() error {
 		firstErr = err
 	}
 
-	if err := s.chunkdb.Close(); err != nil && firstErr == nil {
+	if err := s.playbook.Close(); err != nil && firstErr == nil {
 		firstErr = err
 	}
 

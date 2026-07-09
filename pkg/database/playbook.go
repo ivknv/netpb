@@ -17,19 +17,19 @@ import (
 // data and more information is needed to disambiguate.
 var ErrMessageIsAmbiguous = errors.New("there are multiple matching messages")
 
-// Returned by [ChunkDatabaseTx.GetMessageLength] when a message is not found
+// Returned by [PlaybookTx.GetMessageLength] when a message is not found
 var ErrMessageNotFound = errors.New("message not found")
 
-// Returned by [OpenChunkDatabase] when database cannot be opened.
+// Returned by [OpenPlaybook] when database cannot be opened.
 var ErrCannotOpen = errors.New("cannot open database")
 
-// [ChunkDatabase] provides read and write access to a recorded session stored
-// in a SQLite database. Use [OpenChunkDatabase] to open an existing database
+// [Playbook] provides read and write access to a recorded session stored
+// in a SQLite database. Use [OpenPlaybook] to open an existing database
 // or create a new one.
 //
-// [ChunkDatabase] is safe for concurrent use, but transactions
-// ([ChunkDatabaseTx]) are not.
-type ChunkDatabase struct {
+// [Playbook] is safe for concurrent use, but transactions
+// ([PlaybookTx]) are not.
+type Playbook struct {
 	ChunkSize int
 
 	db *sql.DB
@@ -49,12 +49,12 @@ type ChunkDatabase struct {
 	getChunkCountStmt            *sql.Stmt
 }
 
-// [ChunkDatabaseTx] is a database transaction. All read and write operations
+// [PlaybookTx] is a database transaction. All read and write operations
 // on chunks happen within a transaction.
 //
-// [ChunkDatabaseTx] is not safe for concurrent use.
-type ChunkDatabaseTx struct {
-	chunkdb *ChunkDatabase
+// [PlaybookTx] is not safe for concurrent use.
+type PlaybookTx struct {
+	chunkdb *Playbook
 
 	tx *sql.Tx
 }
@@ -81,7 +81,7 @@ type Chunk struct {
 }
 
 // ChunkOrError pairs a [Chunk] with a potential error, for use in
-// streaming chunk retrieval via [ChunkDatabaseTx.GetAllChunks].
+// streaming chunk retrieval via [PlaybookTx.GetAllChunks].
 type ChunkOrError struct {
 	Chunk *Chunk
 	Err   error
@@ -190,8 +190,8 @@ func getChunkSizeFromMetadata(ctx context.Context, db *sql.DB) (int, error) {
 //
 // If the database cannot be opened, returns [ErrCannotOpen]. If there's a
 // different error, returns the it unchanged.
-func OpenChunkDatabase(ctx context.Context, path string, defaultChunkSize int, create bool) (*ChunkDatabase, error) {
-	d := ChunkDatabase{ChunkSize: defaultChunkSize}
+func OpenPlaybook(ctx context.Context, path string, defaultChunkSize int, create bool) (*Playbook, error) {
+	d := Playbook{ChunkSize: defaultChunkSize}
 
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
@@ -244,7 +244,7 @@ func OpenChunkDatabase(ctx context.Context, path string, defaultChunkSize int, c
 	return &d, nil
 }
 
-func (d *ChunkDatabase) prepare(ctx context.Context) error {
+func (d *Playbook) prepare(ctx context.Context) error {
 	stmt, err := d.db.PrepareContext(ctx, `
 	INSERT INTO chunks(
 		seqnum, streamid, msgid, chunknum, sender, receiver, data, hash, endofmsg,
@@ -422,12 +422,12 @@ func (d *ChunkDatabase) prepare(ctx context.Context) error {
 // Begin starts a new transaction on the database. All chunk read and write
 // operations must be performed within a transaction.
 //
-// The caller must call either [ChunkDatabaseTx.Commit] or
-// [ChunkDatabaseTx.Rollback] when done.
+// The caller must call either [PlaybookTx.Commit] or
+// [PlaybookTx.Rollback] when done.
 //
 // Returns a database error if a transaction cannot be started.
-func (d *ChunkDatabase) Begin() (tx *ChunkDatabaseTx, err error) {
-	tx = &ChunkDatabaseTx{chunkdb: d}
+func (d *Playbook) Begin() (tx *PlaybookTx, err error) {
+	tx = &PlaybookTx{chunkdb: d}
 	tx.tx, err = d.db.Begin()
 	if err != nil {
 		return nil, err
@@ -436,7 +436,7 @@ func (d *ChunkDatabase) Begin() (tx *ChunkDatabaseTx, err error) {
 	return tx, nil
 }
 
-func (d *ChunkDatabase) closeStatements() error {
+func (d *Playbook) closeStatements() error {
 	if d.addChunkStmt != nil {
 		err := d.addChunkStmt.Close()
 		if err != nil {
@@ -562,7 +562,7 @@ func (d *ChunkDatabase) closeStatements() error {
 //
 // Returns a database error if a statement cannot be closed or the
 // commit fails.
-func (tx *ChunkDatabaseTx) Commit() error {
+func (tx *PlaybookTx) Commit() error {
 	if tx.tx != nil {
 		if err := tx.tx.Commit(); err != nil {
 			return err
@@ -579,7 +579,7 @@ func (tx *ChunkDatabaseTx) Commit() error {
 //
 // Returns a database error if a statement cannot be closed or the
 // rollback fails.
-func (tx *ChunkDatabaseTx) Rollback() error {
+func (tx *PlaybookTx) Rollback() error {
 	if tx.tx != nil {
 		if err := tx.tx.Rollback(); err != nil {
 			return err
@@ -591,11 +591,11 @@ func (tx *ChunkDatabaseTx) Rollback() error {
 	return nil
 }
 
-// Close closes the database connection. After [ChunkDatabase.Close] returns,
+// Close closes the database connection. After [Playbook.Close] returns,
 // the database must not be used.
 //
 // Returns a database error if the underlying connection cannot be closed.
-func (d *ChunkDatabase) Close() error {
+func (d *Playbook) Close() error {
 	if d.db == nil {
 		return nil
 	}
@@ -613,11 +613,11 @@ func (d *ChunkDatabase) Close() error {
 
 // Creates the database, its tables and indexes. Can be safely called multiple
 // times. Once the table is created, it will enforce chunk size to match the
-// value that was passed to [OpenChunkDatabase], even after the database is
+// value that was passed to [OpenPlaybook], even after the database is
 // reopened. If there's a mismatch, database queries may fail.
 //
 // Returns a database error if the schema cannot be created.
-func (d *ChunkDatabase) create(ctx context.Context) error {
+func (d *Playbook) create(ctx context.Context) error {
 	_, err := d.db.ExecContext(ctx, fmt.Sprintf(`
 	CREATE TABLE IF NOT EXISTS chunks(
 		seqnum      INTEGER PRIMARY KEY NOT NULL,
@@ -685,7 +685,7 @@ func (d *ChunkDatabase) create(ctx context.Context) error {
 // [Chunk.HashSoFar] must be exactly 32 characters.
 //
 // Returns a database error if the insert fails.
-func (tx *ChunkDatabaseTx) AddChunk(ctx context.Context, chunk Chunk) error {
+func (tx *PlaybookTx) AddChunk(ctx context.Context, chunk Chunk) error {
 	_, err := tx.tx.StmtContext(ctx, tx.chunkdb.addChunkStmt).ExecContext(
 		ctx,
 		chunk.SequenceNumber,
@@ -713,11 +713,11 @@ func (tx *ChunkDatabaseTx) AddChunk(ctx context.Context, chunk Chunk) error {
 	return nil
 }
 
-func (tx *ChunkDatabaseTx) finalizeMessage(ctx context.Context, lastMsgChunk Chunk) error {
+func (tx *PlaybookTx) finalizeMessage(ctx context.Context, lastMsgChunk Chunk) error {
 	// here we just set msghash for all chunks within lastMsgChunk's message.
 
 	if !lastMsgChunk.EndOfMessage {
-		return errors.New("ChunkDatabaseTx.finalizeMessage(): lastMsgChunk must have EndOfMessage=true")
+		return errors.New("PlaybookTx.finalizeMessage(): lastMsgChunk must have EndOfMessage=true")
 	}
 
 	_, err := tx.tx.StmtContext(ctx, tx.chunkdb.finalizeMessageStmt).ExecContext(
@@ -744,7 +744,7 @@ func (tx *ChunkDatabaseTx) finalizeMessage(ctx context.Context, lastMsgChunk Chu
 // the provided message ID. Can be safely called multiple times.
 //
 // Returns a database error if the deletion fails.
-func (tx *ChunkDatabaseTx) DeleteMessage(ctx context.Context, streamID int64, msgID int64) error {
+func (tx *PlaybookTx) DeleteMessage(ctx context.Context, streamID int64, msgID int64) error {
 	_, err := tx.tx.StmtContext(ctx, tx.chunkdb.deleteMessageStmt).ExecContext(
 		ctx,
 		streamID,
@@ -758,7 +758,7 @@ func (tx *ChunkDatabaseTx) DeleteMessage(ctx context.Context, streamID int64, ms
 // should be called after the stream is fully written.
 //
 // Returns a database error if the update fails.
-func (tx *ChunkDatabaseTx) FinalizeStream(ctx context.Context, streamID int64) error {
+func (tx *PlaybookTx) FinalizeStream(ctx context.Context, streamID int64) error {
 	_, err := tx.tx.StmtContext(ctx, tx.chunkdb.endStreamStmt).ExecContext(ctx, streamID)
 	if err != nil {
 		return err
@@ -772,7 +772,7 @@ func (tx *ChunkDatabaseTx) FinalizeStream(ctx context.Context, streamID int64) e
 //
 // If the message is not found, returns (0, [ErrMessageNotFound]), otherwise
 // returns (message length in bytes, nil).
-func (tx *ChunkDatabaseTx) GetMessageLength(ctx context.Context, msgID int64) (int64, error) {
+func (tx *PlaybookTx) GetMessageLength(ctx context.Context, msgID int64) (int64, error) {
 	rows, err := tx.tx.StmtContext(ctx, tx.chunkdb.getMessageLengthStmt).QueryContext(ctx, msgID)
 	if err != nil {
 		return 0, err
@@ -808,7 +808,7 @@ func (tx *ChunkDatabaseTx) GetMessageLength(ctx context.Context, msgID int64) (i
 //
 // Returns the matched chunk on success or nil with no error if no match is
 // found.
-func (tx *ChunkDatabaseTx) MatchByOutgoingMsgSig(ctx context.Context, signature OutgoingMessageSignature) (*Chunk, error) {
+func (tx *PlaybookTx) MatchByOutgoingMsgSig(ctx context.Context, signature OutgoingMessageSignature) (*Chunk, error) {
 	rows, err := tx.tx.StmtContext(ctx, tx.chunkdb.identifyOutgoingMsgBySigStmt).QueryContext(
 		ctx,
 		signature.MinSequenceNumber,
@@ -876,14 +876,14 @@ func (tx *ChunkDatabaseTx) MatchByOutgoingMsgSig(ctx context.Context, signature 
 // Queries the database for the first incoming message matching the given
 // signature. Unlike outgoing message matching, incoming messages are
 // identified by role pair and sequence order rather than by content hash. Much
-// like [ChunkDatabaseTx.MatchByOutgoingMsgSig], it also looks only for
+// like [PlaybookTx.MatchByOutgoingMsgSig], it also looks only for
 // stream-starting messages.. It can also filter by minimum sequence
 // number and minimum stream ID. Results are sorted by sequence number
 // in ascending order.
 //
 // Returns the matched chunk on success. Returns nil with no error if no match
 // is found. Database errors may also be returned.
-func (tx *ChunkDatabaseTx) MatchByIncomingMsgSig(ctx context.Context, signature IncomingMessageSignature) (*Chunk, error) {
+func (tx *PlaybookTx) MatchByIncomingMsgSig(ctx context.Context, signature IncomingMessageSignature) (*Chunk, error) {
 	rows, err := tx.tx.StmtContext(ctx, tx.chunkdb.identifyIncomingMsgBySigStmt).QueryContext(
 		ctx,
 		signature.MinSequenceNumber,
@@ -937,7 +937,7 @@ func (tx *ChunkDatabaseTx) MatchByIncomingMsgSig(ctx context.Context, signature 
 //
 // Returns the matched chunk on success. Returns nil with no error if no match
 // is found. Database errors may also be returned.
-func (tx *ChunkDatabaseTx) MatchByRoles(ctx context.Context, signature AnyMessageSignature) (*Chunk, error) {
+func (tx *PlaybookTx) MatchByRoles(ctx context.Context, signature AnyMessageSignature) (*Chunk, error) {
 	rows, err := tx.tx.StmtContext(ctx, tx.chunkdb.identifyStreamByRoles).QueryContext(
 		ctx,
 		signature.MinSequenceNumber,
@@ -985,7 +985,7 @@ func (tx *ChunkDatabaseTx) MatchByRoles(ctx context.Context, signature AnyMessag
 //
 // Errors are communicated through the channel. If ctx is cancelled, the
 // function stops sending and closes the channel.
-func (tx *ChunkDatabaseTx) GetAllChunks(ctx context.Context) <-chan ChunkOrError {
+func (tx *PlaybookTx) GetAllChunks(ctx context.Context) <-chan ChunkOrError {
 	ch := make(chan ChunkOrError, 8)
 
 	trySend := func(result ChunkOrError) bool {
@@ -1051,7 +1051,7 @@ func (tx *ChunkDatabaseTx) GetAllChunks(ctx context.Context) <-chan ChunkOrError
 // GetChunk queries a single chunk by its sequence number. Returns the matching
 // chunk on success, or nil with no error if no chunk has the given sequence
 // number. Database errors may also be returned.
-func (tx *ChunkDatabaseTx) GetChunk(ctx context.Context, sequenceNumber int64) (*Chunk, error) {
+func (tx *PlaybookTx) GetChunk(ctx context.Context, sequenceNumber int64) (*Chunk, error) {
 	rows, err := tx.tx.StmtContext(ctx, tx.chunkdb.getChunkStmt).QueryContext(ctx, sequenceNumber)
 	if err != nil {
 		return nil, err
@@ -1089,7 +1089,7 @@ func (tx *ChunkDatabaseTx) GetChunk(ctx context.Context, sequenceNumber int64) (
 
 // GetChunkCount returns the total number of chunks in the database.
 // Returns a database error if the query fails.
-func (tx *ChunkDatabaseTx) GetChunkCount(ctx context.Context) (int64, error) {
+func (tx *PlaybookTx) GetChunkCount(ctx context.Context) (int64, error) {
 	rows, err := tx.tx.StmtContext(ctx, tx.chunkdb.getChunkCountStmt).QueryContext(ctx)
 	if err != nil {
 		return 0, err

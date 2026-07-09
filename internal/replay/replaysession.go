@@ -38,8 +38,8 @@ import (
 type ReplaySession struct {
 	ctx            context.Context
 	cancel         context.CancelCauseFunc
-	chunkdb        *database.ChunkDatabase
-	tx             *database.ChunkDatabaseTx
+	playbook       *database.Playbook
+	tx             *database.PlaybookTx
 	mutex          sync.Mutex
 	sequenceNumber int64
 	wg             sync.WaitGroup
@@ -91,9 +91,9 @@ func OpenReplaySession(
 
 	config.Logger.Info("Opening replay session", "dbPath", dbPath)
 
-	db, err := database.OpenChunkDatabase(ctx, dbPath, 0, false)
+	db, err := database.OpenPlaybook(ctx, dbPath, 0, false)
 	if err != nil {
-		config.Logger.Error("OpenChunkDatabase", "dbPath", dbPath, "err", err)
+		config.Logger.Error("OpenPlaybook", "dbPath", dbPath, "err", err)
 
 		cancel(err)
 		return nil, err
@@ -101,7 +101,7 @@ func OpenReplaySession(
 
 	tx, err := db.Begin()
 	if err != nil {
-		config.Logger.Error("OpenChunkDatabase.Begin", "dbPath", dbPath, "err", err)
+		config.Logger.Error("OpenPlaybook.Begin", "dbPath", dbPath, "err", err)
 
 		_ = db.Close()
 		cancel(err)
@@ -113,7 +113,7 @@ func OpenReplaySession(
 	session := ReplaySession{
 		ctx:                ctx,
 		cancel:             cancel,
-		chunkdb:            db,
+		playbook:           db,
 		tx:                 tx,
 		streams:            make(map[int64]*streamReplayChunkSource),
 		stallDeadline:      NewStallDeadline(config.StallTimeout, func() { cancel(ErrStall) }),
@@ -198,9 +198,9 @@ func (s *ReplaySession) Close() error {
 	if s.tx != nil {
 		err := s.tx.Rollback()
 		if err != nil {
-			if s.chunkdb != nil {
-				_ = s.chunkdb.Close()
-				s.chunkdb = nil
+			if s.playbook != nil {
+				_ = s.playbook.Close()
+				s.playbook = nil
 			}
 
 			return err
@@ -209,13 +209,13 @@ func (s *ReplaySession) Close() error {
 
 	s.tx = nil
 
-	if s.chunkdb != nil {
-		err := s.chunkdb.Close()
+	if s.playbook != nil {
+		err := s.playbook.Close()
 		if err != nil {
 			return err
 		}
 
-		s.chunkdb = nil
+		s.playbook = nil
 	}
 
 	return nil
@@ -293,7 +293,7 @@ func (s *ReplaySession) SequenceNumber() int64 {
 
 // Get chunk size that is used within the replayed session.
 func (s *ReplaySession) ChunkSize() int {
-	return s.chunkdb.ChunkSize
+	return s.playbook.ChunkSize
 }
 
 // Get the stall timeout that is used within the replayed session.
@@ -480,7 +480,7 @@ func (s *ReplaySession) makeOutgoingMessageMatcher(sender string, receiver strin
 	return NewOutgoingMessageMatcher(
 		sender,
 		receiver,
-		s.chunkdb.ChunkSize,
+		s.playbook.ChunkSize,
 		s.matchOutgoingMsg,
 	)
 }
@@ -500,7 +500,7 @@ func (s *ReplaySession) matchIncomingMsg(sig database.IncomingMessageSignature) 
 		}
 	}()
 
-	tx, err := s.chunkdb.Begin()
+	tx, err := s.playbook.Begin()
 	if err != nil {
 		return nil, err
 	}
@@ -556,7 +556,7 @@ func (s *ReplaySession) matchAnyMsg(sig database.AnyMessageSignature) (*database
 		}
 	}()
 
-	tx, err := s.chunkdb.Begin()
+	tx, err := s.playbook.Begin()
 	if err != nil {
 		return nil, err
 	}
@@ -623,7 +623,7 @@ func (s *ReplaySession) matchOutgoingMsg(sig database.OutgoingMessageSignature) 
 		"EndOfMessage", sig.EndOfMessage,
 	)
 
-	tx, err := s.chunkdb.Begin()
+	tx, err := s.playbook.Begin()
 	if err != nil {
 		return nil, err
 	}
@@ -696,7 +696,7 @@ func (s *streamReplayChunkSource) SetInUse() {
 }
 
 func (s *ReplaySession) getMessageLength(msgID int64) (int64, error) {
-	tx, err := s.chunkdb.Begin()
+	tx, err := s.playbook.Begin()
 	if err != nil {
 		return 0, err
 	}
