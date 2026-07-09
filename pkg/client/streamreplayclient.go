@@ -87,6 +87,21 @@ func (client *StreamReplayClient) GetMessageInfo() (*MessageInfo, error) {
 	)
 }
 
+// Start stream replay without a known initial message direction. This picks
+// the next stream replay based entirely on order and provided roles.
+// Possible error codes:
+//   - [ErrMismatch] no matching flow was found.
+//   - [ErrSession] on any other failure.
+func (client *StreamReplayClient) StartWithoutKnownDirection() error {
+	if !client.started {
+		if err := client.startStream(replayapi.Any); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
 // Write data into an internal buffer and send it to the replay server.
 //
 // Possible error codes:
