@@ -40,7 +40,11 @@ type StreamReplayClient struct {
 
 // Information about the stream's message
 type MessageInfo struct {
+	// Message's direction
 	Direction string
+
+	// Message length
+	Length int64
 }
 
 // Queries information about the stream replay's current message
@@ -70,7 +74,10 @@ func (client *StreamReplayClient) GetMessageInfo() (*MessageInfo, error) {
 	}
 
 	if resp.JSON200 != nil {
-		return &MessageInfo{Direction: string(resp.JSON200.Direction)}, nil
+		return &MessageInfo{
+			Direction: string(resp.JSON200.Direction),
+			Length:    resp.JSON200.Length,
+		}, nil
 	}
 
 	return nil, fmt.Errorf(
