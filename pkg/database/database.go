@@ -34,6 +34,7 @@ type ChunkDatabase struct {
 	addChunkStmt                 *sql.Stmt
 	finalizeMessageStmt          *sql.Stmt
 	deleteMessageStmt            *sql.Stmt
+	backfillMessageInfoStmt      *sql.Stmt
 	indexStreamMessagesStmt      *sql.Stmt
 	endStreamStmt                *sql.Stmt
 	identifyOutgoingMsgBySigStmt *sql.Stmt
@@ -272,6 +273,23 @@ func (d *ChunkDatabase) prepare(ctx context.Context) error {
 	d.deleteMessageStmt = stmt
 
 	stmt, err = d.db.PrepareContext(ctx, `
+	INSERT INTO message_info(msgid, seqnum, streamid, sender, receiver, length)
+	VALUES(
+		?1,
+		(SELECT seqnum FROM chunks WHERE msgid=?1 ORDER BY seqnum ASC LIMIT 1),
+		?2,
+		?3,
+		?4,
+		(SELECT SUM(length(data)) FROM chunks WHERE msgid=?1)
+	);
+	`)
+	if err != nil {
+		return err
+	}
+
+	d.backfillMessageInfoStmt = stmt
+
+	stmt, err = d.db.PrepareContext(ctx, `
 	UPDATE chunks SET msgnum=idx-1 FROM (
 		SELECT msgid AS ranked_msgid, ROW_NUMBER() OVER (ORDER BY seqnum) as idx
 		FROM chunks
@@ -433,6 +451,15 @@ func (d *ChunkDatabase) closeStatements() error {
 		d.deleteMessageStmt = nil
 	}
 
+	if d.backfillMessageInfoStmt != nil {
+		err := d.backfillMessageInfoStmt.Close()
+		if err != nil {
+			return err
+		}
+
+		d.backfillMessageInfoStmt = nil
+	}
+
 	if d.indexStreamMessagesStmt != nil {
 		err := d.indexStreamMessagesStmt.Close()
 		if err != nil {
@@ -585,7 +612,26 @@ func (d *ChunkDatabase) create(ctx context.Context) error {
 		endofstream INTEGER             NOT NULL CHECK(endofstream IN (0, 1)),
 		info        JSON
 	);
+
+	CREATE TABLE IF NOT EXISTS message_info(
+		msgid    INTEGER PRIMARY KEY NOT NULL,
+		seqnum   INTEGER             NOT NULL,
+		streamid INTEGER             NOT NULL,
+		sender   TEXT                NOT NULL,
+		receiver TEXT                NOT NULL,
+		length   INTEGER             NOT NULL
+	);
+
+	CREATE INDEX IF NOT EXISTS message_length_index ON message_info(
+		sender,
+		receiver,
+		length   ASC,
+		seqnum   ASC,
+		streamid ASC
+	);
+
 	CREATE INDEX IF NOT EXISTS stream_index ON chunks(streamid ASC, seqnum ASC);
+	CREATE INDEX IF NOT EXISTS message_index ON chunks(msgid ASC, seqnum ASC);
 	CREATE INDEX IF NOT EXISTS send_signature_index ON chunks(
 		msgnum ASC,
 		endofmsg,
@@ -657,6 +703,18 @@ func (tx *ChunkDatabaseTx) finalizeMessage(ctx context.Context, lastMsgChunk Chu
 		lastMsgChunk.HashSoFar,
 		lastMsgChunk.MsgID,
 	)
+	if err != nil {
+		return err
+	}
+
+	_, err = tx.tx.StmtContext(ctx, tx.chunkdb.backfillMessageInfoStmt).ExecContext(
+		ctx,
+		lastMsgChunk.MsgID,
+		lastMsgChunk.StreamID,
+		lastMsgChunk.Sender,
+		lastMsgChunk.Receiver,
+	)
+
 	return err
 }
 
