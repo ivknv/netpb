@@ -17,6 +17,9 @@ import (
 // data and more information is needed to disambiguate.
 var ErrMessageIsAmbiguous = errors.New("there are multiple matching messages")
 
+// Returned by [ChunkDatabaseTx.GetMessageLength] when a message is not found
+var ErrMessageNotFound = errors.New("message not found")
+
 // Returned by [OpenChunkDatabase] when database cannot be opened.
 var ErrCannotOpen = errors.New("cannot open database")
 
@@ -36,6 +39,7 @@ type ChunkDatabase struct {
 	deleteMessageStmt            *sql.Stmt
 	backfillMessageInfoStmt      *sql.Stmt
 	indexStreamMessagesStmt      *sql.Stmt
+	getMessageLengthStmt         *sql.Stmt
 	endStreamStmt                *sql.Stmt
 	identifyOutgoingMsgBySigStmt *sql.Stmt
 	identifyIncomingMsgBySigStmt *sql.Stmt
@@ -303,6 +307,15 @@ func (d *ChunkDatabase) prepare(ctx context.Context) error {
 	d.indexStreamMessagesStmt = stmt
 
 	stmt, err = d.db.PrepareContext(ctx, `
+	SELECT length FROM message_info WHERE msgid=?1 LIMIT 1;
+	`)
+	if err != nil {
+		return err
+	}
+
+	d.getMessageLengthStmt = stmt
+
+	stmt, err = d.db.PrepareContext(ctx, `
 	UPDATE chunks
 	SET endofstream = 1
 	WHERE streamid = ?1 AND seqnum=(
@@ -467,6 +480,15 @@ func (d *ChunkDatabase) closeStatements() error {
 		}
 
 		d.indexStreamMessagesStmt = nil
+	}
+
+	if d.getMessageLengthStmt != nil {
+		err := d.getMessageLengthStmt.Close()
+		if err != nil {
+			return err
+		}
+
+		d.getMessageLengthStmt = nil
 	}
 
 	if d.endStreamStmt != nil {
@@ -744,6 +766,34 @@ func (tx *ChunkDatabaseTx) FinalizeStream(ctx context.Context, streamID int64) e
 
 	_, err = tx.tx.StmtContext(ctx, tx.chunkdb.indexStreamMessagesStmt).ExecContext(ctx, streamID)
 	return err
+}
+
+// Queries the database for message length.
+//
+// If the message is not found, returns (0, [ErrMessageNotFound]), otherwise
+// returns (message length in bytes, nil).
+func (tx *ChunkDatabaseTx) GetMessageLength(ctx context.Context, msgID int64) (int64, error) {
+	rows, err := tx.tx.StmtContext(ctx, tx.chunkdb.getMessageLengthStmt).QueryContext(ctx, msgID)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return 0, err
+		}
+
+		return 0, ErrMessageNotFound
+	}
+
+	var length int64
+	err = rows.Scan(&length)
+	if err != nil {
+		return 0, err
+	}
+
+	return length, nil
 }
 
 // Queries the database for a recorded chunk matching the given outgoing
