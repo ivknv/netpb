@@ -315,7 +315,7 @@ func (s *streamReplaySendSide) checkSentChunks(finalize bool) error {
 		if len(bufferedChunk) <= s.chunkSize && bufLen == 0 && finalize {
 			// This looks like the final chunk in the message
 
-			if !nextChunk.Final {
+			if !nextChunk.EndOfMessage {
 				return ErrMessageMismatch
 			}
 

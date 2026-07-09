@@ -10,11 +10,11 @@ func TestStreamClaimCache(t *testing.T) {
 	t.Run("set_and_get_send_signature", func(t *testing.T) {
 		cache := newStreamClaimCache()
 		sig := database.OutgoingMessageSignature{
-			Sender:      "client",
-			Receiver:    "server",
-			ChunkNumber: 0,
-			HashSoFar:   "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0",
-			Final:       false,
+			Sender:       "client",
+			Receiver:     "server",
+			ChunkNumber:  0,
+			HashSoFar:    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0",
+			EndOfMessage: false,
 		}
 
 		cache.SetLastClaimedID(sig, 42)
@@ -52,11 +52,11 @@ func TestStreamClaimCache(t *testing.T) {
 	t.Run("overwrite_existing_key", func(t *testing.T) {
 		cache := newStreamClaimCache()
 		sig := database.OutgoingMessageSignature{
-			Sender:      "client",
-			Receiver:    "server",
-			ChunkNumber: 0,
-			HashSoFar:   "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0",
-			Final:       false,
+			Sender:       "client",
+			Receiver:     "server",
+			ChunkNumber:  0,
+			HashSoFar:    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0",
+			EndOfMessage: false,
 		}
 
 		cache.SetLastClaimedID(sig, 10)
@@ -69,18 +69,18 @@ func TestStreamClaimCache(t *testing.T) {
 	t.Run("get_returns_0_for_unset_key", func(t *testing.T) {
 		cache := newStreamClaimCache()
 		setSig := database.OutgoingMessageSignature{
-			Sender:      "client",
-			Receiver:    "server",
-			ChunkNumber: 0,
-			HashSoFar:   "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0",
-			Final:       false,
+			Sender:       "client",
+			Receiver:     "server",
+			ChunkNumber:  0,
+			HashSoFar:    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0",
+			EndOfMessage: false,
 		}
 		querySig := database.OutgoingMessageSignature{
-			Sender:      "other",
-			Receiver:    "server",
-			ChunkNumber: 0,
-			HashSoFar:   "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb0",
-			Final:       false,
+			Sender:       "other",
+			Receiver:     "server",
+			ChunkNumber:  0,
+			HashSoFar:    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb0",
+			EndOfMessage: false,
 		}
 
 		cache.SetLastClaimedID(setSig, 42)
@@ -92,18 +92,18 @@ func TestStreamClaimCache(t *testing.T) {
 	t.Run("different_chunk_numbers_no_collision", func(t *testing.T) {
 		cache := newStreamClaimCache()
 		sig0 := database.OutgoingMessageSignature{
-			Sender:      "client",
-			Receiver:    "server",
-			ChunkNumber: 0,
-			HashSoFar:   "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0",
-			Final:       false,
+			Sender:       "client",
+			Receiver:     "server",
+			ChunkNumber:  0,
+			HashSoFar:    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0",
+			EndOfMessage: false,
 		}
 		sig1 := database.OutgoingMessageSignature{
-			Sender:      "client",
-			Receiver:    "server",
-			ChunkNumber: 1,
-			HashSoFar:   "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0",
-			Final:       false,
+			Sender:       "client",
+			Receiver:     "server",
+			ChunkNumber:  1,
+			HashSoFar:    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0",
+			EndOfMessage: false,
 		}
 
 		cache.SetLastClaimedID(sig0, 10)
@@ -119,18 +119,18 @@ func TestStreamClaimCache(t *testing.T) {
 	t.Run("different_hashes_no_collision", func(t *testing.T) {
 		cache := newStreamClaimCache()
 		sigA := database.OutgoingMessageSignature{
-			Sender:      "client",
-			Receiver:    "server",
-			ChunkNumber: 0,
-			HashSoFar:   "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0",
-			Final:       false,
+			Sender:       "client",
+			Receiver:     "server",
+			ChunkNumber:  0,
+			HashSoFar:    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0",
+			EndOfMessage: false,
 		}
 		sigB := database.OutgoingMessageSignature{
-			Sender:      "client",
-			Receiver:    "server",
-			ChunkNumber: 0,
-			HashSoFar:   "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb0",
-			Final:       false,
+			Sender:       "client",
+			Receiver:     "server",
+			ChunkNumber:  0,
+			HashSoFar:    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb0",
+			EndOfMessage: false,
 		}
 
 		cache.SetLastClaimedID(sigA, 10)
@@ -139,21 +139,21 @@ func TestStreamClaimCache(t *testing.T) {
 		}
 	})
 
-	t.Run("different_final_flags_no_collision", func(t *testing.T) {
+	t.Run("different_endofmessage_flags_no_collision", func(t *testing.T) {
 		cache := newStreamClaimCache()
 		sigNonFinal := database.OutgoingMessageSignature{
-			Sender:      "client",
-			Receiver:    "server",
-			ChunkNumber: 0,
-			HashSoFar:   "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0",
-			Final:       false,
+			Sender:       "client",
+			Receiver:     "server",
+			ChunkNumber:  0,
+			HashSoFar:    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0",
+			EndOfMessage: false,
 		}
 		sigFinal := database.OutgoingMessageSignature{
-			Sender:      "client",
-			Receiver:    "server",
-			ChunkNumber: 0,
-			HashSoFar:   "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0",
-			Final:       true,
+			Sender:       "client",
+			Receiver:     "server",
+			ChunkNumber:  0,
+			HashSoFar:    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0",
+			EndOfMessage: true,
 		}
 
 		cache.SetLastClaimedID(sigNonFinal, 10)
@@ -169,11 +169,11 @@ func TestStreamClaimCache(t *testing.T) {
 	t.Run("send_vs_recv_isolation", func(t *testing.T) {
 		cache := newStreamClaimCache()
 		sendSig := database.OutgoingMessageSignature{
-			Sender:      "client",
-			Receiver:    "server",
-			ChunkNumber: 0,
-			HashSoFar:   "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0",
-			Final:       false,
+			Sender:       "client",
+			Receiver:     "server",
+			ChunkNumber:  0,
+			HashSoFar:    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0",
+			EndOfMessage: false,
 		}
 		recvSig := database.IncomingMessageSignature{
 			Sender:   "client",
@@ -189,8 +189,8 @@ func TestStreamClaimCache(t *testing.T) {
 	t.Run("send_vs_any_isolation", func(t *testing.T) {
 		cache := newStreamClaimCache()
 		sendSig := database.OutgoingMessageSignature{
-			Sender:      "client",
-			Receiver:    "server",
+			Sender:   "client",
+			Receiver: "server",
 		}
 		anySig := database.AnyMessageSignature{
 			AgentRole:  "client",

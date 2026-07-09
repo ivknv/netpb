@@ -632,7 +632,7 @@ func (s *ReplaySession) matchOutgoingMsg(sig database.OutgoingMessageSignature) 
 		"Label", sig.Label,
 		"ChunkNumber", sig.ChunkNumber,
 		"HashSoFar", sig.HashSoFar,
-		"Final", sig.Final,
+		"EndOfMessage", sig.EndOfMessage,
 	)
 
 	tx, err := s.chunkdb.Begin()
@@ -651,7 +651,7 @@ func (s *ReplaySession) matchOutgoingMsg(sig database.OutgoingMessageSignature) 
 			"Label", sig.Label,
 			"ChunkNumber", sig.ChunkNumber,
 			"HashSoFar", sig.HashSoFar,
-			"Final", sig.Final,
+			"EndOfMessage", sig.EndOfMessage,
 			"SequenceNumber", chunk.SequenceNumber,
 			"StreamID", chunk.StreamID,
 			"MsgID", chunk.MsgID,
@@ -667,7 +667,7 @@ func (s *ReplaySession) matchOutgoingMsg(sig database.OutgoingMessageSignature) 
 			"Label", sig.Label,
 			"ChunkNumber", sig.ChunkNumber,
 			"HashSoFar", sig.HashSoFar,
-			"Final", sig.Final,
+			"EndOfMessage", sig.EndOfMessage,
 		)
 	}
 

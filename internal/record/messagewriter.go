@@ -105,8 +105,8 @@ func (w *MessageWriter) Write(dataChunk []byte) (n int, err error) {
 	return offset, err
 }
 
-func (w *MessageWriter) flush(final bool) error {
-	if w.buffer.Len() > w.chunkSize || (w.buffer.Len() < w.chunkSize && !final) {
+func (w *MessageWriter) flush(endOfMsg bool) error {
+	if w.buffer.Len() > w.chunkSize || (w.buffer.Len() < w.chunkSize && !endOfMsg) {
 		panic(errors.New("invalid chunk size in MessageWriter.flush()"))
 	}
 
@@ -121,17 +121,17 @@ func (w *MessageWriter) flush(final bool) error {
 	}
 
 	err := w.output.WriteChunk(database.Chunk{
-		StreamID:      w.msgHeaders.StreamID,
-		MsgID:               w.msgHeaders.MsgID,
-		ChunkNumber:         chunkNumber,
-		Sender:              w.msgHeaders.Sender,
-		Receiver:            w.msgHeaders.Receiver,
-		Data:                w.buffer.Bytes(),
-		HashSoFar:           hex.EncodeToString(hash[:]),
-		Final:               final,
-		MsgNumber:           w.msgHeaders.MsgNumber,
-		Label:               w.msgHeaders.Label,
-		Info:                info,
+		StreamID:     w.msgHeaders.StreamID,
+		MsgID:        w.msgHeaders.MsgID,
+		ChunkNumber:  chunkNumber,
+		Sender:       w.msgHeaders.Sender,
+		Receiver:     w.msgHeaders.Receiver,
+		Data:         w.buffer.Bytes(),
+		HashSoFar:    hex.EncodeToString(hash[:]),
+		EndOfMessage: endOfMsg,
+		MsgNumber:    w.msgHeaders.MsgNumber,
+		Label:        w.msgHeaders.Label,
+		Info:         info,
 	})
 	if err != nil {
 		return err

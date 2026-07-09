@@ -31,7 +31,7 @@ type OutgoingMessageMatcher struct {
 	label              string
 	hasher             *xxh3.Hasher128
 	currentChunkSize   int
-	minStreamID  int64
+	minStreamID        int64
 
 	matchingChunk *database.Chunk
 }
@@ -151,13 +151,13 @@ func (m *OutgoingMessageMatcher) Signature(eof bool) database.OutgoingMessageSig
 	hash := m.hasher.Sum128().Bytes()
 
 	return database.OutgoingMessageSignature{
-		MinStreamID: m.minStreamID,
-		ChunkNumber:       m.currentChunkNumber,
-		Sender:            m.sender,
-		Receiver:          m.receiver,
-		HashSoFar:         hex.EncodeToString(hash[:]),
-		Final:             eof,
-		Label:             m.label,
+		MinStreamID:  m.minStreamID,
+		ChunkNumber:  m.currentChunkNumber,
+		Sender:       m.sender,
+		Receiver:     m.receiver,
+		HashSoFar:    hex.EncodeToString(hash[:]),
+		EndOfMessage: eof,
+		Label:        m.label,
 	}
 }
 

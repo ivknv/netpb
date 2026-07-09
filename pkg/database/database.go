@@ -58,8 +58,8 @@ type ChunkDatabaseTx struct {
 // chunk carries a rolling hash of all data up to and including this chunk in
 // the message, enabling message matching during replay.
 //
-// If the chunk has Final set to true, it may be shorter than the configured
-// chunk size.
+// If the chunk has EndOfMessage set to true, it may be shorter than the
+// configured chunk size.
 type Chunk struct {
 	SequenceNumber int64  // Monotonically increasing global sequence number
 	StreamID       int64  // ID of the associated stream
@@ -69,7 +69,7 @@ type Chunk struct {
 	Receiver       string // String that identifies the receiver peer of this chunk/message
 	Data           []byte // Data that is carried by the chunk
 	HashSoFar      string // hex-encoded 128-bit rolling hash of all data up to this chunk
-	Final          bool   // True if this is the last chunk in the message
+	EndOfMessage   bool   // True if this is the last chunk in the message
 	MsgNumber      int64  // Message index within the stream
 	EndOfStream    bool   // True if this is the last chunk of the stream
 	Label          string // Chunk's label
@@ -94,7 +94,7 @@ func (c Chunk) Equal(other Chunk) bool {
 		c.Receiver == other.Receiver &&
 		bytes.Equal(c.Data, other.Data) &&
 		c.HashSoFar == other.HashSoFar &&
-		c.Final == other.Final &&
+		c.EndOfMessage == other.EndOfMessage &&
 		c.EndOfStream == other.EndOfStream &&
 		c.MsgNumber == other.MsgNumber &&
 		c.Label == other.Label &&
@@ -112,7 +112,7 @@ type OutgoingMessageSignature struct {
 	Sender            string // Exact sender string to match
 	Receiver          string // Exact receiver string to match
 	HashSoFar         string // Hex-encoded rolling hash up to the current chunk to match
-	Final             bool   // True if matched chunk must be final in the message
+	EndOfMessage      bool   // True if matched chunk must be final in the message
 	Label             string // Label to match
 }
 
@@ -247,7 +247,7 @@ func OpenChunkDatabase(ctx context.Context, path string, defaultChunkSize int, c
 func (d *ChunkDatabase) prepare(ctx context.Context) error {
 	stmt, err := d.db.PrepareContext(ctx, `
 	INSERT INTO chunks(
-		seqnum, streamid, msgid, chunknum, sender, receiver, data, hash, final,
+		seqnum, streamid, msgid, chunknum, sender, receiver, data, hash, endofmsg,
 		msgnum, endofstream, label, info
 	)
 	VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13);
@@ -312,7 +312,7 @@ func (d *ChunkDatabase) prepare(ctx context.Context) error {
 		sender=?4     AND
 		receiver=?5   AND
 		hash=?6       AND
-		final=?7      AND
+		endofmsg=?7      AND
 		label=?8      AND
 		msgnum=0
 	ORDER BY seqnum ASC;
@@ -324,7 +324,7 @@ func (d *ChunkDatabase) prepare(ctx context.Context) error {
 	d.identifyOutgoingMsgBySigStmt = stmt
 
 	stmt, err = d.db.PrepareContext(ctx, `
-	SELECT seqnum, streamid, msgid, chunknum, data, hash, final, endofstream, info
+	SELECT seqnum, streamid, msgid, chunknum, data, hash, endofmsg, endofstream, info
 	FROM chunks
 	WHERE
 		seqnum >= ?1  AND
@@ -344,7 +344,7 @@ func (d *ChunkDatabase) prepare(ctx context.Context) error {
 	d.identifyIncomingMsgBySigStmt = stmt
 
 	stmt, err = d.db.PrepareContext(ctx, `
-	SELECT seqnum, streamid, msgid, chunknum, sender, receiver, data, hash, final, endofstream, info
+	SELECT seqnum, streamid, msgid, chunknum, sender, receiver, data, hash, endofmsg, endofstream, info
 	FROM chunks
 	WHERE
 		seqnum >= ?1 AND
@@ -364,7 +364,7 @@ func (d *ChunkDatabase) prepare(ctx context.Context) error {
 	d.identifyStreamByRoles = stmt
 
 	stmt, err = d.db.PrepareContext(ctx, `
-	SELECT seqnum, streamid, msgid, chunknum, sender, receiver, data, hash, final, msgnum, endofstream, label, info
+	SELECT seqnum, streamid, msgid, chunknum, sender, receiver, data, hash, endofmsg, msgnum, endofstream, label, info
 	FROM chunks
 	ORDER BY seqnum ASC;
 	`)
@@ -375,7 +375,7 @@ func (d *ChunkDatabase) prepare(ctx context.Context) error {
 	d.getAllChunksStmt = stmt
 
 	stmt, err = d.db.PrepareContext(ctx, `
-	SELECT streamid, msgid, chunknum, sender, receiver, data, hash, final, msgnum, endofstream, label, info
+	SELECT streamid, msgid, chunknum, sender, receiver, data, hash, endofmsg, msgnum, endofstream, label, info
 	FROM chunks
 	WHERE seqnum = ?1
 	LIMIT 1;
@@ -580,24 +580,24 @@ func (d *ChunkDatabase) create(ctx context.Context) error {
 	_, err := d.db.ExecContext(ctx, fmt.Sprintf(`
 	CREATE TABLE IF NOT EXISTS chunks(
 		seqnum      INTEGER PRIMARY KEY NOT NULL,
-		streamid      INTEGER             NOT NULL,
+		streamid    INTEGER             NOT NULL,
 		msgid       INTEGER             NOT NULL,
 		chunknum    INTEGER             NOT NULL CHECK(chunknum >= 0),
 		sender      TEXT                NOT NULL,
 		receiver    TEXT                NOT NULL,
 		label       TEXT                NOT NULL DEFAULT(''),
-		data        BLOB                NOT NULL CHECK(length(data) == %d OR (length(data) <= %d AND final == 1)),
+		data        BLOB                NOT NULL CHECK(length(data) == %d OR (length(data) <= %d AND endofmsg == 1)),
 		hash        TEXT                NOT NULL CHECK(length(hash) == 32),
-		msghash    TEXT                          CHECK(msghash IS NULL OR length(msghash) == 32),
-		final       INTEGER             NOT NULL CHECK(final IN (0, 1)),
-		msgnum     INTEGER              NOT NULL CHECK(msgnum >= 0),
-		endofstream   INTEGER             NOT NULL CHECK(endofstream IN (0, 1)),
+		msghash     TEXT                         CHECK(msghash IS NULL OR length(msghash) == 32),
+		endofmsg    INTEGER             NOT NULL CHECK(endofmsg IN (0, 1)),
+		msgnum      INTEGER             NOT NULL CHECK(msgnum >= 0),
+		endofstream INTEGER             NOT NULL CHECK(endofstream IN (0, 1)),
 		info        JSON
 	);
 	CREATE INDEX IF NOT EXISTS stream_index ON chunks(streamid ASC, seqnum ASC);
 	CREATE INDEX IF NOT EXISTS send_signature_index ON chunks(
 		msgnum ASC,
-		final,
+		endofmsg,
 		hash,
 		chunknum ASC,
 		label,
@@ -624,7 +624,7 @@ func (d *ChunkDatabase) create(ctx context.Context) error {
 
 // Inserts a single chunk into the database. The chunk data must satisfy the
 // schema constraints: data length must equal the configured chunk size (unless
-// [Chunk.Final] is true, in which case it may be smaller), and
+// [Chunk.EndOfMessage] is true, in which case it may be smaller), and
 // [Chunk.HashSoFar] must be exactly 32 characters.
 //
 // Returns a database error if the insert fails.
@@ -639,7 +639,7 @@ func (tx *ChunkDatabaseTx) AddChunk(ctx context.Context, chunk Chunk) error {
 		chunk.Receiver,
 		chunk.Data,
 		chunk.HashSoFar,
-		chunk.Final,
+		chunk.EndOfMessage,
 		chunk.MsgNumber,
 		chunk.EndOfStream,
 		chunk.Label,
@@ -650,7 +650,7 @@ func (tx *ChunkDatabaseTx) AddChunk(ctx context.Context, chunk Chunk) error {
 		return err
 	}
 
-	if chunk.Final {
+	if chunk.EndOfMessage {
 		return tx.finalizeMessage(ctx, chunk)
 	}
 
@@ -660,8 +660,8 @@ func (tx *ChunkDatabaseTx) AddChunk(ctx context.Context, chunk Chunk) error {
 func (tx *ChunkDatabaseTx) finalizeMessage(ctx context.Context, lastMsgChunk Chunk) error {
 	// here we just set msghash for all chunks within lastMsgChunk's message.
 
-	if !lastMsgChunk.Final {
-		return errors.New("ChunkDatabaseTx.finalizeMessage(): lastMsgChunk must have Final=true")
+	if !lastMsgChunk.EndOfMessage {
+		return errors.New("ChunkDatabaseTx.finalizeMessage(): lastMsgChunk must have EndOfMessage=true")
 	}
 
 	_, err := tx.tx.StmtContext(ctx, tx.chunkdb.finalizeMessageStmt).ExecContext(
@@ -706,7 +706,7 @@ func (tx *ChunkDatabaseTx) FinalizeStream(ctx context.Context, streamID int64) e
 // minimum sequence number and minimum stream ID. Results are sorted by
 // sequence number in ascending order.
 //
-// When [OutgoingMessageSignature.Final] is true, the first match is returned
+// When [OutgoingMessageSignature.EndOfMessage] is true, the first match is returned
 // immediately. Otherwise, if more than one chunk matches,
 // [ErrMessageIsAmbiguous] is returned.
 //
@@ -721,7 +721,7 @@ func (tx *ChunkDatabaseTx) MatchByOutgoingMsgSig(ctx context.Context, signature 
 		signature.Sender,
 		signature.Receiver,
 		signature.HashSoFar,
-		signature.Final,
+		signature.EndOfMessage,
 		signature.Label,
 	)
 	if err != nil {
@@ -734,13 +734,13 @@ func (tx *ChunkDatabaseTx) MatchByOutgoingMsgSig(ctx context.Context, signature 
 
 	for rows.Next() {
 		candidate := Chunk{
-			Sender:      signature.Sender,
-			Receiver:    signature.Receiver,
-			ChunkNumber: signature.ChunkNumber,
-			HashSoFar:   signature.HashSoFar,
-			Final:       signature.Final,
-			MsgNumber:   0,
-			Label:       signature.Label,
+			Sender:       signature.Sender,
+			Receiver:     signature.Receiver,
+			ChunkNumber:  signature.ChunkNumber,
+			HashSoFar:    signature.HashSoFar,
+			EndOfMessage: signature.EndOfMessage,
+			MsgNumber:    0,
+			Label:        signature.Label,
 		}
 
 		var candidateMsgHash string
@@ -762,7 +762,7 @@ func (tx *ChunkDatabaseTx) MatchByOutgoingMsgSig(ctx context.Context, signature 
 			firstCandidate = &candidate
 			firstCandidateMsgHash = candidateMsgHash
 
-			if signature.Final {
+			if signature.EndOfMessage {
 				break
 			}
 		} else {
@@ -824,7 +824,7 @@ func (tx *ChunkDatabaseTx) MatchByIncomingMsgSig(ctx context.Context, signature 
 		&chunk.ChunkNumber,
 		&chunk.Data,
 		&chunk.HashSoFar,
-		&chunk.Final,
+		&chunk.EndOfMessage,
 		&chunk.EndOfStream,
 		&chunk.Info,
 	)
@@ -877,7 +877,7 @@ func (tx *ChunkDatabaseTx) MatchByRoles(ctx context.Context, signature AnyMessag
 		&chunk.Receiver,
 		&chunk.Data,
 		&chunk.HashSoFar,
-		&chunk.Final,
+		&chunk.EndOfMessage,
 		&chunk.EndOfStream,
 		&chunk.Info,
 	)
@@ -934,7 +934,7 @@ func (tx *ChunkDatabaseTx) GetAllChunks(ctx context.Context) <-chan ChunkOrError
 				&chunk.Receiver,
 				&chunk.Data,
 				&chunk.HashSoFar,
-				&chunk.Final,
+				&chunk.EndOfMessage,
 				&chunk.MsgNumber,
 				&chunk.EndOfStream,
 				&chunk.Label,
@@ -985,7 +985,7 @@ func (tx *ChunkDatabaseTx) GetChunk(ctx context.Context, sequenceNumber int64) (
 		&chunk.Receiver,
 		&chunk.Data,
 		&chunk.HashSoFar,
-		&chunk.Final,
+		&chunk.EndOfMessage,
 		&chunk.MsgNumber,
 		&chunk.EndOfStream,
 		&chunk.Label,

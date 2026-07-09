@@ -228,7 +228,7 @@ func (c *streamReplayHandle) mainloop() {
 					return
 				}
 
-				if chunk.Final {
+				if chunk.EndOfMessage {
 					if err := streamClient.FinalizeWrite(); err != nil {
 						cancel(&chunk, err)
 						return

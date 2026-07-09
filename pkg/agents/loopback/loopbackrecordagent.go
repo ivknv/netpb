@@ -221,7 +221,7 @@ func (c *streamRecordingHandle) mainloop() {
 				return
 			}
 
-			if chunk.Final {
+			if chunk.EndOfMessage {
 				if err := msgClient.Close(); err != nil {
 					cancel(&chunk, err)
 					return
@@ -231,7 +231,7 @@ func (c *streamRecordingHandle) mainloop() {
 			}
 
 			if chunk.EndOfStream {
-				if !chunk.Final {
+				if !chunk.EndOfMessage {
 					cancel(&chunk, ErrChunkInconsistency)
 					return
 				}
