@@ -122,9 +122,6 @@ type ReplayStreamParams struct {
 	// InitialDirection Initial message direction of the stream
 	InitialDirection MessageDirection `form:"initial_direction" json:"initial_direction"`
 
-	// Label Message label. Only messages with this label will be matched.
-	Label *externalRef0.StreamLabel `form:"label,omitempty" json:"label,omitempty"`
-
 	// RequireMatch A flag that when set, will cause the request to fail the replay
 	// session if no matching message was found at this stage. This flag
 	// works for both incoming and outgoing messages but makes sense only when
@@ -463,18 +460,6 @@ func NewReplayStreamRequest(server string, sessionId externalRef0.SessionID, par
 			for _, qp := range strings.Split(queryFrag, "&") {
 				rawQueryFragments = append(rawQueryFragments, qp)
 			}
-		}
-
-		if params.Label != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "label", *params.Label, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
 		}
 
 		if params.RequireMatch != nil {

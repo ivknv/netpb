@@ -53,7 +53,6 @@ type StreamReplay struct {
 	streamReplayID int64
 	clientRole           string
 	serverRole           string
-	label                string
 	chunkCh              atomic.Value
 	chunkSize            int
 	logger               *slog.Logger
@@ -68,7 +67,6 @@ func newStreamReplay(
 	streamReplayID int64,
 	clientRole string,
 	serverRole string,
-	label string,
 ) *StreamReplay {
 	logger := session.logger.With("streamReplayID", streamReplayID)
 
@@ -77,7 +75,6 @@ func newStreamReplay(
 		streamReplayID: streamReplayID,
 		clientRole:           clientRole,
 		serverRole:           serverRole,
-		label:                label,
 		chunkSize:            session.ChunkSize(),
 		logger:               logger,
 
@@ -85,7 +82,6 @@ func newStreamReplay(
 			buf:        bytes.NewBuffer(make([]byte, 0)),
 			clientRole: clientRole,
 			serverRole: serverRole,
-			label:      label,
 			chunkSize:  session.ChunkSize(),
 			logger:     logger.With("side", "send"),
 			session:    session,
@@ -94,7 +90,6 @@ func newStreamReplay(
 			buf:        bytes.NewBuffer(make([]byte, 0)),
 			clientRole: clientRole,
 			serverRole: serverRole,
-			label:      label,
 			chunkSize:  session.ChunkSize(),
 			logger:     logger.With("side", "recv"),
 			session:    session,
@@ -185,7 +180,6 @@ func (r *StreamReplay) BeginAny() error {
 	sig := database.AnyMessageSignature{
 		ServerRole: r.serverRole,
 		AgentRole:  r.clientRole,
-		Label:      r.label,
 	}
 
 	var chunkCh chan database.Chunk

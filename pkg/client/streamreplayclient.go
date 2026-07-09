@@ -19,15 +19,14 @@ import (
 // failed and must be abandoned. [StreamReplayClient.Close] should be
 // called after the client is no longer needed.
 type StreamReplayClient struct {
-	ctx                  context.Context
-	httpclient           *replayapi.ClientWithResponses
-	sessionID            int64
+	ctx            context.Context
+	httpclient     *replayapi.ClientWithResponses
+	sessionID      int64
 	streamReplayID int64
-	requireMatch         bool
+	requireMatch   bool
 
 	agentRole  string
 	serverRole string
-	label      string
 
 	sendResult atomic.Pointer[sendMessageResult]
 	recvResult *http.Response
@@ -274,8 +273,6 @@ func (client *StreamReplayClient) startStream(direction replayapi.MessageDirecti
 		requireMatch = true
 	}
 
-	labelParam := client.label
-
 	resp, err := client.httpclient.ReplayStreamWithResponse(
 		client.ctx,
 		client.sessionID,
@@ -283,7 +280,6 @@ func (client *StreamReplayClient) startStream(direction replayapi.MessageDirecti
 			AgentRole:        client.agentRole,
 			ServerRole:       client.serverRole,
 			InitialDirection: direction,
-			Label:            &labelParam,
 			RequireMatch:     &requireMatch,
 		},
 	)

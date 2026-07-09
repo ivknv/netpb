@@ -188,13 +188,6 @@ paths:
           required: true
           schema:
             $ref: "#/components/schemas/MessageDirection"
-        - name: label
-          description: Message label. Only messages with this label will be matched.
-          in: query
-          required: false
-          schema:
-            $ref: "../common/common.yaml#/components/schemas/StreamLabel"
-            default: ""
         - name: require_match
           description: |
             A flag that when set, will cause the request to fail the replay

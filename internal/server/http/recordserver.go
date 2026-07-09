@@ -149,12 +149,7 @@ func (s *recordServer) StartStream(
 		}, nil
 	}
 
-	var label string
-	if req.Params.Label != nil {
-		label = *req.Params.Label
-	}
-
-	stream := session.StartNewStream(label)
+	stream := session.StartNewStream()
 
 	return recordapi.StartStream201JSONResponse{StreamId: stream.ID()}, nil
 }

@@ -158,7 +158,6 @@ func (s *ReplaySession) ClaimStream(signature any, chunk *database.Chunk) chan d
 		"streamID", chunk.StreamID,
 		"sender", chunk.Sender,
 		"receiver", chunk.Receiver,
-		"label", chunk.Label,
 	)
 
 	if stream.IsInUse() {
@@ -167,7 +166,6 @@ func (s *ReplaySession) ClaimStream(signature any, chunk *database.Chunk) chan d
 			"streamID", chunk.StreamID,
 			"sender", chunk.Sender,
 			"receiver", chunk.Receiver,
-			"label", chunk.Label,
 		)
 		return nil
 	}
@@ -177,7 +175,6 @@ func (s *ReplaySession) ClaimStream(signature any, chunk *database.Chunk) chan d
 		"streamID", chunk.StreamID,
 		"sender", chunk.Sender,
 		"receiver", chunk.Receiver,
-		"label", chunk.Label,
 	)
 
 	stream.SetInUse()
@@ -249,7 +246,6 @@ func (s *ReplaySession) IsDone() bool {
 func (s *ReplaySession) BeginStream(
 	clientRole string,
 	serverRole string,
-	label string,
 ) (*StreamReplay, error) {
 	streamReplayID := s.lastStreamReplayID.Add(1)
 	s.logger.Debug(
@@ -257,7 +253,6 @@ func (s *ReplaySession) BeginStream(
 		"streamReplayID", streamReplayID,
 		"clientRole", clientRole,
 		"serverRole", serverRole,
-		"label", label,
 	)
 
 	s.mutex.Lock()
@@ -271,7 +266,7 @@ func (s *ReplaySession) BeginStream(
 		return nil, fmt.Errorf("%w: session is already done", ErrNoMatchingMessage)
 	}
 
-	c := newStreamReplay(s, streamReplayID, clientRole, serverRole, label)
+	c := newStreamReplay(s, streamReplayID, clientRole, serverRole)
 	s.streamReplays[streamReplayID] = c
 
 	return c, nil
@@ -352,7 +347,6 @@ func (s *ReplaySession) dispatchLoop() {
 				"ChunkNumber", chunkOrError.Chunk.ChunkNumber,
 				"Sender", chunkOrError.Chunk.Sender,
 				"Receiver", chunkOrError.Chunk.Receiver,
-				"Label", chunkOrError.Chunk.Label,
 			)
 
 			var stream *streamReplayChunkSource
@@ -482,11 +476,10 @@ func (s *ReplaySession) setDone() {
 	s.logger.Info("Replay session is done")
 }
 
-func (s *ReplaySession) makeOutgoingMessageMatcher(sender string, receiver string, label string) *OutgoingMessageMatcher {
+func (s *ReplaySession) makeOutgoingMessageMatcher(sender string, receiver string) *OutgoingMessageMatcher {
 	return NewOutgoingMessageMatcher(
 		sender,
 		receiver,
-		label,
 		s.chunkdb.ChunkSize,
 		s.matchOutgoingMsg,
 	)
@@ -529,7 +522,6 @@ func (s *ReplaySession) matchIncomingMsg(sig database.IncomingMessageSignature) 
 			"MinStreamID", sig.MinStreamID,
 			"Sender", sig.Sender,
 			"Receiver", sig.Receiver,
-			"Label", sig.Label,
 			"SequenceNumber", chunk.SequenceNumber,
 			"StreamID", chunk.StreamID,
 			"MsgID", chunk.MsgID,
@@ -544,7 +536,6 @@ func (s *ReplaySession) matchIncomingMsg(sig database.IncomingMessageSignature) 
 		"MinStreamID", sig.MinStreamID,
 		"Sender", sig.Sender,
 		"Receiver", sig.Receiver,
-		"Label", sig.Label,
 	)
 
 	return nil, ErrNoMatchingMessage
@@ -587,7 +578,6 @@ func (s *ReplaySession) matchAnyMsg(sig database.AnyMessageSignature) (*database
 			"MinStreamID", sig.MinStreamID,
 			"ServerRole", sig.ServerRole,
 			"AgentRole", sig.AgentRole,
-			"Label", sig.Label,
 			"SequenceNumber", chunk.SequenceNumber,
 			"StreamID", chunk.StreamID,
 			"MsgID", chunk.MsgID,
@@ -602,7 +592,6 @@ func (s *ReplaySession) matchAnyMsg(sig database.AnyMessageSignature) (*database
 		"MinStreamID", sig.MinStreamID,
 		"ServerRole", sig.ServerRole,
 		"AgentRole", sig.AgentRole,
-		"Label", sig.Label,
 	)
 
 	return nil, ErrNoMatchingMessage
@@ -629,7 +618,6 @@ func (s *ReplaySession) matchOutgoingMsg(sig database.OutgoingMessageSignature) 
 		"MinStreamID", sig.MinStreamID,
 		"Sender", sig.Sender,
 		"Receiver", sig.Receiver,
-		"Label", sig.Label,
 		"ChunkNumber", sig.ChunkNumber,
 		"HashSoFar", sig.HashSoFar,
 		"EndOfMessage", sig.EndOfMessage,
@@ -648,7 +636,6 @@ func (s *ReplaySession) matchOutgoingMsg(sig database.OutgoingMessageSignature) 
 			"MinStreamID", sig.MinStreamID,
 			"Sender", sig.Sender,
 			"Receiver", sig.Receiver,
-			"Label", sig.Label,
 			"ChunkNumber", sig.ChunkNumber,
 			"HashSoFar", sig.HashSoFar,
 			"EndOfMessage", sig.EndOfMessage,
@@ -664,7 +651,6 @@ func (s *ReplaySession) matchOutgoingMsg(sig database.OutgoingMessageSignature) 
 			"MinStreamID", sig.MinStreamID,
 			"Sender", sig.Sender,
 			"Receiver", sig.Receiver,
-			"Label", sig.Label,
 			"ChunkNumber", sig.ChunkNumber,
 			"HashSoFar", sig.HashSoFar,
 			"EndOfMessage", sig.EndOfMessage,

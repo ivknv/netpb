@@ -72,7 +72,6 @@ type Chunk struct {
 	EndOfMessage   bool   // True if this is the last chunk in the message
 	MsgNumber      int64  // Message index within the stream
 	EndOfStream    bool   // True if this is the last chunk of the stream
-	Label          string // Chunk's label
 	Info           string // Additional information associated with the chunk
 }
 
@@ -97,7 +96,6 @@ func (c Chunk) Equal(other Chunk) bool {
 		c.EndOfMessage == other.EndOfMessage &&
 		c.EndOfStream == other.EndOfStream &&
 		c.MsgNumber == other.MsgNumber &&
-		c.Label == other.Label &&
 		c.Info == other.Info
 }
 
@@ -113,7 +111,6 @@ type OutgoingMessageSignature struct {
 	Receiver          string // Exact receiver string to match
 	HashSoFar         string // Hex-encoded rolling hash up to the current chunk to match
 	EndOfMessage      bool   // True if matched chunk must be final in the message
-	Label             string // Label to match
 }
 
 // [IncomingMessageSignature] is a query used to match an incoming messages
@@ -125,7 +122,6 @@ type IncomingMessageSignature struct {
 	MinStreamID       int64  // Minimum stream ID to match
 	Sender            string // Exact sender string to match
 	Receiver          string // Exact receiver string to match
-	Label             string // Label to match
 }
 
 // [AnyMessageSignature] is a query used to match the next stream (or
@@ -138,7 +134,6 @@ type AnyMessageSignature struct {
 	MinStreamID       int64  // Minimum stream ID to match
 	AgentRole         string // Agent's role
 	ServerRole        string // Server's role
-	Label             string // Label to match
 }
 
 func checkIfMetadataExists(ctx context.Context, db *sql.DB) (bool, error) {
@@ -248,9 +243,9 @@ func (d *ChunkDatabase) prepare(ctx context.Context) error {
 	stmt, err := d.db.PrepareContext(ctx, `
 	INSERT INTO chunks(
 		seqnum, streamid, msgid, chunknum, sender, receiver, data, hash, endofmsg,
-		msgnum, endofstream, label, info
+		msgnum, endofstream, info
 	)
-	VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13);
+	VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12);
 	`)
 	if err != nil {
 		return err
@@ -306,14 +301,13 @@ func (d *ChunkDatabase) prepare(ctx context.Context) error {
 	SELECT seqnum, streamid, msgid, data, endofstream, msghash, info
 	FROM chunks
 	WHERE
-		seqnum>=?1    AND
-		streamid>=?2    AND
-		chunknum=?3   AND
-		sender=?4     AND
-		receiver=?5   AND
-		hash=?6       AND
-		endofmsg=?7      AND
-		label=?8      AND
+		seqnum>=?1   AND
+		streamid>=?2 AND
+		chunknum=?3  AND
+		sender=?4    AND
+		receiver=?5  AND
+		hash=?6      AND
+		endofmsg=?7  AND
 		msgnum=0
 	ORDER BY seqnum ASC;
 	`)
@@ -327,12 +321,11 @@ func (d *ChunkDatabase) prepare(ctx context.Context) error {
 	SELECT seqnum, streamid, msgid, chunknum, data, hash, endofmsg, endofstream, info
 	FROM chunks
 	WHERE
-		seqnum >= ?1  AND
-		streamid >= ?2  AND
-		chunknum=0    AND
-		sender=?3     AND
-		receiver=?4   AND
-		label=?5      AND
+		seqnum >= ?1   AND
+		streamid >= ?2 AND
+		chunknum=0     AND
+		sender=?3      AND
+		receiver=?4    AND
 		msgnum=0
 	ORDER BY seqnum ASC
 	LIMIT 1;
@@ -347,12 +340,11 @@ func (d *ChunkDatabase) prepare(ctx context.Context) error {
 	SELECT seqnum, streamid, msgid, chunknum, sender, receiver, data, hash, endofmsg, endofstream, info
 	FROM chunks
 	WHERE
-		seqnum >= ?1 AND
+		seqnum >= ?1   AND
 		streamid >= ?2 AND
-		chunknum=0   AND
+		chunknum=0     AND
 		sender   IN (?3, ?4) AND
 		receiver IN (?3, ?4) AND
-		label=?5             AND
 		msgnum=0
 	ORDER BY seqnum ASC
 	LIMIT 1;
@@ -364,7 +356,7 @@ func (d *ChunkDatabase) prepare(ctx context.Context) error {
 	d.identifyStreamByRoles = stmt
 
 	stmt, err = d.db.PrepareContext(ctx, `
-	SELECT seqnum, streamid, msgid, chunknum, sender, receiver, data, hash, endofmsg, msgnum, endofstream, label, info
+	SELECT seqnum, streamid, msgid, chunknum, sender, receiver, data, hash, endofmsg, msgnum, endofstream, info
 	FROM chunks
 	ORDER BY seqnum ASC;
 	`)
@@ -375,7 +367,7 @@ func (d *ChunkDatabase) prepare(ctx context.Context) error {
 	d.getAllChunksStmt = stmt
 
 	stmt, err = d.db.PrepareContext(ctx, `
-	SELECT streamid, msgid, chunknum, sender, receiver, data, hash, endofmsg, msgnum, endofstream, label, info
+	SELECT streamid, msgid, chunknum, sender, receiver, data, hash, endofmsg, msgnum, endofstream, info
 	FROM chunks
 	WHERE seqnum = ?1
 	LIMIT 1;
@@ -585,7 +577,6 @@ func (d *ChunkDatabase) create(ctx context.Context) error {
 		chunknum    INTEGER             NOT NULL CHECK(chunknum >= 0),
 		sender      TEXT                NOT NULL,
 		receiver    TEXT                NOT NULL,
-		label       TEXT                NOT NULL DEFAULT(''),
 		data        BLOB                NOT NULL CHECK(length(data) == %d OR (length(data) <= %d AND endofmsg == 1)),
 		hash        TEXT                NOT NULL CHECK(length(hash) == 32),
 		msghash     TEXT                         CHECK(msghash IS NULL OR length(msghash) == 32),
@@ -600,7 +591,6 @@ func (d *ChunkDatabase) create(ctx context.Context) error {
 		endofmsg,
 		hash,
 		chunknum ASC,
-		label,
 		sender,
 		receiver,
 		seqnum ASC,
@@ -609,7 +599,6 @@ func (d *ChunkDatabase) create(ctx context.Context) error {
 	CREATE INDEX IF NOT EXISTS recv_signature_index ON chunks(
 		msgnum ASC,
 		chunknum ASC,
-		label,
 		sender,
 		receiver,
 		seqnum ASC,
@@ -642,7 +631,6 @@ func (tx *ChunkDatabaseTx) AddChunk(ctx context.Context, chunk Chunk) error {
 		chunk.EndOfMessage,
 		chunk.MsgNumber,
 		chunk.EndOfStream,
-		chunk.Label,
 		chunk.Info,
 	)
 
@@ -722,7 +710,6 @@ func (tx *ChunkDatabaseTx) MatchByOutgoingMsgSig(ctx context.Context, signature 
 		signature.Receiver,
 		signature.HashSoFar,
 		signature.EndOfMessage,
-		signature.Label,
 	)
 	if err != nil {
 		return nil, err
@@ -740,7 +727,6 @@ func (tx *ChunkDatabaseTx) MatchByOutgoingMsgSig(ctx context.Context, signature 
 			HashSoFar:    signature.HashSoFar,
 			EndOfMessage: signature.EndOfMessage,
 			MsgNumber:    0,
-			Label:        signature.Label,
 		}
 
 		var candidateMsgHash string
@@ -796,7 +782,6 @@ func (tx *ChunkDatabaseTx) MatchByIncomingMsgSig(ctx context.Context, signature 
 		signature.MinStreamID,
 		signature.Sender,
 		signature.Receiver,
-		signature.Label,
 	)
 	if err != nil {
 		return nil, err
@@ -815,7 +800,6 @@ func (tx *ChunkDatabaseTx) MatchByIncomingMsgSig(ctx context.Context, signature 
 		Sender:    signature.Sender,
 		Receiver:  signature.Receiver,
 		MsgNumber: 0,
-		Label:     signature.Label,
 	}
 	err = rows.Scan(
 		&chunk.SequenceNumber,
@@ -852,7 +836,6 @@ func (tx *ChunkDatabaseTx) MatchByRoles(ctx context.Context, signature AnyMessag
 		signature.MinStreamID,
 		signature.AgentRole,
 		signature.ServerRole,
-		signature.Label,
 	)
 	if err != nil {
 		return nil, err
@@ -867,7 +850,7 @@ func (tx *ChunkDatabaseTx) MatchByRoles(ctx context.Context, signature AnyMessag
 		return nil, nil
 	}
 
-	chunk := Chunk{MsgNumber: 0, Label: signature.Label}
+	chunk := Chunk{MsgNumber: 0}
 	err = rows.Scan(
 		&chunk.SequenceNumber,
 		&chunk.StreamID,
@@ -937,7 +920,6 @@ func (tx *ChunkDatabaseTx) GetAllChunks(ctx context.Context) <-chan ChunkOrError
 				&chunk.EndOfMessage,
 				&chunk.MsgNumber,
 				&chunk.EndOfStream,
-				&chunk.Label,
 				&chunk.Info,
 			)
 			if err != nil {
@@ -988,7 +970,6 @@ func (tx *ChunkDatabaseTx) GetChunk(ctx context.Context, sequenceNumber int64) (
 		&chunk.EndOfMessage,
 		&chunk.MsgNumber,
 		&chunk.EndOfStream,
-		&chunk.Label,
 		&chunk.Info,
 	)
 	if err != nil {

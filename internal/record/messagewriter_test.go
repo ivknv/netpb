@@ -118,7 +118,6 @@ func TestChunkWriter(t *testing.T) {
 				Sender:    "client",
 				Receiver:  "server",
 				MsgNumber: 0,
-				Label:     "test-label",
 				Info:      "{\"test\": 1}",
 			},
 			chunkSize:     8,
@@ -135,7 +134,6 @@ func TestChunkWriter(t *testing.T) {
 					HashSoFar:      "223195634a70889222a35181a1451a4b",
 					EndOfMessage:   false,
 					MsgNumber:      0,
-					Label:          "test-label",
 					Info:           "{\"test\": 1}",
 				},
 				{
@@ -149,7 +147,6 @@ func TestChunkWriter(t *testing.T) {
 					HashSoFar:      "6692783c12adf0b88dd7f9633ebfc346",
 					EndOfMessage:   false,
 					MsgNumber:      0,
-					Label:          "test-label",
 				},
 				{
 					SequenceNumber: 3,
@@ -162,7 +159,6 @@ func TestChunkWriter(t *testing.T) {
 					HashSoFar:      "a3757c7a0bcc6e2b30537456530c9559",
 					EndOfMessage:   false,
 					MsgNumber:      0,
-					Label:          "test-label",
 				},
 				{
 					SequenceNumber: 4,
@@ -175,7 +171,6 @@ func TestChunkWriter(t *testing.T) {
 					HashSoFar:      "16152f21120807fcb2eadcbd8f6c0b9a",
 					EndOfMessage:   false,
 					MsgNumber:      0,
-					Label:          "test-label",
 				},
 				{
 					SequenceNumber: 5,
@@ -188,7 +183,6 @@ func TestChunkWriter(t *testing.T) {
 					HashSoFar:      "ab5d0a124669670d01e67af4a018d6e7",
 					EndOfMessage:   true,
 					MsgNumber:      0,
-					Label:          "test-label",
 				},
 			},
 		},

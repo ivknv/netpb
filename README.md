@@ -38,10 +38,19 @@ the traffic. Each session contains one or more streams.
    message has a sender and a receiver. A stream consists of one or more
    messages.
 
-- **Peer roles** — Endpoints are identified by opaque string labels (e.g.,
-  `"client"` and `"server"`, or `"producer"` and `"consumer"`). These labels
-  encode the role of each peer. Conventionally they include protocol
-  information as well, but the tool itself treats them as arbitrary strings.
+- **Peer names** — Endpoints are identified by opaque peer-name strings (e.g.,
+  `"client"` and `"server"`, or `"producer"` and `"consumer"`). The tool treats
+  them as arbitrary strings and matches streams purely by peer-name equality.
+  There are no separate protocol or label fields, so a peer name may carry
+  additional disambiguating information — much like an HTTP `User-Agent` string
+  (this is unrelated to netpb's *protocol agents*). For example, a name such as
+  `http-client` or `grpc/server-checkout` can embed the protocol and any
+  per-stream detail needed to tell concurrent streams apart. This is only an
+  example of a convention; the format is entirely up to the agent. Note that
+  concurrent streams are already distinguished by their content — outgoing
+  messages by the cumulative rolling hash, incoming messages by their position
+  in the recorded sequence — so it is generally unnecessary to explicitly give
+  each concurrent stream a unique label.
 
 - **Chunk** — Data within a message is split into fixed-size chunks. A rolling
   hash is computed incrementally over each chunk in a message and stored alongside

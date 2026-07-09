@@ -22,7 +22,6 @@ type streamReplayRecvSide struct {
 
 	clientRole string
 	serverRole string
-	label      string
 	chunkSize  int
 	logger     *slog.Logger
 	session    *ReplaySession
@@ -43,13 +42,11 @@ func (r *streamReplayRecvSide) Begin() error {
 		"Matching stream by initial incoming message",
 		"clientRole", r.clientRole,
 		"serverRole", r.serverRole,
-		"label", r.label,
 	)
 
 	sig := database.IncomingMessageSignature{
 		Sender: r.serverRole,
 		Receiver: r.clientRole,
-		Label: r.label,
 	}
 
 	var chunkCh chan database.Chunk
@@ -70,7 +67,6 @@ func (r *streamReplayRecvSide) Begin() error {
 				"ChunkNumber", chunk.ChunkNumber,
 				"Sender", chunk.Sender,
 				"Receiver", chunk.Receiver,
-				"Label", chunk.Label,
 				"clientRole", r.clientRole,
 				"serverRole", r.serverRole,
 			)

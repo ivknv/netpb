@@ -135,8 +135,8 @@ type streamRecordingHandle struct {
 
 func (c *streamRecordingHandle) mainloop() {
 	defer func() {
-		if r := recover(); r != nil {
-			c.agent.cancel(fmt.Errorf("panic: %v\n%s", r, debug.Stack()))
+		if err := recover(); err != nil {
+			c.agent.cancel(fmt.Errorf("panic: %v\n%s", err, debug.Stack()))
 		}
 	}()
 
@@ -175,7 +175,6 @@ func (c *streamRecordingHandle) mainloop() {
 				streamClient, err = c.agent.recordClient.StartNewStream(
 					c.agent.sessionCtx,
 					c.agent.sessionID,
-					chunk.Label,
 				)
 				if err != nil {
 					cancel(&chunk, err)

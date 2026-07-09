@@ -130,7 +130,6 @@ func (w *MessageWriter) flush(endOfMsg bool) error {
 		HashSoFar:    hex.EncodeToString(hash[:]),
 		EndOfMessage: endOfMsg,
 		MsgNumber:    w.msgHeaders.MsgNumber,
-		Label:        w.msgHeaders.Label,
 		Info:         info,
 	})
 	if err != nil {

@@ -217,7 +217,6 @@ func (c *streamReplayHandle) mainloop() {
 					c.agent.sessionID,
 					agentRole,
 					serverRole,
-					chunk.Label,
 				)
 			}
 

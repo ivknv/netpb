@@ -145,7 +145,6 @@ func (client *ReplayClient) ReplayStream(
 	sessionID int64,
 	agentRole string,
 	serverRole string,
-	label string,
 ) *StreamReplayClient {
 	return &StreamReplayClient{
 		ctx:          ctx,
@@ -153,7 +152,6 @@ func (client *ReplayClient) ReplayStream(
 		sessionID:    sessionID,
 		agentRole:    agentRole,
 		serverRole:   serverRole,
-		label:        label,
 		requireMatch: true,
 	}
 }

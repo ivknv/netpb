@@ -28,7 +28,6 @@ type OutgoingMessageMatcher struct {
 	currentChunkNumber int64
 	sender             string
 	receiver           string
-	label              string
 	hasher             *xxh3.Hasher128
 	currentChunkSize   int
 	minStreamID        int64
@@ -44,7 +43,6 @@ type OutgoingMessageMatcher struct {
 func NewOutgoingMessageMatcher(
 	sender string,
 	receiver string,
-	label string,
 	chunkSize int,
 	matchFunc OutgoingMessageMatchFunc,
 ) *OutgoingMessageMatcher {
@@ -53,7 +51,6 @@ func NewOutgoingMessageMatcher(
 		chunkSize: chunkSize,
 		sender:    sender,
 		receiver:  receiver,
-		label:     label,
 		hasher:    xxh3.New128(),
 	}
 }
@@ -157,7 +154,6 @@ func (m *OutgoingMessageMatcher) Signature(eof bool) database.OutgoingMessageSig
 		Receiver:     m.receiver,
 		HashSoFar:    hex.EncodeToString(hash[:]),
 		EndOfMessage: eof,
-		Label:        m.label,
 	}
 }
 

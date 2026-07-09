@@ -36,13 +36,6 @@ type StartStreamResponse struct {
 	StreamId externalRef0.StreamID `json:"stream_id"`
 }
 
-// StartStreamParams defines parameters for StartStream.
-type StartStreamParams struct {
-	// Label Label that will be set for the recorded stream. Empty by
-	// default.
-	Label *externalRef0.StreamLabel `form:"label,omitempty" json:"label,omitempty"`
-}
-
 // CreateMessageJSONBody defines parameters for CreateMessage.
 type CreateMessageJSONBody = map[string]interface{}
 
@@ -79,7 +72,7 @@ type ServerInterface interface {
 	SavePlaybook(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID)
 	// Begin a new stream, retrieve its ID.
 	// (POST /record/sessions/{session_id}/start-stream)
-	StartStream(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, params StartStreamParams)
+	StartStream(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID)
 	// Start recording a new message as part of the specified stream.
 	// (POST /record/sessions/{session_id}/streams/{stream_id}/create-message)
 	CreateMessage(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, streamId externalRef0.StreamID, params CreateMessageParams)
@@ -171,24 +164,8 @@ func (siw *ServerInterfaceWrapper) StartStream(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	// Parameter object where we will unmarshal all parameters from the context
-	var params StartStreamParams
-
-	// ------------- Optional query parameter "label" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "label", r.URL.Query(), &params.Label, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "label"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "label", Err: err})
-		}
-		return
-	}
-
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.StartStream(w, r, sessionId, params)
+		siw.Handler.StartStream(w, r, sessionId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -636,7 +613,6 @@ func (response SavePlaybook409JSONResponse) VisitSavePlaybookResponse(w http.Res
 
 type StartStreamRequestObject struct {
 	SessionId externalRef0.SessionID `json:"session_id"`
-	Params    StartStreamParams
 }
 
 type StartStreamResponseObject interface {
@@ -1038,11 +1014,10 @@ func (sh *strictHandler) SavePlaybook(w http.ResponseWriter, r *http.Request, se
 }
 
 // StartStream operation middleware
-func (sh *strictHandler) StartStream(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, params StartStreamParams) {
+func (sh *strictHandler) StartStream(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID) {
 	var request StartStreamRequestObject
 
 	request.SessionId = sessionId
-	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.StartStream(ctx, request.(StartStreamRequestObject))

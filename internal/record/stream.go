@@ -8,7 +8,6 @@ import (
 // Provides an interface to record messages as part of the stream.
 type Stream struct {
 	id        int64
-	label     string
 	chunkSize int
 
 	session *RecordSession
@@ -48,7 +47,6 @@ func (c *Stream) StartNewMessage(sender string, receiver string, info string) (*
 			MsgID:          msgID,
 			Sender:         sender,
 			Receiver:       receiver,
-			Label:          c.label,
 			Info:           info,
 		},
 		chunkSize:    c.chunkSize,

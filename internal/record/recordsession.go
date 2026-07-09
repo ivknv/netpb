@@ -67,14 +67,12 @@ func OpenRecordSession(ctx context.Context, dbPath string, chunkSize int) (*Reco
 	}, nil
 }
 
-// Start recording a new stream. Returns a [Stream] instance, which
-// allows recording individual messages. All chunks of the stream will have
-// label set to the provided value.
-func (s *RecordSession) StartNewStream(label string) *Stream {
+// Start recording a new stream. Returns a [Stream] instance, which allows
+// recording individual messages.
+func (s *RecordSession) StartNewStream() *Stream {
 	streamID := s.allocateNewStreamID()
 	stream := Stream{
 		id:        streamID,
-		label:     label,
 		chunkSize: s.chunkSize,
 		session:   s,
 		messages:  make(map[int64]*Message),

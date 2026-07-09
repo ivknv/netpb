@@ -135,15 +135,6 @@ paths:
           required: true
           schema:
             $ref: "../common/common.yaml#/components/schemas/SessionID"
-        - name: label
-          description: |
-            Label that will be set for the recorded stream. Empty by
-            default.
-          in: query
-          required: false
-          schema:
-            $ref: "../common/common.yaml#/components/schemas/StreamLabel"
-            default: ""
 
       responses:
         "201":

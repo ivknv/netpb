@@ -6,7 +6,6 @@ import (
 	"net/http"
 
 	recordapi "github.com/ivknv/netpb/pkg/api/openapi/record/client"
-	commonapi "github.com/ivknv/netpb/pkg/api/openapi/common"
 )
 
 // High-level client for recording playbooks. It internally uses the HTTP API.
@@ -134,14 +133,8 @@ func (client *RecordClient) CancelSession(ctx context.Context, sessionID int64) 
 // Possible error codes:
 //   - [ErrSessionNotFound] if the session is not active.
 //   - [ErrSession] on any other failure.
-func (client *RecordClient) StartNewStream(ctx context.Context, sessionID int64, label string) (*StreamRecorderClient, error) {
-	labelParam := commonapi.StreamLabel(label)
-
-	resp, err := client.httpClient.StartStreamWithResponse(
-		ctx,
-		sessionID,
-		&recordapi.StartStreamParams{Label: &labelParam},
-	)
+func (client *RecordClient) StartNewStream(ctx context.Context, sessionID int64) (*StreamRecorderClient, error) {
+	resp, err := client.httpClient.StartStreamWithResponse(ctx, sessionID)
 	if err != nil {
 		return nil, fmt.Errorf("RecordClient.NewStream: %w: %w", ErrSession, err)
 	}

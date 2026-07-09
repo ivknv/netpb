@@ -237,11 +237,7 @@ func (s *replayServer) ReplayStream(
 		return nil, err
 	}
 
-	streamReplay, err = session.BeginStream(
-		req.Params.AgentRole,
-		req.Params.ServerRole,
-		*req.Params.Label,
-	)
+	streamReplay, err = session.BeginStream(req.Params.AgentRole, req.Params.ServerRole)
 	if err != nil {
 		return handleError(err)
 	}

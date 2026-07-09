@@ -124,9 +124,6 @@ type ReplayStreamParams struct {
 	// InitialDirection Initial message direction of the stream
 	InitialDirection MessageDirection `form:"initial_direction" json:"initial_direction"`
 
-	// Label Message label. Only messages with this label will be matched.
-	Label *externalRef0.StreamLabel `form:"label,omitempty" json:"label,omitempty"`
-
 	// RequireMatch A flag that when set, will cause the request to fail the replay
 	// session if no matching message was found at this stage. This flag
 	// works for both incoming and outgoing messages but makes sense only when
@@ -288,19 +285,6 @@ func (siw *ServerInterfaceWrapper) ReplayStream(w http.ResponseWriter, r *http.R
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "initial_direction"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "initial_direction", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "label" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "label", r.URL.Query(), &params.Label, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "label"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "label", Err: err})
 		}
 		return
 	}

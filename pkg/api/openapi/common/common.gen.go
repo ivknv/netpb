@@ -85,7 +85,3 @@ type SessionID = int64
 
 // StreamID Stream ID
 type StreamID = int64
-
-// StreamLabel Stream label. This is used as an additional parameter for
-// matching streams during replay.
-type StreamLabel = string

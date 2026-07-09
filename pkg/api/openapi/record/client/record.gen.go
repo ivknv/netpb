@@ -35,13 +35,6 @@ type StartStreamResponse struct {
 	StreamId externalRef0.StreamID `json:"stream_id"`
 }
 
-// StartStreamParams defines parameters for StartStream.
-type StartStreamParams struct {
-	// Label Label that will be set for the recorded stream. Empty by
-	// default.
-	Label *externalRef0.StreamLabel `form:"label,omitempty" json:"label,omitempty"`
-}
-
 // CreateMessageJSONBody defines parameters for CreateMessage.
 type CreateMessageJSONBody = map[string]interface{}
 
@@ -148,7 +141,7 @@ type ClientInterface interface {
 	SavePlaybook(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// StartStream request
-	StartStream(ctx context.Context, sessionId externalRef0.SessionID, params *StartStreamParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+	StartStream(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateMessageWithBody request with any body
 	CreateMessageWithBody(ctx context.Context, sessionId externalRef0.SessionID, streamId externalRef0.StreamID, params *CreateMessageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -189,8 +182,8 @@ func (c *Client) SavePlaybook(ctx context.Context, sessionId externalRef0.Sessio
 	return c.Client.Do(req)
 }
 
-func (c *Client) StartStream(ctx context.Context, sessionId externalRef0.SessionID, params *StartStreamParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewStartStreamRequest(c.Server, sessionId, params)
+func (c *Client) StartStream(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewStartStreamRequest(c.Server, sessionId)
 	if err != nil {
 		return nil, err
 	}
@@ -330,7 +323,7 @@ func NewSavePlaybookRequest(server string, sessionId externalRef0.SessionID) (*h
 }
 
 // NewStartStreamRequest generates requests for StartStream
-func NewStartStreamRequest(server string, sessionId externalRef0.SessionID, params *StartStreamParams) (*http.Request, error) {
+func NewStartStreamRequest(server string, sessionId externalRef0.SessionID) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -353,33 +346,6 @@ func NewStartStreamRequest(server string, sessionId externalRef0.SessionID, para
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
-	}
-
-	if params != nil {
-		// queryValues collects non-styled parameters (passthrough, JSON)
-		// that are safe to round-trip through url.Values.Encode().
-		queryValues := queryURL.Query()
-		// rawQueryFragments collects pre-encoded query fragments from
-		// styled parameters, preserving literal commas as delimiters
-		// per the OpenAPI spec (e.g. "color=blue,black,brown").
-		var rawQueryFragments []string
-
-		if params.Label != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "label", *params.Label, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if encoded := queryValues.Encode(); encoded != "" {
-			rawQueryFragments = append(rawQueryFragments, encoded)
-		}
-		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
 	}
 
 	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
@@ -678,7 +644,7 @@ type ClientWithResponsesInterface interface {
 	SavePlaybookWithResponse(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*SavePlaybookResp, error)
 
 	// StartStreamWithResponse request
-	StartStreamWithResponse(ctx context.Context, sessionId externalRef0.SessionID, params *StartStreamParams, reqEditors ...RequestEditorFn) (*StartStreamResp, error)
+	StartStreamWithResponse(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*StartStreamResp, error)
 
 	// CreateMessageWithBodyWithResponse request with any body
 	CreateMessageWithBodyWithResponse(ctx context.Context, sessionId externalRef0.SessionID, streamId externalRef0.StreamID, params *CreateMessageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateMessageResp, error)
@@ -939,8 +905,8 @@ func (c *ClientWithResponses) SavePlaybookWithResponse(ctx context.Context, sess
 }
 
 // StartStreamWithResponse request returning *StartStreamResp
-func (c *ClientWithResponses) StartStreamWithResponse(ctx context.Context, sessionId externalRef0.SessionID, params *StartStreamParams, reqEditors ...RequestEditorFn) (*StartStreamResp, error) {
-	rsp, err := c.StartStream(ctx, sessionId, params, reqEditors...)
+func (c *ClientWithResponses) StartStreamWithResponse(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*StartStreamResp, error) {
+	rsp, err := c.StartStream(ctx, sessionId, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
