@@ -694,3 +694,14 @@ func (s *streamReplayChunkSource) IsInUse() bool {
 func (s *streamReplayChunkSource) SetInUse() {
 	s.inUse = true
 }
+
+func (s *ReplaySession) getMessageLength(msgID int64) (int64, error) {
+	tx, err := s.chunkdb.Begin()
+	if err != nil {
+		return 0, err
+	}
+
+	defer func() { _ = tx.Rollback() }()
+
+	return tx.GetMessageLength(s.Context(), msgID)
+}

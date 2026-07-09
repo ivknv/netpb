@@ -65,6 +65,9 @@ func (e ReplaySessionStatusStatus) Valid() bool {
 type GetMessageInfoResponse struct {
 	// Direction Direction of the message in the stream
 	Direction MessageDirection `json:"direction"`
+
+	// Length Length of the next expected message
+	Length int64 `json:"length"`
 }
 
 // MessageDirection Direction of the message in the stream

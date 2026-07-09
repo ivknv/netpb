@@ -299,7 +299,21 @@ func (s *replayServer) GetMessageInfo(
 		direction = replayapi.None
 	}
 
-	return replayapi.GetMessageInfo200JSONResponse{Direction: direction}, nil
+	response := replayapi.GetMessageInfo200JSONResponse{Direction: direction}
+	if direction != replayapi.None {
+		msgLength, err := streamReplay.GetCurrentMessageLength()
+		if err != nil {
+			if replay.IsReplayError(err) {
+				return replayapi.GetMessageInfo409JSONResponse(convertReplayError(err)), nil
+			}
+
+			return nil, err
+		}
+
+		response.Length = msgLength
+	}
+
+	return &response, nil
 }
 
 func (s *replayServer) SendMessage(

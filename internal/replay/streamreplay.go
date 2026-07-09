@@ -57,6 +57,7 @@ type StreamReplay struct {
 	chunkSize            int
 	logger               *slog.Logger
 	started              atomic.Bool
+	currentChunk         atomic.Pointer[database.Chunk]
 
 	sendSide streamReplaySendSide
 	recvSide streamReplayRecvSide
@@ -119,6 +120,16 @@ func (r *StreamReplay) Direction() StreamReplayDirection {
 	}
 
 	return StreamReplayDirectionNone
+}
+
+// Get current message length. If there is no current message, returns 0, nil.
+func (r *StreamReplay) GetCurrentMessageLength() (int64, error) {
+	chunk := r.currentChunk.Load()
+	if chunk == nil {
+		return 0, nil
+	}
+
+	return r.session.getMessageLength(chunk.MsgID)
 }
 
 // Prepares the stream for a matching an outgoing message. It creates a
@@ -369,10 +380,12 @@ func (r *StreamReplay) onNextChunkRequested() (*database.Chunk, error) {
 
 		r.sendSide.AcceptChunk(nil)
 		r.recvSide.AcceptChunk(nil)
+		r.currentChunk.Store(nil)
 
 		return nil, nil
 	}
 
+	r.currentChunk.Store(&chunk)
 	r.sendSide.AcceptChunk(&chunk)
 	r.recvSide.AcceptChunk(&chunk)
 

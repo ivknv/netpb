@@ -469,11 +469,16 @@ components:
     GetMessageInfoResponse:
       description: Information about the next message in the stream replay
       type: object
-      required: [direction]
+      required: [direction, length]
       properties:
         direction:
           description: Direction of the next expected message
           $ref: "#/components/schemas/MessageDirection"
+        length:
+          description: Length of the next expected message
+          type: integer
+          format: int64
+          minimum: 0
 
 tags:
   - name: session-control
