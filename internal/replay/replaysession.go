@@ -39,7 +39,6 @@ type ReplaySession struct {
 	ctx            context.Context
 	cancel         context.CancelCauseFunc
 	playbook       *database.Playbook
-	tx             *database.PlaybookTx
 	mutex          sync.Mutex
 	sequenceNumber int64
 	wg             sync.WaitGroup
@@ -99,22 +98,12 @@ func OpenReplaySession(
 		return nil, err
 	}
 
-	tx, err := db.Begin()
-	if err != nil {
-		config.Logger.Error("OpenPlaybook.Begin", "dbPath", dbPath, "err", err)
-
-		_ = db.Close()
-		cancel(err)
-		return nil, err
-	}
-
 	config.Logger.Info("Opened replay session", "dbPath", dbPath, "chunkSize", db.ChunkSize)
 
 	session := ReplaySession{
 		ctx:                ctx,
 		cancel:             cancel,
 		playbook:           db,
-		tx:                 tx,
 		streams:            make(map[int64]*streamReplayChunkSource),
 		stallDeadline:      NewStallDeadline(config.StallTimeout, func() { cancel(ErrStall) }),
 		logger:             config.Logger,
@@ -194,20 +183,6 @@ func (s *ReplaySession) Close() error {
 	s.wg.Wait()
 
 	s.cleanupStreamReplays()
-
-	if s.tx != nil {
-		err := s.tx.Rollback()
-		if err != nil {
-			if s.playbook != nil {
-				_ = s.playbook.Close()
-				s.playbook = nil
-			}
-
-			return err
-		}
-	}
-
-	s.tx = nil
 
 	if s.playbook != nil {
 		err := s.playbook.Close()
@@ -323,7 +298,15 @@ func (s *ReplaySession) dispatchLoop() {
 		s.logger.Info("Dispatch loop exited")
 	}()
 
-	chunkCh := s.tx.GetAllChunks(s.ctx)
+	tx, err := s.playbook.Begin()
+	if err != nil {
+		s.logger.Error("dispatchLoop: playbook.Begin()", "err", err)
+		s.cancel(err)
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	chunkCh := tx.GetAllChunks(s.ctx)
 
 	for {
 		select {
@@ -500,20 +483,14 @@ func (s *ReplaySession) matchIncomingMsg(sig database.IncomingMessageSignature) 
 		}
 	}()
 
-	tx, err := s.playbook.Begin()
+	result, err := s.playbook.UseTx(func(tx *database.PlaybookTx) (any, error) {
+		return tx.MatchByIncomingMsgSig(s.Context(), sig)
+	})
 	if err != nil {
 		return nil, err
 	}
 
-	chunk, err := tx.MatchByIncomingMsgSig(s.Context(), sig)
-	if err != nil {
-		_ = tx.Rollback()
-		return nil, err
-	}
-
-	if err := tx.Rollback(); err != nil {
-		return nil, err
-	}
+	chunk := result.(*database.Chunk)
 
 	if chunk != nil {
 		s.logger.Debug(
@@ -556,20 +533,14 @@ func (s *ReplaySession) matchAnyMsg(sig database.AnyMessageSignature) (*database
 		}
 	}()
 
-	tx, err := s.playbook.Begin()
+	result, err := s.playbook.UseTx(func(tx *database.PlaybookTx) (any, error) {
+		return tx.MatchByRoles(s.Context(), sig)
+	})
 	if err != nil {
 		return nil, err
 	}
 
-	chunk, err := tx.MatchByRoles(s.Context(), sig)
-	if err != nil {
-		_ = tx.Rollback()
-		return nil, err
-	}
-
-	if err := tx.Rollback(); err != nil {
-		return nil, err
-	}
+	chunk := result.(*database.Chunk)
 
 	if chunk != nil {
 		s.logger.Debug(
@@ -623,12 +594,15 @@ func (s *ReplaySession) matchOutgoingMsg(sig database.OutgoingMessageSignature) 
 		"EndOfMessage", sig.EndOfMessage,
 	)
 
-	tx, err := s.playbook.Begin()
+	result, err := s.playbook.UseTx(func(tx *database.PlaybookTx) (any, error) {
+		return tx.MatchByOutgoingMsgSig(s.Context(), sig)
+	})
 	if err != nil {
 		return nil, err
 	}
 
-	chunk, err := tx.MatchByOutgoingMsgSig(s.Context(), sig)
+	chunk := result.(*database.Chunk)
+
 	if chunk != nil {
 		s.logger.Debug(
 			"Found a matching outgoing message",
@@ -655,10 +629,6 @@ func (s *ReplaySession) matchOutgoingMsg(sig database.OutgoingMessageSignature) 
 			"HashSoFar", sig.HashSoFar,
 			"EndOfMessage", sig.EndOfMessage,
 		)
-	}
-
-	if err := tx.Rollback(); err != nil {
-		return nil, err
 	}
 
 	return chunk, err
@@ -696,12 +666,8 @@ func (s *streamReplayChunkSource) SetInUse() {
 }
 
 func (s *ReplaySession) getMessageLength(msgID int64) (int64, error) {
-	tx, err := s.playbook.Begin()
-	if err != nil {
-		return 0, err
-	}
-
-	defer func() { _ = tx.Rollback() }()
-
-	return tx.GetMessageLength(s.Context(), msgID)
+	length, err := s.playbook.UseTx(func(tx *database.PlaybookTx) (any, error) {
+		return tx.GetMessageLength(s.Context(), msgID)
+	})
+	return length.(int64), err
 }

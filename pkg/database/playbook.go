@@ -336,6 +336,20 @@ func (d *Playbook) Begin() (tx *PlaybookTx, err error) {
 	return tx, nil
 }
 
+// A utility method that runs the specified function inside a transaction.
+// Returns the result of calling f. The transaction is automatically rolled
+// back after the function returns.
+func (d *Playbook) UseTx(f func(tx *PlaybookTx) (any, error)) (any, error) {
+	tx, err := d.Begin()
+	if err != nil {
+		return nil, err
+	}
+
+	defer func() { _ = tx.Rollback() }()
+
+	return f(tx)
+}
+
 func (d *Playbook) closeQueries() error {
 	if err := d.addChunkQuery.Close(); err != nil {
 		return err
