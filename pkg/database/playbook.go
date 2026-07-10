@@ -40,6 +40,7 @@ type Playbook struct {
 	getMinMessageLengthQuery      getMinMessageLengthQuery
 	getAllChunksQuery             getAllChunksQuery
 	deleteMessageQuery            deleteMessageQuery
+	deleteMessageInfoQuery        deleteMessageInfoQuery
 	backfillMessageInfoQuery      backfillMessageInfoQuery
 	indexStreamMessagesQuery      indexStreamMessagesQuery
 	endStreamQuery                endStreamQuery
@@ -267,6 +268,10 @@ func (d *Playbook) prepare(ctx context.Context) error {
 		return err
 	}
 
+	if err := d.deleteMessageInfoQuery.Prepare(ctx, d.db); err != nil {
+		return err
+	}
+
 	if err := d.backfillMessageInfoQuery.Prepare(ctx, d.db); err != nil {
 		return err
 	}
@@ -341,6 +346,10 @@ func (d *Playbook) closeQueries() error {
 	}
 
 	if err := d.deleteMessageQuery.Close(); err != nil {
+		return err
+	}
+
+	if err := d.deleteMessageInfoQuery.Close(); err != nil {
 		return err
 	}
 
@@ -560,12 +569,16 @@ func (tx *PlaybookTx) finalizeMessage(ctx context.Context, lastMsgChunk Chunk) e
 	return err
 }
 
-// Delete a specific message associated with the given stream and having
-// the provided message ID. Can be safely called multiple times.
+// Delete a specific message associated with the provided message ID. Can be
+// safely called multiple times.
 //
 // Returns a database error if the deletion fails.
-func (tx *PlaybookTx) DeleteMessage(ctx context.Context, streamID int64, msgID int64) error {
-	return tx.pb.deleteMessageQuery.Exec(ctx, tx.tx, streamID, msgID)
+func (tx *PlaybookTx) DeleteMessage(ctx context.Context, msgID int64) error {
+	if err := tx.pb.deleteMessageQuery.Exec(ctx, tx.tx, msgID); err != nil {
+		return err
+	}
+
+	return tx.pb.deleteMessageInfoQuery.Exec(ctx, tx.tx, msgID)
 }
 
 // FinalizeStream numbers messages in the stream and marks last

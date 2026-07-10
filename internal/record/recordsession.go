@@ -154,11 +154,11 @@ func (s *RecordSession) allocateNewMsgID() int64 {
 	return s.lastMsgID.Add(1)
 }
 
-func (s *RecordSession) deleteMessage(streamID int64, msgID int64) error {
+func (s *RecordSession) deleteMessage(msgID int64) error {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
-	err := s.tx.DeleteMessage(s.ctx, streamID, msgID)
+	err := s.tx.DeleteMessage(s.ctx, msgID)
 	if err != nil {
 		return err
 	}

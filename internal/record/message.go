@@ -111,7 +111,7 @@ func (f *Message) Clear() error {
 		f.writer = nil
 	}
 
-	err := f.session.deleteMessage(f.headers.StreamID, f.headers.MsgID)
+	err := f.session.deleteMessage(f.headers.MsgID)
 	if err != nil {
 		return err
 	}

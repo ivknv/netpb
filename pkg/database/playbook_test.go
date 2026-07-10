@@ -580,9 +580,8 @@ func TestDeleteMessage(t *testing.T) {
 	}
 
 	msgIDToDelete := int64(2)
-	associatedStreamID := int64(1)
 
-	if err := tx.DeleteMessage(context.Background(), associatedStreamID, msgIDToDelete); err != nil {
+	if err := tx.DeleteMessage(context.Background(), msgIDToDelete); err != nil {
 		t.Fatalf("DeleteMessage: %v", err)
 	}
 

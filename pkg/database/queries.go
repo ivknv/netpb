@@ -155,11 +155,22 @@ func (q *getAllChunksQuery) Many(ctx context.Context, tx *sql.Tx) <-chan ChunkOr
 type deleteMessageQuery struct{ queryBase }
 
 func (q *deleteMessageQuery) Prepare(ctx context.Context, db *sql.DB) error {
-	return q.queryBase.Prepare(ctx, db, `DELETE FROM chunks WHERE streamid=?1 AND msgid=?2;`)
+	return q.queryBase.Prepare(ctx, db, `DELETE FROM chunks WHERE msgid=?1;`)
 }
 
-func (q *deleteMessageQuery) Exec(ctx context.Context, tx *sql.Tx, streamID int64, msgID int64) error {
-	_, err := q.Stmt(ctx, tx).ExecContext(ctx, streamID, msgID)
+func (q *deleteMessageQuery) Exec(ctx context.Context, tx *sql.Tx, msgID int64) error {
+	_, err := q.Stmt(ctx, tx).ExecContext(ctx, msgID)
+	return err
+}
+
+type deleteMessageInfoQuery struct{ queryBase }
+
+func (q *deleteMessageInfoQuery) Prepare(ctx context.Context, db *sql.DB) error {
+	return q.queryBase.Prepare(ctx, db, `DELETE FROM message_info WHERE msgid=?1;`)
+}
+
+func (q *deleteMessageInfoQuery) Exec(ctx context.Context, tx *sql.Tx, msgID int64) error {
+	_, err := q.Stmt(ctx, tx).ExecContext(ctx, msgID)
 	return err
 }
 
