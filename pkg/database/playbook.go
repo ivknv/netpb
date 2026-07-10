@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"runtime/debug"
 
 	sqlite "modernc.org/sqlite"
 	sqlitelib "modernc.org/sqlite/lib"
@@ -34,19 +33,19 @@ type Playbook struct {
 
 	db *sql.DB
 
-	addChunkStmt                 *sql.Stmt
-	finalizeMessageStmt          *sql.Stmt
-	deleteMessageStmt            *sql.Stmt
-	backfillMessageInfoStmt      *sql.Stmt
-	indexStreamMessagesStmt      *sql.Stmt
-	getMessageLengthStmt         *sql.Stmt
-	endStreamStmt                *sql.Stmt
-	identifyOutgoingMsgBySigStmt *sql.Stmt
-	identifyIncomingMsgBySigStmt *sql.Stmt
-	identifyStreamByRoles        *sql.Stmt
-	getAllChunksStmt             *sql.Stmt
-	getChunkStmt                 *sql.Stmt
-	getChunkCountStmt            *sql.Stmt
+	addChunkQuery                 addChunkQuery
+	backfillMsgHashQuery          backfillMsgHashQuery
+	getMessageLengthQuery         getMessageLengthQuery
+	getAllChunksQuery             getAllChunksQuery
+	deleteMessageQuery            deleteMessageQuery
+	backfillMessageInfoQuery      backfillMessageInfoQuery
+	indexStreamMessagesQuery      indexStreamMessagesQuery
+	endStreamQuery                endStreamQuery
+	identifyOutgoingMsgBySigQuery identifyOutgoingMsgBySigQuery
+	identifyIncomingMsgBySigQuery identifyIncomingMsgBySigQuery
+	identifyStreamByRolesQuery    identifyStreamByRolesQuery
+	getChunkQuery                 getChunkQuery
+	getChunkCountQuery            getChunkCountQuery
 }
 
 // [PlaybookTx] is a database transaction. All read and write operations
@@ -54,7 +53,7 @@ type Playbook struct {
 //
 // [PlaybookTx] is not safe for concurrent use.
 type PlaybookTx struct {
-	chunkdb *Playbook
+	pb *Playbook
 
 	tx *sql.Tx
 }
@@ -245,176 +244,57 @@ func OpenPlaybook(ctx context.Context, path string, defaultChunkSize int, create
 }
 
 func (d *Playbook) prepare(ctx context.Context) error {
-	stmt, err := d.db.PrepareContext(ctx, `
-	INSERT INTO chunks(
-		seqnum, streamid, msgid, chunknum, sender, receiver, data, hash, endofmsg,
-		msgnum, endofstream, info
-	)
-	VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12);
-	`)
-	if err != nil {
+	if err := d.addChunkQuery.Prepare(ctx, d.db); err != nil {
 		return err
 	}
 
-	d.addChunkStmt = stmt
-
-	stmt, err = d.db.PrepareContext(ctx, `
-	UPDATE chunks SET msghash=?1 WHERE msgid=?2;
-	`)
-	if err != nil {
+	if err := d.backfillMsgHashQuery.Prepare(ctx, d.db); err != nil {
 		return err
 	}
 
-	d.finalizeMessageStmt = stmt
-
-	stmt, err = d.db.PrepareContext(ctx, `
-	DELETE FROM chunks WHERE streamid=?1 AND msgid=?2;
-	`)
-	if err != nil {
+	if err := d.deleteMessageQuery.Prepare(ctx, d.db); err != nil {
 		return err
 	}
 
-	d.deleteMessageStmt = stmt
-
-	stmt, err = d.db.PrepareContext(ctx, `
-	INSERT INTO message_info(msgid, seqnum, streamid, sender, receiver, length)
-	VALUES(
-		?1,
-		(SELECT seqnum FROM chunks WHERE msgid=?1 ORDER BY seqnum ASC LIMIT 1),
-		?2,
-		?3,
-		?4,
-		(SELECT SUM(length(data)) FROM chunks WHERE msgid=?1)
-	);
-	`)
-	if err != nil {
+	if err := d.backfillMessageInfoQuery.Prepare(ctx, d.db); err != nil {
 		return err
 	}
 
-	d.backfillMessageInfoStmt = stmt
-
-	stmt, err = d.db.PrepareContext(ctx, `
-	UPDATE chunks SET msgnum=idx-1 FROM (
-		SELECT msgid AS ranked_msgid, ROW_NUMBER() OVER (ORDER BY seqnum) as idx
-		FROM chunks
-		WHERE streamid=?1 AND chunknum=0
-	) WHERE msgid=ranked_msgid AND streamid=?1;
-	`)
-	if err != nil {
+	if err := d.indexStreamMessagesQuery.Prepare(ctx, d.db); err != nil {
 		return err
 	}
 
-	d.indexStreamMessagesStmt = stmt
-
-	stmt, err = d.db.PrepareContext(ctx, `
-	SELECT length FROM message_info WHERE msgid=?1 LIMIT 1;
-	`)
-	if err != nil {
+	if err := d.getMessageLengthQuery.Prepare(ctx, d.db); err != nil {
 		return err
 	}
 
-	d.getMessageLengthStmt = stmt
-
-	stmt, err = d.db.PrepareContext(ctx, `
-	UPDATE chunks
-	SET endofstream = 1
-	WHERE streamid = ?1 AND seqnum=(
-		SELECT seqnum FROM chunks WHERE streamid=?1 ORDER BY seqnum DESC LIMIT 1
-	);
-	`)
-	if err != nil {
+	if err := d.endStreamQuery.Prepare(ctx, d.db); err != nil {
 		return err
 	}
 
-	d.endStreamStmt = stmt
-
-	stmt, err = d.db.PrepareContext(ctx, `
-	SELECT seqnum, streamid, msgid, data, endofstream, msghash, info
-	FROM chunks
-	WHERE
-		seqnum>=?1   AND
-		streamid>=?2 AND
-		chunknum=?3  AND
-		sender=?4    AND
-		receiver=?5  AND
-		hash=?6      AND
-		endofmsg=?7  AND
-		msgnum=0
-	ORDER BY seqnum ASC;
-	`)
-	if err != nil {
+	if err := d.identifyOutgoingMsgBySigQuery.Prepare(ctx, d.db); err != nil {
 		return err
 	}
 
-	d.identifyOutgoingMsgBySigStmt = stmt
-
-	stmt, err = d.db.PrepareContext(ctx, `
-	SELECT seqnum, streamid, msgid, chunknum, data, hash, endofmsg, endofstream, info
-	FROM chunks
-	WHERE
-		seqnum >= ?1   AND
-		streamid >= ?2 AND
-		chunknum=0     AND
-		sender=?3      AND
-		receiver=?4    AND
-		msgnum=0
-	ORDER BY seqnum ASC
-	LIMIT 1;
-	`)
-	if err != nil {
+	if err := d.identifyIncomingMsgBySigQuery.Prepare(ctx, d.db); err != nil {
 		return err
 	}
 
-	d.identifyIncomingMsgBySigStmt = stmt
-
-	stmt, err = d.db.PrepareContext(ctx, `
-	SELECT seqnum, streamid, msgid, chunknum, sender, receiver, data, hash, endofmsg, endofstream, info
-	FROM chunks
-	WHERE
-		seqnum >= ?1   AND
-		streamid >= ?2 AND
-		chunknum=0     AND
-		sender   IN (?3, ?4) AND
-		receiver IN (?3, ?4) AND
-		msgnum=0
-	ORDER BY seqnum ASC
-	LIMIT 1;
-	`)
-	if err != nil {
+	if err := d.identifyStreamByRolesQuery.Prepare(ctx, d.db); err != nil {
 		return err
 	}
 
-	d.identifyStreamByRoles = stmt
-
-	stmt, err = d.db.PrepareContext(ctx, `
-	SELECT seqnum, streamid, msgid, chunknum, sender, receiver, data, hash, endofmsg, msgnum, endofstream, info
-	FROM chunks
-	ORDER BY seqnum ASC;
-	`)
-	if err != nil {
+	if err := d.getAllChunksQuery.Prepare(ctx, d.db); err != nil {
 		return err
 	}
 
-	d.getAllChunksStmt = stmt
-
-	stmt, err = d.db.PrepareContext(ctx, `
-	SELECT streamid, msgid, chunknum, sender, receiver, data, hash, endofmsg, msgnum, endofstream, info
-	FROM chunks
-	WHERE seqnum = ?1
-	LIMIT 1;
-	`)
-	if err != nil {
+	if err := d.getChunkQuery.Prepare(ctx, d.db); err != nil {
 		return err
 	}
 
-	d.getChunkStmt = stmt
-
-	stmt, err = d.db.PrepareContext(ctx, `SELECT COUNT(seqnum) FROM chunks;`)
-	if err != nil {
+	if err := d.getChunkCountQuery.Prepare(ctx, d.db); err != nil {
 		return err
 	}
-
-	d.getChunkCountStmt = stmt
 
 	return nil
 }
@@ -427,7 +307,7 @@ func (d *Playbook) prepare(ctx context.Context) error {
 //
 // Returns a database error if a transaction cannot be started.
 func (d *Playbook) Begin() (tx *PlaybookTx, err error) {
-	tx = &PlaybookTx{chunkdb: d}
+	tx = &PlaybookTx{pb: d}
 	tx.tx, err = d.db.Begin()
 	if err != nil {
 		return nil, err
@@ -437,121 +317,56 @@ func (d *Playbook) Begin() (tx *PlaybookTx, err error) {
 }
 
 func (d *Playbook) closeStatements() error {
-	if d.addChunkStmt != nil {
-		err := d.addChunkStmt.Close()
-		if err != nil {
-			return err
-		}
-
-		d.addChunkStmt = nil
+	if err := d.addChunkQuery.Close(); err != nil {
+		return err
 	}
 
-	if d.finalizeMessageStmt != nil {
-		err := d.finalizeMessageStmt.Close()
-		if err != nil {
-			return err
-		}
-
-		d.finalizeMessageStmt = nil
+	if err := d.backfillMsgHashQuery.Close(); err != nil {
+		return err
 	}
 
-	if d.deleteMessageStmt != nil {
-		err := d.deleteMessageStmt.Close()
-		if err != nil {
-			return err
-		}
-
-		d.deleteMessageStmt = nil
+	if err := d.deleteMessageQuery.Close(); err != nil {
+		return err
 	}
 
-	if d.backfillMessageInfoStmt != nil {
-		err := d.backfillMessageInfoStmt.Close()
-		if err != nil {
-			return err
-		}
-
-		d.backfillMessageInfoStmt = nil
+	if err := d.backfillMessageInfoQuery.Close(); err != nil {
+		return err
 	}
 
-	if d.indexStreamMessagesStmt != nil {
-		err := d.indexStreamMessagesStmt.Close()
-		if err != nil {
-			return err
-		}
-
-		d.indexStreamMessagesStmt = nil
+	if err := d.indexStreamMessagesQuery.Close(); err != nil {
+		return err
 	}
 
-	if d.getMessageLengthStmt != nil {
-		err := d.getMessageLengthStmt.Close()
-		if err != nil {
-			return err
-		}
-
-		d.getMessageLengthStmt = nil
+	if err := d.getMessageLengthQuery.Close(); err != nil {
+		return err
 	}
 
-	if d.endStreamStmt != nil {
-		err := d.endStreamStmt.Close()
-		if err != nil {
-			return err
-		}
-
-		d.endStreamStmt = nil
+	if err := d.endStreamQuery.Close(); err != nil {
+		return err
 	}
 
-	if d.identifyOutgoingMsgBySigStmt != nil {
-		err := d.identifyOutgoingMsgBySigStmt.Close()
-		if err != nil {
-			return err
-		}
-
-		d.identifyOutgoingMsgBySigStmt = nil
+	if err := d.identifyOutgoingMsgBySigQuery.Close(); err != nil {
+		return err
 	}
 
-	if d.identifyIncomingMsgBySigStmt != nil {
-		err := d.identifyIncomingMsgBySigStmt.Close()
-		if err != nil {
-			return err
-		}
-
-		d.identifyIncomingMsgBySigStmt = nil
+	if err := d.identifyIncomingMsgBySigQuery.Close(); err != nil {
+		return err
 	}
 
-	if d.identifyStreamByRoles != nil {
-		err := d.identifyStreamByRoles.Close()
-		if err != nil {
-			return err
-		}
-
-		d.identifyStreamByRoles = nil
+	if err := d.identifyStreamByRolesQuery.Close(); err != nil {
+		return err
 	}
 
-	if d.getAllChunksStmt != nil {
-		err := d.getAllChunksStmt.Close()
-		if err != nil {
-			return err
-		}
-
-		d.getAllChunksStmt = nil
+	if err := d.getAllChunksQuery.Close(); err != nil {
+		return err
 	}
 
-	if d.getChunkStmt != nil {
-		err := d.getChunkStmt.Close()
-		if err != nil {
-			return err
-		}
-
-		d.getChunkStmt = nil
+	if err := d.getChunkQuery.Close(); err != nil {
+		return err
 	}
 
-	if d.getChunkCountStmt != nil {
-		err := d.getChunkCountStmt.Close()
-		if err != nil {
-			return err
-		}
-
-		d.getChunkCountStmt = nil
+	if err := d.getChunkCountQuery.Close(); err != nil {
+		return err
 	}
 
 	return nil
@@ -686,23 +501,7 @@ func (d *Playbook) create(ctx context.Context) error {
 //
 // Returns a database error if the insert fails.
 func (tx *PlaybookTx) AddChunk(ctx context.Context, chunk Chunk) error {
-	_, err := tx.tx.StmtContext(ctx, tx.chunkdb.addChunkStmt).ExecContext(
-		ctx,
-		chunk.SequenceNumber,
-		chunk.StreamID,
-		chunk.MsgID,
-		chunk.ChunkNumber,
-		chunk.Sender,
-		chunk.Receiver,
-		chunk.Data,
-		chunk.HashSoFar,
-		chunk.EndOfMessage,
-		chunk.MsgNumber,
-		chunk.EndOfStream,
-		chunk.Info,
-	)
-
-	if err != nil {
+	if err := tx.pb.addChunkQuery.Exec(ctx, tx.tx, chunk); err != nil {
 		return err
 	}
 
@@ -720,8 +519,9 @@ func (tx *PlaybookTx) finalizeMessage(ctx context.Context, lastMsgChunk Chunk) e
 		return errors.New("PlaybookTx.finalizeMessage(): lastMsgChunk must have EndOfMessage=true")
 	}
 
-	_, err := tx.tx.StmtContext(ctx, tx.chunkdb.finalizeMessageStmt).ExecContext(
+	err := tx.pb.backfillMsgHashQuery.Exec(
 		ctx,
+		tx.tx,
 		lastMsgChunk.HashSoFar,
 		lastMsgChunk.MsgID,
 	)
@@ -729,8 +529,9 @@ func (tx *PlaybookTx) finalizeMessage(ctx context.Context, lastMsgChunk Chunk) e
 		return err
 	}
 
-	_, err = tx.tx.StmtContext(ctx, tx.chunkdb.backfillMessageInfoStmt).ExecContext(
+	err = tx.pb.backfillMessageInfoQuery.Exec(
 		ctx,
+		tx.tx,
 		lastMsgChunk.MsgID,
 		lastMsgChunk.StreamID,
 		lastMsgChunk.Sender,
@@ -745,12 +546,7 @@ func (tx *PlaybookTx) finalizeMessage(ctx context.Context, lastMsgChunk Chunk) e
 //
 // Returns a database error if the deletion fails.
 func (tx *PlaybookTx) DeleteMessage(ctx context.Context, streamID int64, msgID int64) error {
-	_, err := tx.tx.StmtContext(ctx, tx.chunkdb.deleteMessageStmt).ExecContext(
-		ctx,
-		streamID,
-		msgID,
-	)
-	return err
+	return tx.pb.deleteMessageQuery.Exec(ctx, tx.tx, streamID, msgID)
 }
 
 // FinalizeStream numbers messages in the stream and marks last
@@ -759,13 +555,11 @@ func (tx *PlaybookTx) DeleteMessage(ctx context.Context, streamID int64, msgID i
 //
 // Returns a database error if the update fails.
 func (tx *PlaybookTx) FinalizeStream(ctx context.Context, streamID int64) error {
-	_, err := tx.tx.StmtContext(ctx, tx.chunkdb.endStreamStmt).ExecContext(ctx, streamID)
-	if err != nil {
+	if err := tx.pb.endStreamQuery.Exec(ctx, tx.tx, streamID); err != nil {
 		return err
 	}
 
-	_, err = tx.tx.StmtContext(ctx, tx.chunkdb.indexStreamMessagesStmt).ExecContext(ctx, streamID)
-	return err
+	return tx.pb.indexStreamMessagesQuery.Exec(ctx, tx.tx, streamID)
 }
 
 // Queries the database for message length.
@@ -773,27 +567,7 @@ func (tx *PlaybookTx) FinalizeStream(ctx context.Context, streamID int64) error 
 // If the message is not found, returns (0, [ErrMessageNotFound]), otherwise
 // returns (message length in bytes, nil).
 func (tx *PlaybookTx) GetMessageLength(ctx context.Context, msgID int64) (int64, error) {
-	rows, err := tx.tx.StmtContext(ctx, tx.chunkdb.getMessageLengthStmt).QueryContext(ctx, msgID)
-	if err != nil {
-		return 0, err
-	}
-	defer func() { _ = rows.Close() }()
-
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			return 0, err
-		}
-
-		return 0, ErrMessageNotFound
-	}
-
-	var length int64
-	err = rows.Scan(&length)
-	if err != nil {
-		return 0, err
-	}
-
-	return length, nil
+	return tx.pb.getMessageLengthQuery.One(ctx, tx.tx, msgID)
 }
 
 // Queries the database for a recorded chunk matching the given outgoing
@@ -809,16 +583,7 @@ func (tx *PlaybookTx) GetMessageLength(ctx context.Context, msgID int64) (int64,
 // Returns the matched chunk on success or nil with no error if no match is
 // found.
 func (tx *PlaybookTx) MatchByOutgoingMsgSig(ctx context.Context, signature OutgoingMessageSignature) (*Chunk, error) {
-	rows, err := tx.tx.StmtContext(ctx, tx.chunkdb.identifyOutgoingMsgBySigStmt).QueryContext(
-		ctx,
-		signature.MinSequenceNumber,
-		signature.MinStreamID,
-		signature.ChunkNumber,
-		signature.Sender,
-		signature.Receiver,
-		signature.HashSoFar,
-		signature.EndOfMessage,
-	)
+	rows, err := tx.pb.identifyOutgoingMsgBySigQuery.Query(ctx, tx.tx, signature)
 	if err != nil {
 		return nil, err
 	}
@@ -839,14 +604,10 @@ func (tx *PlaybookTx) MatchByOutgoingMsgSig(ctx context.Context, signature Outgo
 
 		var candidateMsgHash string
 
-		err := rows.Scan(
-			&candidate.SequenceNumber,
-			&candidate.StreamID,
-			&candidate.MsgID,
-			&candidate.Data,
-			&candidate.EndOfStream,
+		err := tx.pb.identifyOutgoingMsgBySigQuery.ScanRows(
+			rows,
+			&candidate,
 			&candidateMsgHash,
-			&candidate.Info,
 		)
 		if err != nil {
 			return nil, err
@@ -884,47 +645,7 @@ func (tx *PlaybookTx) MatchByOutgoingMsgSig(ctx context.Context, signature Outgo
 // Returns the matched chunk on success. Returns nil with no error if no match
 // is found. Database errors may also be returned.
 func (tx *PlaybookTx) MatchByIncomingMsgSig(ctx context.Context, signature IncomingMessageSignature) (*Chunk, error) {
-	rows, err := tx.tx.StmtContext(ctx, tx.chunkdb.identifyIncomingMsgBySigStmt).QueryContext(
-		ctx,
-		signature.MinSequenceNumber,
-		signature.MinStreamID,
-		signature.Sender,
-		signature.Receiver,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			return nil, err
-		}
-
-		return nil, nil
-	}
-
-	chunk := Chunk{
-		Sender:    signature.Sender,
-		Receiver:  signature.Receiver,
-		MsgNumber: 0,
-	}
-	err = rows.Scan(
-		&chunk.SequenceNumber,
-		&chunk.StreamID,
-		&chunk.MsgID,
-		&chunk.ChunkNumber,
-		&chunk.Data,
-		&chunk.HashSoFar,
-		&chunk.EndOfMessage,
-		&chunk.EndOfStream,
-		&chunk.Info,
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	return &chunk, nil
+	return tx.pb.identifyIncomingMsgBySigQuery.One(ctx, tx.tx, signature)
 }
 
 // Queries the database for the first matching stream starting message based
@@ -938,45 +659,7 @@ func (tx *PlaybookTx) MatchByIncomingMsgSig(ctx context.Context, signature Incom
 // Returns the matched chunk on success. Returns nil with no error if no match
 // is found. Database errors may also be returned.
 func (tx *PlaybookTx) MatchByRoles(ctx context.Context, signature AnyMessageSignature) (*Chunk, error) {
-	rows, err := tx.tx.StmtContext(ctx, tx.chunkdb.identifyStreamByRoles).QueryContext(
-		ctx,
-		signature.MinSequenceNumber,
-		signature.MinStreamID,
-		signature.AgentRole,
-		signature.ServerRole,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			return nil, err
-		}
-
-		return nil, nil
-	}
-
-	chunk := Chunk{MsgNumber: 0}
-	err = rows.Scan(
-		&chunk.SequenceNumber,
-		&chunk.StreamID,
-		&chunk.MsgID,
-		&chunk.ChunkNumber,
-		&chunk.Sender,
-		&chunk.Receiver,
-		&chunk.Data,
-		&chunk.HashSoFar,
-		&chunk.EndOfMessage,
-		&chunk.EndOfStream,
-		&chunk.Info,
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	return &chunk, nil
+	return tx.pb.identifyStreamByRolesQuery.One(ctx, tx.tx, signature)
 }
 
 // Reads all chunks from the database in sequence order and sends them to the
@@ -986,129 +669,18 @@ func (tx *PlaybookTx) MatchByRoles(ctx context.Context, signature AnyMessageSign
 // Errors are communicated through the channel. If ctx is cancelled, the
 // function stops sending and closes the channel.
 func (tx *PlaybookTx) GetAllChunks(ctx context.Context) <-chan ChunkOrError {
-	ch := make(chan ChunkOrError, 8)
-
-	trySend := func(result ChunkOrError) bool {
-		select {
-		case <-ctx.Done():
-			return false
-		case ch <- result:
-			return true
-		}
-	}
-
-	go func() {
-		defer close(ch)
-
-		defer func() {
-			if err := recover(); err != nil {
-				trySend(ChunkOrError{Err: fmt.Errorf("panic: %v\n%s", err, debug.Stack())})
-			}
-		}()
-
-		rows, err := tx.tx.StmtContext(ctx, tx.chunkdb.getAllChunksStmt).QueryContext(ctx)
-		if err != nil {
-			trySend(ChunkOrError{Err: err})
-			return
-		}
-		defer func() { _ = rows.Close() }()
-
-		for rows.Next() {
-			chunk := Chunk{}
-
-			err = rows.Scan(
-				&chunk.SequenceNumber,
-				&chunk.StreamID,
-				&chunk.MsgID,
-				&chunk.ChunkNumber,
-				&chunk.Sender,
-				&chunk.Receiver,
-				&chunk.Data,
-				&chunk.HashSoFar,
-				&chunk.EndOfMessage,
-				&chunk.MsgNumber,
-				&chunk.EndOfStream,
-				&chunk.Info,
-			)
-			if err != nil {
-				trySend(ChunkOrError{Err: err})
-				return
-			}
-
-			if !trySend(ChunkOrError{Chunk: &chunk}) {
-				return
-			}
-		}
-
-		if err := rows.Err(); err != nil {
-			trySend(ChunkOrError{Err: err})
-		}
-	}()
-
-	return ch
+	return tx.pb.getAllChunksQuery.Many(ctx, tx.tx)
 }
 
 // GetChunk queries a single chunk by its sequence number. Returns the matching
 // chunk on success, or nil with no error if no chunk has the given sequence
 // number. Database errors may also be returned.
 func (tx *PlaybookTx) GetChunk(ctx context.Context, sequenceNumber int64) (*Chunk, error) {
-	rows, err := tx.tx.StmtContext(ctx, tx.chunkdb.getChunkStmt).QueryContext(ctx, sequenceNumber)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			return nil, err
-		}
-
-		return nil, nil
-	}
-
-	chunk := Chunk{SequenceNumber: sequenceNumber}
-	err = rows.Scan(
-		&chunk.StreamID,
-		&chunk.MsgID,
-		&chunk.ChunkNumber,
-		&chunk.Sender,
-		&chunk.Receiver,
-		&chunk.Data,
-		&chunk.HashSoFar,
-		&chunk.EndOfMessage,
-		&chunk.MsgNumber,
-		&chunk.EndOfStream,
-		&chunk.Info,
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	return &chunk, nil
+	return tx.pb.getChunkQuery.One(ctx, tx.tx, sequenceNumber)
 }
 
 // GetChunkCount returns the total number of chunks in the database.
 // Returns a database error if the query fails.
 func (tx *PlaybookTx) GetChunkCount(ctx context.Context) (int64, error) {
-	rows, err := tx.tx.StmtContext(ctx, tx.chunkdb.getChunkCountStmt).QueryContext(ctx)
-	if err != nil {
-		return 0, err
-	}
-	defer func() { _ = rows.Close() }()
-
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			return 0, err
-		}
-
-		return 0, nil
-	}
-
-	var count int64
-	err = rows.Scan(&count)
-	if err != nil {
-		return 0, err
-	}
-
-	return count, nil
+	return tx.pb.getChunkCountQuery.One(ctx, tx.tx)
 }
