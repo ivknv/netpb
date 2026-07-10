@@ -481,6 +481,90 @@ func TestGetMessageLength(t *testing.T) {
 	}
 }
 
+func TestGetMinMessageLength(t *testing.T) {
+	_, tx := mustOpenDB(t)
+	chunks := []Chunk{
+		{SequenceNumber: 1, StreamID: 1, MsgID: 1, ChunkNumber: 0, Sender: "a", Receiver: "b", Data: []byte("1234"), HashSoFar: "00000000000000000000000000000000", EndOfMessage: false},
+		{SequenceNumber: 2, StreamID: 1, MsgID: 1, ChunkNumber: 1, Sender: "a", Receiver: "b", Data: []byte("5678"), HashSoFar: "00000000000000000000000000000001", EndOfMessage: true},
+		{SequenceNumber: 3, StreamID: 2, MsgID: 2, ChunkNumber: 0, Sender: "a", Receiver: "b", Data: []byte("abcd"), HashSoFar: "00000000000000000000000000000002", EndOfMessage: true},
+		{SequenceNumber: 4, StreamID: 3, MsgID: 3, ChunkNumber: 0, Sender: "a", Receiver: "b", Data: []byte("xy"), HashSoFar: "00000000000000000000000000000003", EndOfMessage: true},
+		{SequenceNumber: 5, StreamID: 4, MsgID: 4, ChunkNumber: 0, Sender: "b", Receiver: "a", Data: []byte("zz"), HashSoFar: "00000000000000000000000000000004", EndOfMessage: true},
+	}
+	for _, c := range chunks {
+		if err := tx.AddChunk(context.Background(), c); err != nil {
+			t.Fatalf("AddChunk: %v", err)
+		}
+	}
+
+	tests := []struct {
+		name           string
+		signature      MinMessageLengthSignature
+		expectedLength int64
+		expectedError  error
+	}{
+		{
+			name:           "All a->b, no min length",
+			signature:      MinMessageLengthSignature{MinSequenceNumber: 1, MinStreamID: 1, Sender: "a", Receiver: "b", MinLength: 0},
+			expectedLength: 2,
+			expectedError:  nil,
+		},
+		{
+			name:           "a->b, min length 4",
+			signature:      MinMessageLengthSignature{MinSequenceNumber: 1, MinStreamID: 1, Sender: "a", Receiver: "b", MinLength: 3},
+			expectedLength: 4,
+			expectedError:  nil,
+		},
+		{
+			name:           "a->b, min length 8",
+			signature:      MinMessageLengthSignature{MinSequenceNumber: 1, MinStreamID: 1, Sender: "a", Receiver: "b", MinLength: 8},
+			expectedLength: 8,
+			expectedError:  nil,
+		},
+		{
+			name:           "a->b, min length 9 (none)",
+			signature:      MinMessageLengthSignature{MinSequenceNumber: 1, MinStreamID: 1, Sender: "a", Receiver: "b", MinLength: 9},
+			expectedLength: 0,
+			expectedError:  ErrMessageNotFound,
+		},
+		{
+			name:           "Role filter b->a",
+			signature:      MinMessageLengthSignature{MinSequenceNumber: 1, MinStreamID: 1, Sender: "b", Receiver: "a", MinLength: 0},
+			expectedLength: 2,
+			expectedError:  nil,
+		},
+		{
+			name:           "Min sequence number 3",
+			signature:      MinMessageLengthSignature{MinSequenceNumber: 3, MinStreamID: 1, Sender: "a", Receiver: "b", MinLength: 0},
+			expectedLength: 2,
+			expectedError:  nil,
+		},
+		{
+			name:           "Min stream id 2",
+			signature:      MinMessageLengthSignature{MinSequenceNumber: 1, MinStreamID: 2, Sender: "a", Receiver: "b", MinLength: 0},
+			expectedLength: 2,
+			expectedError:  nil,
+		},
+		{
+			name:           "Non-existent role pair",
+			signature:      MinMessageLengthSignature{MinSequenceNumber: 1, MinStreamID: 1, Sender: "x", Receiver: "y", MinLength: 0},
+			expectedLength: 0,
+			expectedError:  ErrMessageNotFound,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			length, err := tx.GetMinMessageLength(context.Background(), test.signature)
+			if !errors.Is(err, test.expectedError) {
+				t.Errorf("Got error %v instead of %v", err, test.expectedError)
+			}
+			if length != test.expectedLength {
+				t.Errorf("Unexpected length %d instead of %d", length, test.expectedLength)
+			}
+		})
+	}
+}
+
 func TestDeleteMessage(t *testing.T) {
 	_, tx := mustOpenDB(t)
 	chunks := []Chunk{

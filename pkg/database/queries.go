@@ -457,3 +457,51 @@ func (q *getChunkCountQuery) One(ctx context.Context, tx *sql.Tx) (int64, error)
 
 	return count, nil
 }
+
+type getMinMessageLengthQuery struct{ queryBase }
+
+func (q *getMinMessageLengthQuery) Prepare(ctx context.Context, db *sql.DB) error {
+	return q.queryBase.Prepare(ctx, db,`
+	SELECT length
+	FROM message_info
+	WHERE
+		seqnum >= ?1   AND
+		streamid >= ?2 AND
+		sender=?3      AND
+		receiver=?4    AND
+		length >= ?5
+	ORDER BY length ASC
+	LIMIT 1;
+	`)
+}
+
+func (q *getMinMessageLengthQuery) One(ctx context.Context, tx *sql.Tx, signature MinMessageLengthSignature) (int64, error) {
+	rows, err := q.Stmt(ctx, tx).QueryContext(
+		ctx,
+		signature.MinSequenceNumber,
+		signature.MinStreamID,
+		signature.Sender,
+		signature.Receiver,
+		signature.MinLength,
+	)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return 0, err
+		}
+
+		return 0, ErrMessageNotFound
+	}
+
+	var length int64
+	err = rows.Scan(&length)
+	if err != nil {
+		return 0, err
+	}
+
+	return length, nil
+}

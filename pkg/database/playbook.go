@@ -16,7 +16,8 @@ import (
 // data and more information is needed to disambiguate.
 var ErrMessageIsAmbiguous = errors.New("there are multiple matching messages")
 
-// Returned by [PlaybookTx.GetMessageLength] when a message is not found
+// Returned by [PlaybookTx.GetMessageLength] and
+// [PlaybookTx.GetMinMessageLength] when a message is not found
 var ErrMessageNotFound = errors.New("message not found")
 
 // Returned by [OpenPlaybook] when database cannot be opened.
@@ -36,6 +37,7 @@ type Playbook struct {
 	addChunkQuery                 addChunkQuery
 	backfillMsgHashQuery          backfillMsgHashQuery
 	getMessageLengthQuery         getMessageLengthQuery
+	getMinMessageLengthQuery      getMinMessageLengthQuery
 	getAllChunksQuery             getAllChunksQuery
 	deleteMessageQuery            deleteMessageQuery
 	backfillMessageInfoQuery      backfillMessageInfoQuery
@@ -138,6 +140,15 @@ type AnyMessageSignature struct {
 	MinStreamID       int64  // Minimum stream ID to match
 	AgentRole         string // Agent's role
 	ServerRole        string // Server's role
+}
+
+// Signature to be used with [PlaybookTx.GetMinMessageLength].
+type MinMessageLengthSignature struct {
+	MinSequenceNumber int64  // Minimum sequence number to match
+	MinStreamID       int64  // Minimum stream ID to match
+	Sender            string // Exact sender string to match
+	Receiver          string // Exact receiver string to match
+	MinLength         int64  // Minimum message length to consider
 }
 
 func checkIfMetadataExists(ctx context.Context, db *sql.DB) (bool, error) {
@@ -268,6 +279,10 @@ func (d *Playbook) prepare(ctx context.Context) error {
 		return err
 	}
 
+	if err := d.getMinMessageLengthQuery.Prepare(ctx, d.db); err != nil {
+		return err
+	}
+
 	if err := d.endStreamQuery.Prepare(ctx, d.db); err != nil {
 		return err
 	}
@@ -316,7 +331,7 @@ func (d *Playbook) Begin() (tx *PlaybookTx, err error) {
 	return tx, nil
 }
 
-func (d *Playbook) closeStatements() error {
+func (d *Playbook) closeQueries() error {
 	if err := d.addChunkQuery.Close(); err != nil {
 		return err
 	}
@@ -338,6 +353,10 @@ func (d *Playbook) closeStatements() error {
 	}
 
 	if err := d.getMessageLengthQuery.Close(); err != nil {
+		return err
+	}
+
+	if err := d.getMinMessageLengthQuery.Close(); err != nil {
 		return err
 	}
 
@@ -415,7 +434,7 @@ func (d *Playbook) Close() error {
 		return nil
 	}
 
-	firstErr := d.closeStatements()
+	firstErr := d.closeQueries()
 
 	if err := d.db.Close(); err != nil && firstErr == nil {
 		firstErr = err
@@ -568,6 +587,17 @@ func (tx *PlaybookTx) FinalizeStream(ctx context.Context, streamID int64) error 
 // returns (message length in bytes, nil).
 func (tx *PlaybookTx) GetMessageLength(ctx context.Context, msgID int64) (int64, error) {
 	return tx.pb.getMessageLengthQuery.One(ctx, tx.tx, msgID)
+}
+
+// Queries the database for a minimum message length. This is intended to be
+// used in cases when the protocol agent does not know where the message
+// boundaries are. Getting minimum message length allows the protocol agent to
+// progressively guess the expected message length during replay.
+//
+// If no message was not found, returns (0, [ErrMessageNotFound]), otherwise
+// returns (message length in bytes, nil).
+func (tx *PlaybookTx) GetMinMessageLength(ctx context.Context, signature MinMessageLengthSignature) (int64, error) {
+	return tx.pb.getMinMessageLengthQuery.One(ctx, tx.tx, signature)
 }
 
 // Queries the database for a recorded chunk matching the given outgoing
