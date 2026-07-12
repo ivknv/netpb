@@ -118,7 +118,6 @@ func TestChunkWriter(t *testing.T) {
 				Sender:    "client",
 				Receiver:  "server",
 				MsgNumber: 0,
-				Info:      "{\"test\": 1}",
 			},
 			chunkSize:     8,
 			chunksToWrite: []string{"some chunk of data", "another chunk of data"},
@@ -134,7 +133,6 @@ func TestChunkWriter(t *testing.T) {
 					HashSoFar:      "223195634a70889222a35181a1451a4b",
 					EndOfMessage:   false,
 					MsgNumber:      0,
-					Info:           "{\"test\": 1}",
 				},
 				{
 					SequenceNumber: 2,

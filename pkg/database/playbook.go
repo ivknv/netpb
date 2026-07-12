@@ -39,8 +39,6 @@ type Playbook struct {
 	getMessageLengthQuery         getMessageLengthQuery
 	getMinMessageLengthQuery      getMinMessageLengthQuery
 	getAllChunksQuery             getAllChunksQuery
-	deleteMessageQuery            deleteMessageQuery
-	deleteMessageInfoQuery        deleteMessageInfoQuery
 	backfillMessageInfoQuery      backfillMessageInfoQuery
 	indexStreamMessagesQuery      indexStreamMessagesQuery
 	endStreamQuery                endStreamQuery
@@ -79,7 +77,6 @@ type Chunk struct {
 	EndOfMessage   bool   // True if this is the last chunk in the message
 	MsgNumber      int64  // Message index within the stream
 	EndOfStream    bool   // True if this is the last chunk of the stream
-	Info           string // Additional information associated with the chunk
 }
 
 // ChunkOrError pairs a [Chunk] with a potential error, for use in
@@ -102,8 +99,7 @@ func (c Chunk) Equal(other Chunk) bool {
 		c.HashSoFar == other.HashSoFar &&
 		c.EndOfMessage == other.EndOfMessage &&
 		c.EndOfStream == other.EndOfStream &&
-		c.MsgNumber == other.MsgNumber &&
-		c.Info == other.Info
+		c.MsgNumber == other.MsgNumber
 }
 
 // [OutgoingMessageSignature] is a query used to match an outgoing message
@@ -264,14 +260,6 @@ func (d *Playbook) prepare(ctx context.Context) error {
 		return err
 	}
 
-	if err := d.deleteMessageQuery.Prepare(ctx, d.db); err != nil {
-		return err
-	}
-
-	if err := d.deleteMessageInfoQuery.Prepare(ctx, d.db); err != nil {
-		return err
-	}
-
 	if err := d.backfillMessageInfoQuery.Prepare(ctx, d.db); err != nil {
 		return err
 	}
@@ -356,14 +344,6 @@ func (d *Playbook) closeQueries() error {
 	}
 
 	if err := d.backfillMsgHashQuery.Close(); err != nil {
-		return err
-	}
-
-	if err := d.deleteMessageQuery.Close(); err != nil {
-		return err
-	}
-
-	if err := d.deleteMessageInfoQuery.Close(); err != nil {
 		return err
 	}
 
@@ -488,8 +468,7 @@ func (d *Playbook) create(ctx context.Context) error {
 		msghash     TEXT                         CHECK(msghash IS NULL OR length(msghash) == 32),
 		endofmsg    INTEGER             NOT NULL CHECK(endofmsg IN (0, 1)),
 		msgnum      INTEGER             NOT NULL CHECK(msgnum >= 0),
-		endofstream INTEGER             NOT NULL CHECK(endofstream IN (0, 1)),
-		info        JSON
+		endofstream INTEGER             NOT NULL CHECK(endofstream IN (0, 1))
 	);
 
 	CREATE TABLE IF NOT EXISTS message_info(
@@ -581,18 +560,6 @@ func (tx *PlaybookTx) finalizeMessage(ctx context.Context, lastMsgChunk Chunk) e
 	)
 
 	return err
-}
-
-// Delete a specific message associated with the provided message ID. Can be
-// safely called multiple times.
-//
-// Returns a database error if the deletion fails.
-func (tx *PlaybookTx) DeleteMessage(ctx context.Context, msgID int64) error {
-	if err := tx.pb.deleteMessageQuery.Exec(ctx, tx.tx, msgID); err != nil {
-		return err
-	}
-
-	return tx.pb.deleteMessageInfoQuery.Exec(ctx, tx.tx, msgID)
 }
 
 // FinalizeStream numbers messages in the stream and marks last

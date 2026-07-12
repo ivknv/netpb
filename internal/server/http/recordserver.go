@@ -2,7 +2,6 @@ package http
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -186,13 +185,13 @@ func (s *recordServer) FinalizeStream(
 	return recordapi.FinalizeStream204Response{}, nil
 }
 
-func (s *recordServer) CreateMessage(
+func (s *recordServer) RecordMessage(
 	ctx context.Context,
-	req recordapi.CreateMessageRequestObject,
-) (recordapi.CreateMessageResponseObject, error) {
+	req recordapi.RecordMessageRequestObject,
+) (recordapi.RecordMessageResponseObject, error) {
 	session := s.getSession(req.SessionId)
 	if session == nil {
-		return recordapi.CreateMessage404JSONResponse{
+		return recordapi.RecordMessage404JSONResponse{
 			Code:    commonapi.SessionNotFound,
 			Message: "No active recording session found with the requested ID",
 		}, nil
@@ -200,91 +199,41 @@ func (s *recordServer) CreateMessage(
 
 	stream := session.GetStream(req.StreamId)
 	if stream == nil {
-		return recordapi.CreateMessage404JSONResponse{
+		return recordapi.RecordMessage404JSONResponse{
 			Code:    commonapi.StreamNotFound,
 			Message: "No active stream found with the requested ID",
 		}, nil
 	}
 
-	info, err := json.Marshal(req.Body)
-	if err != nil {
-		return nil, err
-	}
-
-	message, err := stream.StartNewMessage(req.Params.Sender, req.Params.Receiver, string(info))
+	writer, err := stream.StartNewMessage(req.Params.Sender, req.Params.Receiver)
 	if err != nil {
 		if record.IsRecordError(err) {
-			return recordapi.CreateMessage409JSONResponse(convertRecordError(err)), nil
+			return recordapi.RecordMessage409JSONResponse(convertRecordError(err)), nil
 		}
 
 		return nil, err
 	}
 
-	return recordapi.CreateMessage201JSONResponse{MessageId: message.Headers().MsgID}, nil
-}
+	defer func() { _ = writer.Close() }()
 
-func (s *recordServer) PutMessage(
-	ctx context.Context,
-	req recordapi.PutMessageRequestObject,
-) (recordapi.PutMessageResponseObject, error) {
-	session := s.getSession(req.SessionId)
-	if session == nil {
-		return recordapi.PutMessage404JSONResponse{
-			Code:    commonapi.SessionNotFound,
-			Message: "No active recording session found with the requested ID",
-		}, nil
-	}
-
-	stream := session.GetStream(req.StreamId)
-	if stream == nil {
-		return recordapi.PutMessage404JSONResponse{
-			Code:    commonapi.StreamNotFound,
-			Message: "No active stream found with the requested ID",
-		}, nil
-	}
-
-	message := stream.GetMessage(req.MessageId)
-	if message == nil {
-		return recordapi.PutMessage404JSONResponse{
-			Code:    commonapi.MessageNotFound,
-			Message: "No active message found with the requested ID",
-		}, nil
-	}
-	defer func() { _ = message.Close() }()
-
-	alreadyRecorded := message.IsRecorded()
-	if alreadyRecorded {
-		if err := message.Clear(); err != nil {
-			if record.IsRecordError(err) {
-				return recordapi.PutMessage409JSONResponse(convertRecordError(err)), nil
-			}
-
-			return nil, err
-		}
-	}
-
-	_, err := io.Copy(message, req.Body)
+	_, err = io.Copy(writer, req.Body)
 	if err != nil {
 		if record.IsRecordError(err) {
-			return recordapi.PutMessage409JSONResponse(convertRecordError(err)), nil
+			return recordapi.RecordMessage409JSONResponse(convertRecordError(err)), nil
 		}
 
 		return nil, err
 	}
 
-	if err := message.Close(); err != nil {
+	if err := writer.Close(); err != nil {
 		if record.IsRecordError(err) {
-			return recordapi.PutMessage409JSONResponse(convertRecordError(err)), nil
+			return recordapi.RecordMessage409JSONResponse(convertRecordError(err)), nil
 		}
 
 		return nil, err
 	}
 
-	if alreadyRecorded {
-		return recordapi.PutMessage204Response{}, nil
-	} else {
-		return recordapi.PutMessage201Response{}, nil
-	}
+	return recordapi.RecordMessage201Response{}, nil
 }
 
 func (s *recordServer) addSession(session *record.RecordSession) int64 {

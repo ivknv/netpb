@@ -3,6 +3,8 @@ package record
 import (
 	"fmt"
 	"sync"
+
+	"github.com/ivknv/netpb/pkg/database"
 )
 
 // Provides an interface to record messages as part of the stream.
@@ -12,101 +14,82 @@ type Stream struct {
 
 	session *RecordSession
 
-	mutex           sync.Mutex
-	messages        map[int64]*Message
-	currentMessage  *Message
-	previousMessage *Message
+	mutex         sync.Mutex
+	currentWriter *MessageWriter
 
 	finalized bool
 }
 
 // Returns the stream ID.
-func (c *Stream) ID() int64 {
-	return c.id
+func (s *Stream) ID() int64 {
+	return s.id
 }
 
 // Starts recording a new message. If there's an unfinished message, will fail with
 // [ErrUnfinishedMessage].
-func (c *Stream) StartNewMessage(sender string, receiver string, info string) (*Message, error) {
-	c.mutex.Lock()
-	defer c.mutex.Unlock()
+func (s *Stream) StartNewMessage(sender string, receiver string) (*MessageWriter, error) {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
 
-	if c.finalized {
+	if s.finalized {
 		return nil, fmt.Errorf("cannot start new message: %w", ErrStreamIsFinalized)
 	}
 
-	if c.currentMessage != nil {
+	if s.currentWriter != nil {
 		return nil, fmt.Errorf("cannot start new message: %w", ErrUnfinishedMessage)
 	}
 
-	msgID := c.session.allocateNewMsgID()
+	msgID := s.session.allocateNewMsgID()
 
-	msg := Message{
-		headers: MessageHeaders{
-			StreamID: c.id,
-			MsgID:          msgID,
-			Sender:         sender,
-			Receiver:       receiver,
-			Info:           info,
+	writer := NewMessageWriter(
+		&streamMessageWriterOutput{stream: s},
+		MessageHeaders{
+			StreamID: s.id,
+			MsgID:    msgID,
+			Sender:   sender,
+			Receiver: receiver,
 		},
-		chunkSize:    c.chunkSize,
-		session:      c.session,
-		stream: c,
-		empty:        true,
-	}
+		s.chunkSize,
+	)
 
-	c.messages[msgID] = &msg
-	c.currentMessage = &msg
+	s.currentWriter = writer
 
-	if c.previousMessage != nil {
-		delete(c.messages, c.previousMessage.headers.MsgID)
-		c.previousMessage = nil
-	}
-
-	return &msg, nil
+	return writer, nil
 }
 
-// Closes all active messages.
-func (c *Stream) Close() error {
-	c.mutex.Lock()
-	defer c.mutex.Unlock()
+// Close the current writer if it's still active
+func (s *Stream) Close() error {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
 
-	var firstErr error
-
-	for msgID, msg := range c.messages {
-		if err := msg.closeImpl(); err != nil && firstErr == nil {
-			firstErr = err
-		}
-
-		delete(c.messages, msgID)
+	if s.currentWriter != nil {
+		return s.currentWriter.Close()
 	}
 
-	return firstErr
-}
-
-// Get the [Message] instance for the given message ID. If there is no such
-// message, returns nil.
-func (c *Stream) GetMessage(msgID int64) *Message {
-	c.mutex.Lock()
-	defer c.mutex.Unlock()
-
-	return c.messages[msgID]
+	return nil
 }
 
 // Finalize the stream. After the stream is finalized it can no
 // longer be accessed.
 //
 // If there's an unfinished message, will fail with [ErrUnfinishedMessage].
-func (c *Stream) Finalize() error {
-	return c.session.finalizeStream(c)
+func (s *Stream) Finalize() error {
+	return s.session.finalizeStream(s)
 }
 
-func (c *Stream) unsetCurrentMessage(msg *Message) {
-	c.mutex.Lock()
-	defer c.mutex.Unlock()
 
-	if c.currentMessage == msg {
-		c.currentMessage = nil
-		c.previousMessage = msg
-	}
+type streamMessageWriterOutput struct {
+	stream *Stream
+}
+
+func (o *streamMessageWriterOutput) WriteChunk(chunk database.Chunk) error {
+	return o.stream.session.writeChunk(chunk)
+}
+
+func (o *streamMessageWriterOutput) Close() error {
+	o.stream.mutex.Lock()
+	defer o.stream.mutex.Unlock()
+
+	o.stream.currentWriter = nil
+	return nil
 }

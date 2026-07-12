@@ -134,7 +134,6 @@ func TestPlaybook(t *testing.T) {
 				EndOfMessage:   false,
 				MsgNumber:      0,
 				EndOfStream:    false,
-				Info:           "my-info",
 			},
 			{
 				SequenceNumber: 4,
@@ -161,7 +160,6 @@ func TestPlaybook(t *testing.T) {
 				EndOfMessage:   true,
 				MsgNumber:      0,
 				EndOfStream:    false,
-				Info:           "my-info",
 			},
 			{
 				SequenceNumber: 6,
@@ -562,48 +560,5 @@ func TestGetMinMessageLength(t *testing.T) {
 				t.Errorf("Unexpected length %d instead of %d", length, test.expectedLength)
 			}
 		})
-	}
-}
-
-func TestDeleteMessage(t *testing.T) {
-	_, tx := mustOpenDB(t)
-	chunks := []Chunk{
-		{SequenceNumber: 1, StreamID: 1, MsgID: 1, ChunkNumber: 0, Sender: "a", Receiver: "b", Data: []byte("1234"), HashSoFar: "00000000000000000000000000000000", EndOfMessage: false},
-		{SequenceNumber: 2, StreamID: 1, MsgID: 1, ChunkNumber: 1, Sender: "a", Receiver: "b", Data: []byte("5678"), HashSoFar: "00000000000000000000000000000001", EndOfMessage: true},
-		{SequenceNumber: 3, StreamID: 1, MsgID: 2, ChunkNumber: 0, Sender: "b", Receiver: "a", Data: []byte("90ab"), HashSoFar: "00000000000000000000000000000002", EndOfMessage: false},
-		{SequenceNumber: 4, StreamID: 1, MsgID: 2, ChunkNumber: 0, Sender: "b", Receiver: "a", Data: []byte("90ab"), HashSoFar: "00000000000000000000000000000003", EndOfMessage: true},
-	}
-	for _, c := range chunks {
-		if err := tx.AddChunk(context.Background(), c); err != nil {
-			t.Fatalf("AddChunk: %v", err)
-		}
-	}
-
-	msgIDToDelete := int64(2)
-
-	if err := tx.DeleteMessage(context.Background(), msgIDToDelete); err != nil {
-		t.Fatalf("DeleteMessage: %v", err)
-	}
-
-	deletedSequenceNumbers := []int64{3, 4}
-	for _, sequenceNumber := range deletedSequenceNumbers {
-		chunk, err := tx.GetChunk(context.Background(), sequenceNumber)
-		if err != nil {
-			t.Fatalf("GetChunk(%d): %v", sequenceNumber, err)
-		}
-		if chunk != nil {
-			t.Errorf("deleted message chunk with seqnum=%d should be gone", sequenceNumber)
-		}
-	}
-
-	remainingSequenceNumbers := []int64{1, 2}
-	for _, sequenceNumber := range remainingSequenceNumbers {
-		chunk, err := tx.GetChunk(context.Background(), sequenceNumber)
-		if err != nil {
-			t.Fatalf("GetChunk: %v", err)
-		}
-		if chunk == nil {
-			t.Errorf("Chunk with seqnum=%d should still exist", sequenceNumber)
-		}
 	}
 }

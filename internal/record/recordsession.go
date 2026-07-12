@@ -75,7 +75,6 @@ func (s *RecordSession) StartNewStream() *Stream {
 		id:        streamID,
 		chunkSize: s.chunkSize,
 		session:   s,
-		messages:  make(map[int64]*Message),
 	}
 
 	s.mutex.Lock()
@@ -154,18 +153,6 @@ func (s *RecordSession) allocateNewMsgID() int64 {
 	return s.lastMsgID.Add(1)
 }
 
-func (s *RecordSession) deleteMessage(msgID int64) error {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
-	err := s.tx.DeleteMessage(s.ctx, msgID)
-	if err != nil {
-		return err
-	}
-
-	return nil
-}
-
 func (s *RecordSession) finalizeStream(stream *Stream) error {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
@@ -173,7 +160,7 @@ func (s *RecordSession) finalizeStream(stream *Stream) error {
 	stream.mutex.Lock()
 	defer stream.mutex.Unlock()
 
-	if stream.currentMessage != nil {
+	if stream.currentWriter != nil {
 		return fmt.Errorf("cannot finalize stream: %w", ErrUnfinishedMessage)
 	}
 
@@ -187,25 +174,17 @@ func (s *RecordSession) finalizeStream(stream *Stream) error {
 	return nil
 }
 
-type recordSessionMessageWriterOutput struct {
-	session *RecordSession
-}
+func (s *RecordSession) writeChunk(chunk database.Chunk) error {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
 
-func (o *recordSessionMessageWriterOutput) WriteChunk(chunk database.Chunk) error {
-	o.session.mutex.Lock()
-	defer o.session.mutex.Unlock()
-
-	chunk.SequenceNumber = o.session.lastSequenceNumber + 1
-	err := o.session.tx.AddChunk(o.session.ctx, chunk)
+	chunk.SequenceNumber = s.lastSequenceNumber + 1
+	err := s.tx.AddChunk(s.ctx, chunk)
 	if err != nil {
 		return err
 	}
 
-	o.session.lastSequenceNumber = chunk.SequenceNumber
+	s.lastSequenceNumber = chunk.SequenceNumber
 
-	return nil
-}
-
-func (o *recordSessionMessageWriterOutput) Close() error {
 	return nil
 }

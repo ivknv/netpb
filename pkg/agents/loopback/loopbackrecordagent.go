@@ -2,7 +2,6 @@ package loopback
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"runtime/debug"
 	"sync"
@@ -188,27 +187,11 @@ func (c *streamRecordingHandle) mainloop() {
 					return
 				}
 
-				var info map[string]any
-				if len(chunk.Info) != 0 {
-					if err := json.Unmarshal([]byte(chunk.Info), &info); err != nil {
-						cancel(&chunk, err)
-						return
-					}
-				} else {
-					info = make(map[string]any)
-				}
-
-				var err error
-				msgClient, err = streamClient.CreateMessage(
+				msgClient = streamClient.RecordMessage(
 					c.agent.sessionCtx,
 					chunk.Sender,
 					chunk.Receiver,
-					info,
 				)
-				if err != nil {
-					cancel(&chunk, err)
-					return
-				}
 			} else if chunk.ChunkNumber == 0 {
 				cancel(&chunk, ErrChunkInconsistency)
 				return

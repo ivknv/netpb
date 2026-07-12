@@ -49,6 +49,10 @@ func NewMessageWriter(output MessageWriterOutput, headers MessageHeaders, chunkS
 
 // Flush the buffer and close the writer.
 func (w *MessageWriter) Close() error {
+	if w.output == nil {
+		return nil
+	}
+
 	if err := w.Flush(); err != nil {
 		return err
 	}
@@ -113,12 +117,6 @@ func (w *MessageWriter) flush(endOfMsg bool) error {
 	chunkNumber := w.lastChunkNumber + 1
 
 	hash := w.hasher.Sum128().Bytes()
-	info := w.msgHeaders.Info
-
-	// Store info only for the first chunk
-	if chunkNumber != 0 {
-		info = ""
-	}
 
 	err := w.output.WriteChunk(database.Chunk{
 		StreamID:     w.msgHeaders.StreamID,
@@ -130,7 +128,6 @@ func (w *MessageWriter) flush(endOfMsg bool) error {
 		HashSoFar:    hex.EncodeToString(hash[:]),
 		EndOfMessage: endOfMsg,
 		MsgNumber:    w.msgHeaders.MsgNumber,
-		Info:         info,
 	})
 	if err != nil {
 		return err

@@ -18,12 +18,6 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
-// CreateMessageResponse Response object for createMessage operation
-type CreateMessageResponse struct {
-	// MessageId Message ID
-	MessageId externalRef0.MessageID `json:"message_id"`
-}
-
 // StartRecordSessionResponse Response object for the startRecordSession operation
 type StartRecordSessionResponse struct {
 	// SessionId Session ID
@@ -36,11 +30,8 @@ type StartStreamResponse struct {
 	StreamId externalRef0.StreamID `json:"stream_id"`
 }
 
-// CreateMessageJSONBody defines parameters for CreateMessage.
-type CreateMessageJSONBody = map[string]interface{}
-
-// CreateMessageParams defines parameters for CreateMessage.
-type CreateMessageParams struct {
+// RecordMessageParams defines parameters for RecordMessage.
+type RecordMessageParams struct {
 	// Sender An arbitrary string that identifies the peer that acts as the
 	// sender in this message
 	Sender externalRef0.PeerName `form:"sender" json:"sender"`
@@ -59,9 +50,6 @@ type StartRecordSessionParams struct {
 	ChunkSize *int64 `form:"chunk_size,omitempty" json:"chunk_size,omitempty"`
 }
 
-// CreateMessageJSONRequestBody defines body for CreateMessage for application/json ContentType.
-type CreateMessageJSONRequestBody = CreateMessageJSONBody
-
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 
@@ -73,16 +61,17 @@ type ServerInterface interface {
 	// Begin a new stream, retrieve its ID.
 	// (POST /record/sessions/{session_id}/start-stream)
 	StartStream(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID)
-	// Start recording a new message as part of the specified stream.
-	// (POST /record/sessions/{session_id}/streams/{stream_id}/create-message)
-	CreateMessage(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, streamId externalRef0.StreamID, params CreateMessageParams)
 	// Finalizes a previously started stream
 	// (POST /record/sessions/{session_id}/streams/{stream_id}/finalize)
 	FinalizeStream(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, streamId externalRef0.StreamID)
-	// Record the message data. Can be called multiple times, message data will be
-	// replaced.
-	// (PUT /record/sessions/{session_id}/streams/{stream_id}/messages/{message_id})
-	PutMessage(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, streamId externalRef0.StreamID, messageId externalRef0.MessageID)
+	// Recording the message as part of the specified stream. A message
+	// is a unidirectional stream of data between 2 peers (sender and
+	// receiver). It can correspond to a single message or request/response.
+	//
+	// The first message in a stream is used for matching during replay.
+	// Other than that, it doesn't matter how exactly it is partitioned.
+	// (POST /record/sessions/{session_id}/streams/{stream_id}/record-message)
+	RecordMessage(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, streamId externalRef0.StreamID, params RecordMessageParams)
 
 	// (POST /record/start)
 	StartRecordSession(w http.ResponseWriter, r *http.Request, params StartRecordSessionParams)
@@ -175,70 +164,6 @@ func (siw *ServerInterfaceWrapper) StartStream(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
-// CreateMessage operation middleware
-func (siw *ServerInterfaceWrapper) CreateMessage(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "session_id" -------------
-	var sessionId externalRef0.SessionID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "session_id", r.PathValue("session_id"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "stream_id" -------------
-	var streamId externalRef0.StreamID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "stream_id", r.PathValue("stream_id"), &streamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stream_id", Err: err})
-		return
-	}
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params CreateMessageParams
-
-	// ------------- Required query parameter "sender" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, true, "sender", r.URL.Query(), &params.Sender, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sender"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sender", Err: err})
-		}
-		return
-	}
-
-	// ------------- Required query parameter "receiver" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, true, "receiver", r.URL.Query(), &params.Receiver, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "receiver"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "receiver", Err: err})
-		}
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CreateMessage(w, r, sessionId, streamId, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // FinalizeStream operation middleware
 func (siw *ServerInterfaceWrapper) FinalizeStream(w http.ResponseWriter, r *http.Request) {
 
@@ -274,8 +199,8 @@ func (siw *ServerInterfaceWrapper) FinalizeStream(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
-// PutMessage operation middleware
-func (siw *ServerInterfaceWrapper) PutMessage(w http.ResponseWriter, r *http.Request) {
+// RecordMessage operation middleware
+func (siw *ServerInterfaceWrapper) RecordMessage(w http.ResponseWriter, r *http.Request) {
 
 	var err error
 	_ = err
@@ -298,17 +223,37 @@ func (siw *ServerInterfaceWrapper) PutMessage(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	// ------------- Path parameter "message_id" -------------
-	var messageId externalRef0.MessageID
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RecordMessageParams
 
-	err = runtime.BindStyledParameterWithOptions("simple", "message_id", r.PathValue("message_id"), &messageId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	// ------------- Required query parameter "sender" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "sender", r.URL.Query(), &params.Sender, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
 	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "message_id", Err: err})
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sender"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sender", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "receiver" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "receiver", r.URL.Query(), &params.Receiver, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "receiver"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "receiver", Err: err})
+		}
 		return
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.PutMessage(w, r, sessionId, streamId, messageId)
+		siw.Handler.RecordMessage(w, r, sessionId, streamId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -487,9 +432,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/record/sessions/{session_id}/cancel", wrapper.CancelRecordSession)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/record/sessions/{session_id}/save", wrapper.SavePlaybook)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/record/sessions/{session_id}/start-stream", wrapper.StartStream)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/record/sessions/{session_id}/streams/{stream_id}/create-message", wrapper.CreateMessage)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/record/sessions/{session_id}/streams/{stream_id}/finalize", wrapper.FinalizeStream)
-	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/record/sessions/{session_id}/streams/{stream_id}/messages/{message_id}", wrapper.PutMessage)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/record/sessions/{session_id}/streams/{stream_id}/record-message", wrapper.RecordMessage)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/record/start", wrapper.StartRecordSession)
 
 	return m
@@ -675,73 +619,6 @@ func (response StartStream409JSONResponse) VisitStartStreamResponse(w http.Respo
 	return err
 }
 
-type CreateMessageRequestObject struct {
-	SessionId externalRef0.SessionID `json:"session_id"`
-	StreamId  externalRef0.StreamID  `json:"stream_id"`
-	Params    CreateMessageParams
-	Body      *CreateMessageJSONRequestBody
-}
-
-type CreateMessageResponseObject interface {
-	VisitCreateMessageResponse(w http.ResponseWriter) error
-}
-
-type CreateMessage201JSONResponse CreateMessageResponse
-
-func (response CreateMessage201JSONResponse) VisitCreateMessageResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(201)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateMessage400JSONResponse externalRef0.Error
-
-func (response CreateMessage400JSONResponse) VisitCreateMessageResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateMessage404JSONResponse externalRef0.Error
-
-func (response CreateMessage404JSONResponse) VisitCreateMessageResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateMessage409JSONResponse externalRef0.Error
-
-func (response CreateMessage409JSONResponse) VisitCreateMessageResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type FinalizeStreamRequestObject struct {
 	SessionId externalRef0.SessionID `json:"session_id"`
 	StreamId  externalRef0.StreamID  `json:"stream_id"`
@@ -801,36 +678,28 @@ func (response FinalizeStream409JSONResponse) VisitFinalizeStreamResponse(w http
 	return err
 }
 
-type PutMessageRequestObject struct {
+type RecordMessageRequestObject struct {
 	SessionId externalRef0.SessionID `json:"session_id"`
 	StreamId  externalRef0.StreamID  `json:"stream_id"`
-	MessageId externalRef0.MessageID `json:"message_id"`
+	Params    RecordMessageParams
 	Body      io.Reader
 }
 
-type PutMessageResponseObject interface {
-	VisitPutMessageResponse(w http.ResponseWriter) error
+type RecordMessageResponseObject interface {
+	VisitRecordMessageResponse(w http.ResponseWriter) error
 }
 
-type PutMessage201Response struct {
+type RecordMessage201Response struct {
 }
 
-func (response PutMessage201Response) VisitPutMessageResponse(w http.ResponseWriter) error {
+func (response RecordMessage201Response) VisitRecordMessageResponse(w http.ResponseWriter) error {
 	w.WriteHeader(201)
 	return nil
 }
 
-type PutMessage204Response struct {
-}
+type RecordMessage400JSONResponse externalRef0.Error
 
-func (response PutMessage204Response) VisitPutMessageResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
-}
-
-type PutMessage400JSONResponse externalRef0.Error
-
-func (response PutMessage400JSONResponse) VisitPutMessageResponse(w http.ResponseWriter) error {
+func (response RecordMessage400JSONResponse) VisitRecordMessageResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -842,9 +711,9 @@ func (response PutMessage400JSONResponse) VisitPutMessageResponse(w http.Respons
 	return err
 }
 
-type PutMessage404JSONResponse externalRef0.Error
+type RecordMessage404JSONResponse externalRef0.Error
 
-func (response PutMessage404JSONResponse) VisitPutMessageResponse(w http.ResponseWriter) error {
+func (response RecordMessage404JSONResponse) VisitRecordMessageResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -856,9 +725,9 @@ func (response PutMessage404JSONResponse) VisitPutMessageResponse(w http.Respons
 	return err
 }
 
-type PutMessage409JSONResponse externalRef0.Error
+type RecordMessage409JSONResponse externalRef0.Error
 
-func (response PutMessage409JSONResponse) VisitPutMessageResponse(w http.ResponseWriter) error {
+func (response RecordMessage409JSONResponse) VisitRecordMessageResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -917,16 +786,17 @@ type StrictServerInterface interface {
 	// Begin a new stream, retrieve its ID.
 	// (POST /record/sessions/{session_id}/start-stream)
 	StartStream(ctx context.Context, request StartStreamRequestObject) (StartStreamResponseObject, error)
-	// Start recording a new message as part of the specified stream.
-	// (POST /record/sessions/{session_id}/streams/{stream_id}/create-message)
-	CreateMessage(ctx context.Context, request CreateMessageRequestObject) (CreateMessageResponseObject, error)
 	// Finalizes a previously started stream
 	// (POST /record/sessions/{session_id}/streams/{stream_id}/finalize)
 	FinalizeStream(ctx context.Context, request FinalizeStreamRequestObject) (FinalizeStreamResponseObject, error)
-	// Record the message data. Can be called multiple times, message data will be
-	// replaced.
-	// (PUT /record/sessions/{session_id}/streams/{stream_id}/messages/{message_id})
-	PutMessage(ctx context.Context, request PutMessageRequestObject) (PutMessageResponseObject, error)
+	// Recording the message as part of the specified stream. A message
+	// is a unidirectional stream of data between 2 peers (sender and
+	// receiver). It can correspond to a single message or request/response.
+	//
+	// The first message in a stream is used for matching during replay.
+	// Other than that, it doesn't matter how exactly it is partitioned.
+	// (POST /record/sessions/{session_id}/streams/{stream_id}/record-message)
+	RecordMessage(ctx context.Context, request RecordMessageRequestObject) (RecordMessageResponseObject, error)
 
 	// (POST /record/start)
 	StartRecordSession(ctx context.Context, request StartRecordSessionRequestObject) (StartRecordSessionResponseObject, error)
@@ -1039,41 +909,6 @@ func (sh *strictHandler) StartStream(w http.ResponseWriter, r *http.Request, ses
 	}
 }
 
-// CreateMessage operation middleware
-func (sh *strictHandler) CreateMessage(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, streamId externalRef0.StreamID, params CreateMessageParams) {
-	var request CreateMessageRequestObject
-
-	request.SessionId = sessionId
-	request.StreamId = streamId
-	request.Params = params
-
-	var body CreateMessageJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.CreateMessage(ctx, request.(CreateMessageRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "CreateMessage")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(CreateMessageResponseObject); ok {
-		if err := validResponse.VisitCreateMessageResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
 // FinalizeStream operation middleware
 func (sh *strictHandler) FinalizeStream(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, streamId externalRef0.StreamID) {
 	var request FinalizeStreamRequestObject
@@ -1101,29 +936,29 @@ func (sh *strictHandler) FinalizeStream(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
-// PutMessage operation middleware
-func (sh *strictHandler) PutMessage(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, streamId externalRef0.StreamID, messageId externalRef0.MessageID) {
-	var request PutMessageRequestObject
+// RecordMessage operation middleware
+func (sh *strictHandler) RecordMessage(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, streamId externalRef0.StreamID, params RecordMessageParams) {
+	var request RecordMessageRequestObject
 
 	request.SessionId = sessionId
 	request.StreamId = streamId
-	request.MessageId = messageId
+	request.Params = params
 
 	request.Body = r.Body
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.PutMessage(ctx, request.(PutMessageRequestObject))
+		return sh.ssi.RecordMessage(ctx, request.(RecordMessageRequestObject))
 	}
 	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "PutMessage")
+		handler = middleware(handler, "RecordMessage")
 	}
 
 	response, err := handler(r.Context(), w, r, request)
 
 	if err != nil {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(PutMessageResponseObject); ok {
-		if err := validResponse.VisitPutMessageResponse(w); err != nil {
+	} else if validResponse, ok := response.(RecordMessageResponseObject); ok {
+		if err := validResponse.VisitRecordMessageResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

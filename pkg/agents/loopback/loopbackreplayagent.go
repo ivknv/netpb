@@ -26,8 +26,8 @@ type LoopbackReplayAgent struct {
 	mutex sync.Mutex
 	wg    sync.WaitGroup
 
-	replayClient  *client.ReplayClient
-	streams map[int64]*streamReplayHandle
+	replayClient *client.ReplayClient
+	streams      map[int64]*streamReplayHandle
 
 	sessionID int64
 	roles     []string
@@ -48,12 +48,12 @@ func NewLoopbackReplayAgent(replayClient *client.ReplayClient, sessionID int64, 
 	sessionCtx, cancel := context.WithCancelCause(context.Background())
 
 	return &LoopbackReplayAgent{
-		sessionCtx:    sessionCtx,
-		cancel:        cancel,
-		replayClient:  replayClient,
-		streams: make(map[int64]*streamReplayHandle),
-		sessionID:     sessionID,
-		roles:         roles,
+		sessionCtx:   sessionCtx,
+		cancel:       cancel,
+		replayClient: replayClient,
+		streams:      make(map[int64]*streamReplayHandle),
+		sessionID:    sessionID,
+		roles:        roles,
 	}
 }
 

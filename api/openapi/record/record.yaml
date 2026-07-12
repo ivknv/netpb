@@ -204,17 +204,17 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
 
-  /record/sessions/{session_id}/streams/{stream_id}/create-message:
+  /record/sessions/{session_id}/streams/{stream_id}/record-message:
     post:
-      summary: Start recording a new message as part of the specified stream.
-      description: |
-        Start recording the message as part of the specified stream. A message
+      summary: |
+        Recording the message as part of the specified stream. A message
         is a unidirectional stream of data between 2 peers (sender and
         receiver). It can correspond to a single message or request/response.
 
         The first message in a stream is used for matching during replay.
         Other than that, it doesn't matter how exactly it is partitioned.
-      operationId: createMessage
+
+      operationId: recordMessage
       tags:
         - recording
       parameters:
@@ -249,67 +249,6 @@ paths:
             $ref: "../common/common.yaml#/components/schemas/PeerName"
             example: http-server
       requestBody:
-        description: Additional information associated with the message (can be an empty object).
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-      responses:
-        "201":
-          description: New message has been successfully created
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/CreateMessageResponse"
-        "400":
-          description: Bad request
-          content:
-            application/json:
-              schema:
-                $ref: "../common/common.yaml#/components/schemas/Error"
-        "404":
-          description: Session or stream was not found
-          content:
-            application/json:
-              schema:
-                $ref: "../common/common.yaml#/components/schemas/Error"
-        "409":
-          description: An error occurred due to API misuse
-          content:
-            application/json:
-              schema:
-                $ref: "../common/common.yaml#/components/schemas/Error"
-
-  /record/sessions/{session_id}/streams/{stream_id}/messages/{message_id}:
-    put:
-      summary: |
-        Record the message data. Can be called multiple times, message data will be
-        replaced.
-
-      operationId: putMessage
-      tags:
-        - recording
-      parameters:
-        - name: session_id
-          description: Active session ID
-          in: path
-          required: true
-          schema:
-            $ref: "../common/common.yaml#/components/schemas/SessionID"
-        - name: stream_id
-          description: Stream ID associated with the recorded message
-          in: path
-          required: true
-          schema:
-            $ref: "../common/common.yaml#/components/schemas/StreamID"
-        - name: message_id
-          description: Message ID
-          in: path
-          required: true
-          schema:
-            $ref: "../common/common.yaml#/components/schemas/MessageID"
-      requestBody:
         description: |
           Message data that should be recorded. Data is expected to be binary,
           it's not parsed in any way.
@@ -322,8 +261,6 @@ paths:
       responses:
         "201":
           description: New message has been successfully recorded
-        "204":
-          description: Message data has been successfully replaced
         "400":
           description: Bad request
           content:
@@ -360,14 +297,6 @@ components:
       properties:
         stream_id:
           $ref: "../common/common.yaml#/components/schemas/StreamID"
-
-    CreateMessageResponse:
-      description: Response object for createMessage operation
-      type: object
-      required: [message_id]
-      properties:
-        message_id:
-          $ref: "../common/common.yaml#/components/schemas/MessageID"
 
 tags:
   - name: session-control

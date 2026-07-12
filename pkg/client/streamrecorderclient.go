@@ -11,9 +11,9 @@ import (
 // High-level client keeps track of the stream state during a record
 // session.
 type StreamRecorderClient struct {
-	httpclient     *recordapi.ClientWithResponses
-	sessionID      int64
-	streamID int64
+	httpclient *recordapi.ClientWithResponses
+	sessionID  int64
+	streamID   int64
 }
 
 // Begin recording a new message within the current stream. ctx is the
@@ -22,55 +22,22 @@ type StreamRecorderClient struct {
 // sender peer.
 //
 // Returns a [MessageRecorderClient] instance.
-func (client *StreamRecorderClient) CreateMessage(
+func (client *StreamRecorderClient) RecordMessage(
 	ctx context.Context,
 	sender string,
 	receiver string,
-	info map[string]any,
-) (*MessageRecorderClient, error) {
-	params := recordapi.CreateMessageParams{Sender: sender, Receiver: receiver}
-
-	resp, err := client.httpclient.CreateMessageWithResponse(
-		ctx,
-		client.sessionID,
-		client.streamID,
-		&params,
-		recordapi.CreateMessageJSONRequestBody(info),
-	)
-
-	if err != nil {
-		return nil, fmt.Errorf("StreamRecorderClient.CreateMessage: %w: %w", ErrSession, err)
-	}
-
-	if resp.JSON404 != nil {
-		return nil, convertErrorObject(resp.JSON404)
-	}
-
-	if resp.JSON409 != nil {
-		return nil, convertErrorObject(resp.JSON409)
-	}
-
-	var msgID int64
-	if resp.JSON201 != nil {
-		msgID = resp.JSON201.MessageId
-	} else {
-		return nil, fmt.Errorf(
-			"StreamRecorderClient.CreateMessage: %w: got unexpected status code %v",
-			ErrSession,
-			resp.StatusCode(),
-		)
-	}
-
+) *MessageRecorderClient {
 	msgRecorderClient := MessageRecorderClient{
-		httpclient:     client.httpclient,
-		sessionID:      client.sessionID,
-		streamID: client.streamID,
-		msgID:         msgID,
+		httpclient: client.httpclient,
+		sender:     sender,
+		receiver:   receiver,
+		sessionID:  client.sessionID,
+		streamID:   client.streamID,
 	}
 
 	msgRecorderClient.startUpload(ctx)
 
-	return &msgRecorderClient, nil
+	return &msgRecorderClient
 }
 
 // End the stream. This method must be called after the final message in the
@@ -104,7 +71,7 @@ func (client *StreamRecorderClient) Finalize(ctx context.Context) error {
 	return nil
 }
 
-type putMessageResult struct {
-	Response *recordapi.PutMessageResp
+type recordMessageResult struct {
+	Response *recordapi.RecordMessageResp
 	Err      error
 }
