@@ -27,7 +27,7 @@ type streamReplayRecvSide struct {
 	session    *ReplaySession
 
 	onNextChunkRequested func() (*database.Chunk, error)
-	onMatch func(chan database.Chunk)
+	onMatch func(chunkSource *streamReplayChunkSource)
 }
 
 func (r *streamReplayRecvSide) IsActive() bool {
@@ -49,16 +49,15 @@ func (r *streamReplayRecvSide) Begin() error {
 		Receiver: r.clientRole,
 	}
 
-	var chunkCh chan database.Chunk
-	for chunkCh == nil {
+	var chunkSource *streamReplayChunkSource
+	for chunkSource == nil {
 		chunk, err := r.session.matchIncomingMsg(sig)
 		if err != nil {
 			return err
 		}
 
-		chunkCh = r.session.ClaimStream(sig, chunk)
-
-		if chunkCh == nil {
+		chunkSource = r.session.ClaimStream(sig, chunk)
+		if chunkSource == nil {
 			r.logger.Debug(
 				"Retrying incoming message match due to conflict (stream already claimed)",
 				"SequenceNumber", chunk.SequenceNumber,
@@ -76,7 +75,7 @@ func (r *streamReplayRecvSide) Begin() error {
 	}
 
 	r.OnPostMatchPhase()
-	r.onMatch(chunkCh)
+	r.onMatch(chunkSource)
 
 	return nil
 }

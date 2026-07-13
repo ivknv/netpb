@@ -136,7 +136,7 @@ func (s *ReplaySession) Cancel(cause error) {
 // to claim loop retries in [StreamReplay]. It must be one of
 // [database.OutgoingMessageSignature], [database.IncomingMessageSignature], or
 // [database.AnyMessageSignature].
-func (s *ReplaySession) ClaimStream(signature any, chunk *database.Chunk) chan database.Chunk {
+func (s *ReplaySession) ClaimStream(signature any, chunk *database.Chunk) *streamReplayChunkSource {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
@@ -166,12 +166,12 @@ func (s *ReplaySession) ClaimStream(signature any, chunk *database.Chunk) chan d
 		"receiver", chunk.Receiver,
 	)
 
-	stream.SetInUse()
+	stream.setInUse()
 
 	lastClaimedID := s.lastClaimedStreams.GetLastClaimedID(signature)
 	s.lastClaimedStreams.SetLastClaimedID(signature, max(lastClaimedID, chunk.StreamID))
 
-	return stream.ChunkChannel()
+	return stream
 }
 
 // Close the replay session, release its associated resources. If the session
@@ -390,7 +390,7 @@ func (s *ReplaySession) getAckChannel() chan<- int64 {
 func (s *ReplaySession) getStream(streamID int64) *streamReplayChunkSource {
 	stream, ok := s.streams[streamID]
 	if !ok {
-		stream = newStreamReplayChunkStream()
+		stream = newStreamReplayChunkStream(s.ctx)
 		s.streams[streamID] = stream
 	}
 
@@ -634,20 +634,44 @@ func (s *ReplaySession) matchOutgoingMsg(sig database.OutgoingMessageSignature) 
 	return chunk, err
 }
 
+func (s *ReplaySession) getMessageLength(msgID int64) (int64, error) {
+	length, err := s.playbook.UseTx(func(tx *database.PlaybookTx) (any, error) {
+		return tx.GetMessageLength(s.Context(), msgID)
+	})
+	return length.(int64), err
+}
+
 type streamReplayChunkSource struct {
+	ctx           context.Context
 	chunkCh       chan database.Chunk
 	chunkChClosed bool
 	inUse         bool
 }
 
-func newStreamReplayChunkStream() *streamReplayChunkSource {
+func newStreamReplayChunkStream(ctx context.Context) *streamReplayChunkSource {
 	return &streamReplayChunkSource{
+		ctx:     ctx,
 		chunkCh: make(chan database.Chunk),
 	}
 }
 
 func (s *streamReplayChunkSource) ChunkChannel() chan database.Chunk {
 	return s.chunkCh
+}
+
+func (s *streamReplayChunkSource) GetNextChunk() (*database.Chunk, error) {
+	chunk, ok := <-s.chunkCh
+
+	if !ok {
+		err := context.Cause(s.ctx)
+		if err != nil && err != context.Canceled {
+			return nil, err
+		}
+
+		return nil, nil
+	}
+
+	return &chunk, nil
 }
 
 func (s *streamReplayChunkSource) Close() {
@@ -661,13 +685,6 @@ func (s *streamReplayChunkSource) IsInUse() bool {
 	return s.inUse
 }
 
-func (s *streamReplayChunkSource) SetInUse() {
+func (s *streamReplayChunkSource) setInUse() {
 	s.inUse = true
-}
-
-func (s *ReplaySession) getMessageLength(msgID int64) (int64, error) {
-	length, err := s.playbook.UseTx(func(tx *database.PlaybookTx) (any, error) {
-		return tx.GetMessageLength(s.Context(), msgID)
-	})
-	return length.(int64), err
 }

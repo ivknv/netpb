@@ -23,7 +23,7 @@ type streamReplaySendSide struct {
 	session    *ReplaySession
 
 	onNextChunkRequested func() (*database.Chunk, error)
-	onMatch              func(chan database.Chunk)
+	onMatch              func(chunkSource *streamReplayChunkSource)
 }
 
 func (s *streamReplaySendSide) IsActive() bool {
@@ -92,9 +92,9 @@ func (s *streamReplaySendSide) writeMatchPhase(buf []byte) (int, *database.Chunk
 			return offset, nil, err
 		}
 
-		chunkCh := s.session.ClaimStream(matcher.Signature(), matcher.MatchingChunk())
-		if chunkCh != nil {
-			s.onMatch(chunkCh)
+		chunkSource := s.session.ClaimStream(matcher.Signature(), matcher.MatchingChunk())
+		if chunkSource != nil {
+			s.onMatch(chunkSource)
 			break
 		}
 
