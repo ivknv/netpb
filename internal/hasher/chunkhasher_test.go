@@ -8,7 +8,7 @@ import (
 )
 
 func hashChunks(chunks []database.Chunk) []byte {
-	h := NewHasher()
+	h := NewChunkHasher()
 	for _, c := range chunks {
 		h.Write(c)
 	}

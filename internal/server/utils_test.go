@@ -9,11 +9,11 @@ import (
 	"os"
 	"testing"
 
+	"github.com/ivknv/netpb/internal/hasher"
 	config "github.com/ivknv/netpb/internal/server/config"
 	httpserver "github.com/ivknv/netpb/internal/server/http"
 	"github.com/ivknv/netpb/pkg/database"
 	"github.com/lmittmann/tint"
-	"github.com/zeebo/xxh3"
 )
 
 func createSessionDB(dsn string, chunkSize int, chunks []database.Chunk) error {
@@ -42,21 +42,20 @@ func createSessionDB(dsn string, chunkSize int, chunks []database.Chunk) error {
 
 func computeChunkHashes(chunks []database.Chunk) []database.Chunk {
 	output := make([]database.Chunk, len(chunks))
-	messages := make(map[int64]*xxh3.Hasher128)
+	streams := make(map[int64]*hasher.ChunkHasher)
 
 	for i := range chunks {
 		chunk := &chunks[i]
 
-		if _, ok := messages[chunk.MsgID]; !ok {
-			messages[chunk.MsgID] = xxh3.New128()
+		if _, ok := streams[chunk.StreamID]; !ok {
+			streams[chunk.StreamID] = hasher.NewChunkHasher()
 		}
 
-		h := messages[chunk.MsgID]
-		_, _ = h.Write(chunk.Data)
-		hash := h.Sum128().Bytes()
+		h := streams[chunk.StreamID]
+		h.Write(*chunk)
 
 		output[i] = *chunk
-		output[i].HashSoFar = hex.EncodeToString(hash[:])
+		output[i].HashSoFar = hex.EncodeToString(h.Sum(nil))
 	}
 
 	return output

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/ivknv/netpb/internal/hasher"
 	"github.com/ivknv/netpb/pkg/database"
 )
 
@@ -16,6 +17,7 @@ type Stream struct {
 
 	mutex         sync.Mutex
 	currentWriter *MessageWriter
+	hasher        *hasher.ChunkHasher
 
 	finalized bool
 }
@@ -43,6 +45,7 @@ func (s *Stream) StartNewMessage(sender string, receiver string) (*MessageWriter
 
 	writer := NewMessageWriter(
 		&streamMessageWriterOutput{stream: s},
+		s.hasher,
 		MessageHeaders{
 			StreamID: s.id,
 			MsgID:    msgID,
@@ -76,7 +79,6 @@ func (s *Stream) Close() error {
 func (s *Stream) Finalize() error {
 	return s.session.finalizeStream(s)
 }
-
 
 type streamMessageWriterOutput struct {
 	stream *Stream

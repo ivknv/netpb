@@ -5,8 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 
-	"github.com/zeebo/xxh3"
-
+	"github.com/ivknv/netpb/internal/hasher"
 	"github.com/ivknv/netpb/pkg/database"
 )
 
@@ -27,7 +26,7 @@ type MessageWriter struct {
 	chunkSize       int
 	msgHeaders      MessageHeaders
 	buffer          *bytes.Buffer
-	hasher          *xxh3.Hasher128
+	hasher          *hasher.ChunkHasher
 	lastChunkNumber int64
 }
 
@@ -36,13 +35,18 @@ type MessageWriter struct {
 // are actually written,
 // headers specifies message metadata,
 // chunkSize specifies the maximum chunk size
-func NewMessageWriter(output MessageWriterOutput, headers MessageHeaders, chunkSize int) *MessageWriter {
+func NewMessageWriter(
+	output MessageWriterOutput,
+	hasher *hasher.ChunkHasher,
+	headers MessageHeaders,
+	chunkSize int,
+) *MessageWriter {
 	return &MessageWriter{
 		output:          output,
 		chunkSize:       chunkSize,
 		msgHeaders:      headers,
 		buffer:          bytes.NewBuffer(make([]byte, 0)),
-		hasher:          xxh3.New128(),
+		hasher:          hasher,
 		lastChunkNumber: -1,
 	}
 }
@@ -96,7 +100,6 @@ func (w *MessageWriter) Write(dataChunk []byte) (n int, err error) {
 			return offset, err
 		}
 
-		_, _ = w.hasher.Write(currentSlice)
 		offset += n
 
 		if w.buffer.Len() >= w.chunkSize && offset < len(dataChunk) {
@@ -116,25 +119,27 @@ func (w *MessageWriter) flush(endOfMsg bool) error {
 
 	chunkNumber := w.lastChunkNumber + 1
 
-	hash := w.hasher.Sum128().Bytes()
-
-	err := w.output.WriteChunk(database.Chunk{
+	chunk := database.Chunk{
 		StreamID:     w.msgHeaders.StreamID,
 		MsgID:        w.msgHeaders.MsgID,
 		ChunkNumber:  chunkNumber,
 		Sender:       w.msgHeaders.Sender,
 		Receiver:     w.msgHeaders.Receiver,
 		Data:         w.buffer.Bytes(),
-		HashSoFar:    hex.EncodeToString(hash[:]),
 		EndOfMessage: endOfMsg,
 		MsgNumber:    w.msgHeaders.MsgNumber,
-	})
+	}
+
+	w.hasher.Write(chunk)
+	chunk.HashSoFar = hex.EncodeToString(w.hasher.Sum(nil))
+
+	err := w.output.WriteChunk(chunk)
 	if err != nil {
 		return err
 	}
 
-	w.lastChunkNumber = chunkNumber
 	w.buffer.Reset()
+	w.lastChunkNumber = chunkNumber
 
 	return nil
 }

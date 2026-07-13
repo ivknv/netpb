@@ -17,7 +17,7 @@ type ChunkHasher struct {
 }
 
 // Returns a new chunk hasher.
-func NewHasher() *ChunkHasher {
+func NewChunkHasher() *ChunkHasher {
 	return &ChunkHasher{hasher: xxh3.New128()}
 }
 

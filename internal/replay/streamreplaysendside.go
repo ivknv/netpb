@@ -23,7 +23,7 @@ type streamReplaySendSide struct {
 	session    *ReplaySession
 
 	onNextChunkRequested func() (*database.Chunk, error)
-	onMatch func(chan database.Chunk)
+	onMatch              func(chan database.Chunk)
 }
 
 func (s *streamReplaySendSide) IsActive() bool {
@@ -92,29 +92,29 @@ func (s *streamReplaySendSide) writeMatchPhase(buf []byte) (int, *database.Chunk
 			return offset, nil, err
 		}
 
-		chunkCh := s.session.ClaimStream(matcher.Signature(false), matcher.MatchingChunk())
-		if chunkCh == nil {
-			s.logger.Debug(
-				"Retrying outgoing message match due to conflict (stream already claimed)",
-				"SequenceNumber", matcher.MatchingChunk().SequenceNumber,
-				"StreamID", matcher.MatchingChunk().StreamID,
-				"MsgID", matcher.MatchingChunk().MsgID,
-				"ChunkNumber", matcher.MatchingChunk().ChunkNumber,
-				"Sender", matcher.MatchingChunk().Sender,
-				"Receiver", matcher.MatchingChunk().Receiver,
-				"clientRole", s.clientRole,
-				"serverRole", s.serverRole,
-			)
-			matcher.SetMinStreamID(matcher.MatchingChunk().StreamID + 1)
-			matcher.ResetMatch()
-
-			err = matcher.Match(false)
-			if err != nil && !errors.Is(err, ErrMessageIsAmbiguous) {
-				return offset, nil, err
-			}
-		} else {
+		chunkCh := s.session.ClaimStream(matcher.Signature(), matcher.MatchingChunk())
+		if chunkCh != nil {
 			s.onMatch(chunkCh)
 			break
+		}
+
+		s.logger.Debug(
+			"Retrying outgoing message match due to conflict (stream already claimed)",
+			"SequenceNumber", matcher.MatchingChunk().SequenceNumber,
+			"StreamID", matcher.MatchingChunk().StreamID,
+			"MsgID", matcher.MatchingChunk().MsgID,
+			"ChunkNumber", matcher.MatchingChunk().ChunkNumber,
+			"Sender", matcher.MatchingChunk().Sender,
+			"Receiver", matcher.MatchingChunk().Receiver,
+			"clientRole", s.clientRole,
+			"serverRole", s.serverRole,
+		)
+		matcher.SetMinStreamID(matcher.MatchingChunk().StreamID + 1)
+		matcher.ResetMatch()
+
+		err = matcher.Match()
+		if err != nil && !errors.Is(err, ErrMessageIsAmbiguous) {
+			return offset, nil, err
 		}
 	}
 
@@ -185,30 +185,34 @@ func (s *streamReplaySendSide) finalizeWriteMatchPhase() (*database.Chunk, error
 
 	matcher := s.sendMatcher
 
+	if err := matcher.FinalizeWrite(); err != nil {
+		return nil, err
+	}
+
 	for {
-		if err := matcher.Match(true); err != nil {
-			return nil, err
-		}
-
-		chunkCh := s.session.ClaimStream(matcher.Signature(true), matcher.MatchingChunk())
-		if chunkCh == nil {
-			s.logger.Debug(
-				"Retrying outgoing message match due to conflict (stream already claimed)",
-				"SequenceNumber", matcher.MatchingChunk().SequenceNumber,
-				"StreamID", matcher.MatchingChunk().StreamID,
-				"MsgID", matcher.MatchingChunk().MsgID,
-				"ChunkNumber", matcher.MatchingChunk().ChunkNumber,
-				"Sender", matcher.MatchingChunk().Sender,
-				"Receiver", matcher.MatchingChunk().Receiver,
-				"clientRole", s.clientRole,
-				"serverRole", s.serverRole,
-			)
-
-			matcher.SetMinStreamID(matcher.MatchingChunk().StreamID + 1)
-			matcher.ResetMatch()
-		} else {
+		chunkCh := s.session.ClaimStream(matcher.Signature(), matcher.MatchingChunk())
+		if chunkCh != nil {
 			s.onMatch(chunkCh)
 			break
+		}
+
+		s.logger.Debug(
+			"Retrying outgoing message match due to conflict (stream already claimed)",
+			"SequenceNumber", matcher.MatchingChunk().SequenceNumber,
+			"StreamID", matcher.MatchingChunk().StreamID,
+			"MsgID", matcher.MatchingChunk().MsgID,
+			"ChunkNumber", matcher.MatchingChunk().ChunkNumber,
+			"Sender", matcher.MatchingChunk().Sender,
+			"Receiver", matcher.MatchingChunk().Receiver,
+			"clientRole", s.clientRole,
+			"serverRole", s.serverRole,
+		)
+
+		matcher.SetMinStreamID(matcher.MatchingChunk().StreamID + 1)
+		matcher.ResetMatch()
+
+		if err := matcher.Match(); err != nil {
+			return nil, err
 		}
 	}
 
@@ -230,6 +234,8 @@ func (s *streamReplaySendSide) finalizeWriteMatchPhase() (*database.Chunk, error
 }
 
 func (s *streamReplaySendSide) FinalizeWrite() error {
+	s.logger.Debug("FinalizeWrite()")
+
 	matchingChunk, err := s.finalizeWriteMatchPhase()
 	if err != nil {
 		return err

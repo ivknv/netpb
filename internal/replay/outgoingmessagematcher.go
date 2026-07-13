@@ -1,11 +1,12 @@
 package replay
 
 import (
+	"bytes"
 	"encoding/hex"
 	"errors"
 
+	"github.com/ivknv/netpb/internal/hasher"
 	"github.com/ivknv/netpb/pkg/database"
-	"github.com/zeebo/xxh3"
 )
 
 // Underlying interface for matching chunks used by [OutgoingMessageMatcher].
@@ -26,13 +27,11 @@ type OutgoingMessageMatcher struct {
 	matchFunc          OutgoingMessageMatchFunc
 	chunkSize          int
 	currentChunkNumber int64
-	sender             string
-	receiver           string
-	hasher             *xxh3.Hasher128
-	currentChunkSize   int
-	minStreamID        int64
+	hasher             *hasher.ChunkHasher
 
+	buffer        bytes.Buffer
 	matchingChunk *database.Chunk
+	signature     database.OutgoingMessageSignature
 }
 
 // Create a new [OutgoingMessageMatcher] instance. sender and receiver
@@ -49,9 +48,11 @@ func NewOutgoingMessageMatcher(
 	return &OutgoingMessageMatcher{
 		matchFunc: matchFunc,
 		chunkSize: chunkSize,
-		sender:    sender,
-		receiver:  receiver,
-		hasher:    xxh3.New128(),
+		hasher:    hasher.NewChunkHasher(),
+		signature: database.OutgoingMessageSignature{
+			Sender:   sender,
+			Receiver: receiver,
+		},
 	}
 }
 
@@ -81,29 +82,62 @@ func (m *OutgoingMessageMatcher) Write(data []byte) (n int, err error) {
 	offset := 0
 
 	for offset < len(data) {
-		remaining := max(m.chunkSize-m.currentChunkSize, 0)
+		remaining := max(m.chunkSize-m.buffer.Len(), 0)
 		currentSlice := data[offset:min(len(data), offset+remaining)]
 
-		_, _ = m.hasher.Write(currentSlice)
+		m.buffer.Write(currentSlice)
 		offset += len(currentSlice)
-		m.currentChunkSize += len(currentSlice)
 
-		if m.currentChunkSize >= m.chunkSize && offset < len(data) {
-			err := m.Match(false)
-			if err == nil {
+		if m.buffer.Len() > m.chunkSize || (m.buffer.Len() == m.chunkSize && offset < len(data)) {
+			matchFound, err := m.hashAndMatch(false)
+			if matchFound {
 				// Match was found
 				return offset, nil
 			}
 
-			if !errors.Is(err, ErrMessageIsAmbiguous) {
+			if err != nil {
 				return offset, err
 			}
-
-			m.advance()
 		}
 	}
 
 	return offset, err
+}
+
+func (m *OutgoingMessageMatcher) hashAndMatch(endOfMsg bool) (bool, error) {
+	m.hasher.Write(database.Chunk{
+		ChunkNumber:  m.currentChunkNumber,
+		Sender:       m.signature.Sender,
+		Receiver:     m.signature.Receiver,
+		Data:         m.buffer.Bytes(),
+		EndOfMessage: endOfMsg,
+	})
+	m.updateSignature(endOfMsg)
+	m.buffer.Reset()
+
+	err := m.Match()
+	if err == nil {
+		// Match was found
+		return true, nil
+	}
+
+	if !errors.Is(err, ErrMessageIsAmbiguous) {
+		return false, err
+	}
+
+	m.currentChunkNumber++
+
+	return false, nil
+}
+
+func (m *OutgoingMessageMatcher) FinalizeWrite() error {
+	matchFound, err := m.hashAndMatch(true)
+
+	if err == nil && !matchFound {
+		panic(errors.New("OutgoingMessageMatcher.FinalizeWrite(): got no error but no match either"))
+	}
+
+	return err
 }
 
 // Queries the database with the current accumulated hash and chunk number to
@@ -119,12 +153,8 @@ func (m *OutgoingMessageMatcher) Write(data []byte) (n int, err error) {
 //
 // Match panics if the buffered chunk size is not equal to the chunk size the
 // matcher was created with when eof is set to false.
-func (m *OutgoingMessageMatcher) Match(eof bool) error {
-	if m.currentChunkSize > m.chunkSize || (m.currentChunkSize < m.chunkSize && !eof) {
-		panic(errors.New("invalid chunk size in OutgoingMessageMatcher.Match()"))
-	}
-
-	chunk, err := m.matchFunc(m.Signature(eof))
+func (m *OutgoingMessageMatcher) Match() error {
+	chunk, err := m.matchFunc(m.signature)
 
 	if err != nil {
 		if errors.Is(err, database.ErrMessageIsAmbiguous) {
@@ -143,18 +173,19 @@ func (m *OutgoingMessageMatcher) Match(eof bool) error {
 	return nil
 }
 
-// Returns the signature that can be used for running a database query.
-func (m *OutgoingMessageMatcher) Signature(eof bool) database.OutgoingMessageSignature {
-	hash := m.hasher.Sum128().Bytes()
-
-	return database.OutgoingMessageSignature{
-		MinStreamID:  m.minStreamID,
-		ChunkNumber:  m.currentChunkNumber,
-		Sender:       m.sender,
-		Receiver:     m.receiver,
-		HashSoFar:    hex.EncodeToString(hash[:]),
-		EndOfMessage: eof,
+func (m *OutgoingMessageMatcher) updateSignature(eof bool) {
+	if m.buffer.Len() > m.chunkSize || (m.buffer.Len() < m.chunkSize && !eof) {
+		panic(errors.New("invalid chunk size in OutgoingMessageMatcher.Match()"))
 	}
+
+	m.signature.ChunkNumber = m.currentChunkNumber
+	m.signature.HashSoFar = hex.EncodeToString(m.hasher.Sum(nil))
+	m.signature.EndOfMessage = eof
+}
+
+// Returns the signature that can be used for running a database query.
+func (m *OutgoingMessageMatcher) Signature() database.OutgoingMessageSignature {
+	return m.signature
 }
 
 // Resets the currently matched chunk to nil
@@ -163,16 +194,11 @@ func (m *OutgoingMessageMatcher) ResetMatch() {
 }
 
 func (m *OutgoingMessageMatcher) MinStreamID() int64 {
-	return m.minStreamID
+	return m.signature.MinStreamID
 }
 
 func (m *OutgoingMessageMatcher) SetMinStreamID(minStreamID int64) {
-	m.minStreamID = minStreamID
-}
-
-func (m *OutgoingMessageMatcher) advance() {
-	m.currentChunkNumber++
-	m.currentChunkSize = 0
+	m.signature.MinStreamID = minStreamID
 }
 
 // Get the matching chunk. If there was no match, returns nil.

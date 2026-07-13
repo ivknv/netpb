@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/ivknv/netpb/internal/hasher"
 	"github.com/ivknv/netpb/pkg/database"
 )
 
@@ -20,11 +21,11 @@ import (
 type RecordSession struct {
 	ctx                context.Context
 	mutex              sync.Mutex
-	playbook            *database.Playbook
+	playbook           *database.Playbook
 	tx                 *database.PlaybookTx
 	lastSequenceNumber int64
 	lastMsgID          atomic.Int64
-	lastStreamID atomic.Int64
+	lastStreamID       atomic.Int64
 	chunkSize          int
 
 	streams map[int64]*Stream
@@ -59,11 +60,11 @@ func OpenRecordSession(ctx context.Context, dbPath string, chunkSize int) (*Reco
 	}
 
 	return &RecordSession{
-		ctx:           ctx,
-		playbook:       db,
-		tx:            tx,
-		chunkSize:     chunkSize,
-		streams: make(map[int64]*Stream),
+		ctx:       ctx,
+		playbook:  db,
+		tx:        tx,
+		chunkSize: chunkSize,
+		streams:   make(map[int64]*Stream),
 	}, nil
 }
 
@@ -75,6 +76,7 @@ func (s *RecordSession) StartNewStream() *Stream {
 		id:        streamID,
 		chunkSize: s.chunkSize,
 		session:   s,
+		hasher:    hasher.NewChunkHasher(),
 	}
 
 	s.mutex.Lock()
