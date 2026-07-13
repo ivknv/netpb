@@ -150,7 +150,7 @@ func (r *StreamReplay) BeginSend() error {
 // Must be called before the first [StreamReplay.Read].
 //
 // Possible errors:
-//   - [ErrNoMatchingMessage] if there are no incoming messages available to replay
+//   - [ErrNoMatchingStream] if there are no incoming messages available to replay
 //     for the given role pair. Whether or not this is a replay failure is up
 //     for interpretation by the client. This error can be used as a sentinel
 //     value to detect end of data gracefully (nothing more to receive).
@@ -169,7 +169,7 @@ func (r *StreamReplay) BeginRecv() error {
 // database for a message matching the (server, agent) role pair.
 //
 // Possible errors:
-//   - [ErrNoMatchingMessage] if there are no messages available to replay for the
+//   - [ErrNoMatchingStream] if there are no messages available to replay for the
 //     given role pair. Whether or not this is a replay failure is up for
 //     interpretation by the client. This error can be used as a sentinel value
 //     to detect end of data gracefully (nothing more to receive).
@@ -264,12 +264,12 @@ func (r *StreamReplay) Read(buf []byte) (int, error) {
 // Errors are grouped by phase:
 //
 // Phase 1 (identification):
-//   - [ErrNoMatchingMessage] — the data does not match any recorded message.
-//   - [ErrMessageMismatch] — the stream's direction is inconsistent
+//   - [ErrNoMatchingStream] — the data does not match any recorded message.
+//   - [ErrStreamMismatch] — the stream's direction is inconsistent
 //     (e.g., Write called during an incoming message).
 //
 // Phase 2 (verification):
-//   - [ErrMessageMismatch] — buffered data does not match the recorded chunk.
+//   - [ErrStreamMismatch] — buffered data does not match the recorded chunk.
 //   - [ErrStall] — the session stalled while advancing to the next chunk.
 //
 // All of these errors are terminal: the stream must be abandoned and the
@@ -295,8 +295,8 @@ func (r *StreamReplay) Write(buf []byte) (int, error) {
 // outgoing message.
 //
 // Returns:
-//   - [ErrNoMatchingMessage] — accumulated data does not match any recorded message.
-//   - [ErrMessageMismatch] — buffered data does not match the recorded message,
+//   - [ErrNoMatchingStream] — accumulated data does not match any recorded message.
+//   - [ErrStreamMismatch] — buffered data does not match the recorded message,
 //     or the stream's direction is inconsistent.
 //   - [ErrStall] — the session stalled while advancing chunks.
 //

@@ -226,7 +226,7 @@ func TestPlaybook(t *testing.T) {
 				},
 				expectedMsgID:          0,
 				expectedSequenceNumber: 0,
-				expectedError:          ErrMessageIsAmbiguous,
+				expectedError:          ErrStreamIsAmbiguous,
 			},
 			{
 				name: "Message 1",

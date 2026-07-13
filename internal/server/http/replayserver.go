@@ -217,7 +217,7 @@ func (s *replayServer) ReplayStream(
 		}
 
 		if !requireMatch {
-			if errors.Is(err, replay.ErrNoMatchingMessage) ||
+			if errors.Is(err, replay.ErrNoMatchingStream) ||
 				(errors.Is(err, context.Canceled) && session.IsDone()) {
 				if closeErr != nil {
 					session.Cancel(closeErr)
@@ -348,11 +348,11 @@ func (s *replayServer) SendMessage(
 
 	streamReplay := session.GetStreamReplay(req.StreamReplayId)
 	if streamReplay == nil {
-		return handleError(replay.ErrNoMatchingMessage)
+		return handleError(replay.ErrNoMatchingStream)
 	}
 
 	if streamReplay.Direction() != replay.StreamReplayDirectionSend {
-		return handleError(replay.ErrNoMatchingMessage)
+		return handleError(replay.ErrNoMatchingStream)
 	}
 
 	_, err := io.Copy(streamReplay, req.Body)
@@ -425,11 +425,11 @@ func (s *replayServer) ReceiveMessage(
 
 	streamReplay := session.GetStreamReplay(req.StreamReplayId)
 	if streamReplay == nil {
-		return handleError(replay.ErrNoMatchingMessage)
+		return handleError(replay.ErrNoMatchingStream)
 	}
 
 	if streamReplay.Direction() != replay.StreamReplayDirectionRecv {
-		return handleError(replay.ErrNoMatchingMessage)
+		return handleError(replay.ErrNoMatchingStream)
 	}
 
 	return &receiveMessageResponse{
@@ -478,9 +478,9 @@ func (s *replayServer) deleteSession(sessionID int64) {
 func convertReplayError(err error) commonapi.Error {
 	var code commonapi.ErrorCode
 	switch {
-	case errors.Is(err, replay.ErrMessageMismatch):
+	case errors.Is(err, replay.ErrStreamMismatch):
 		code = commonapi.MessageMismatch
-	case errors.Is(err, replay.ErrNoMatchingMessage):
+	case errors.Is(err, replay.ErrNoMatchingStream):
 		code = commonapi.NoMatchingMessage
 	case errors.Is(err, replay.ErrStall):
 		code = commonapi.ReplaySessionStalled

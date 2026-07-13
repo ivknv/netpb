@@ -10,10 +10,10 @@ import (
 	sqlitelib "modernc.org/sqlite/lib"
 )
 
-// [ErrMessageIsAmbiguous] is returned when a query matches more than one
-// recorded message. This occurs when two streams start with identical
+// [ErrStreamIsAmbiguous] is returned when a query matches more than one
+// recorded stream. This occurs when two streams start with identical
 // data and more information is needed to disambiguate.
-var ErrMessageIsAmbiguous = errors.New("there are multiple matching messages")
+var ErrStreamIsAmbiguous = errors.New("there are multiple matching streams")
 
 // Returned by [PlaybookTx.GetMessageLength] and
 // [PlaybookTx.GetMinMessageLength] when a message is not found
@@ -587,7 +587,7 @@ func (tx *PlaybookTx) GetMinMessageLength(ctx context.Context, signature MinMess
 //
 // When [ContentSignature.EndOfMessage] is true, the first match is returned
 // immediately. Otherwise, if more than one chunk matches,
-// [ErrMessageIsAmbiguous] is returned.
+// [ErrStreamIsAmbiguous] is returned.
 //
 // Returns the matched chunk on success or nil with no error if no match is
 // found.
@@ -624,7 +624,7 @@ func (tx *PlaybookTx) MatchByContent(ctx context.Context, signature ContentSigna
 			}
 		} else {
 			if candidateMsgHash != firstCandidateMsgHash {
-				return nil, ErrMessageIsAmbiguous
+				return nil, ErrStreamIsAmbiguous
 			}
 		}
 	}

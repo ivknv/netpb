@@ -14,7 +14,7 @@ import (
 // Implementation may alter the signature internally.
 //
 // Possible error codes:
-//   - [database.ErrMessageIsAmbiguous] if there are multiple possible matches.
+//   - [database.ErrStreamIsAmbiguous] if there are multiple possible matches.
 type MatchStreamByContentFunc func(sig database.ContentSignature) (*database.Chunk, error)
 
 // An auxiliary writer-like type for matching streams based on one or
@@ -40,18 +40,11 @@ type StreamContentMatcher struct {
 // will be part of the [database.ContentSignature] when matching.
 // chunkSize determines size of the chunks that will be used for matching.
 // matchFunc is a function that does actual matching.
-func NewStreamContentMatcher(
-	sender string,
-	receiver string,
-	chunkSize int,
-	matchFunc MatchStreamByContentFunc,
-) *StreamContentMatcher {
+func NewStreamContentMatcher(chunkSize int, matchFunc MatchStreamByContentFunc) *StreamContentMatcher {
 	return &StreamContentMatcher{
 		matchFunc: matchFunc,
 		chunkSize: chunkSize,
 		hasher:    hasher.NewChunkHasher(),
-		sender:    sender,
-		receiver:  receiver,
 	}
 }
 
@@ -68,10 +61,10 @@ func NewStreamContentMatcher(
 // will do nothing.
 //
 // Possible errors:
-//   - [ErrNoMatchingMessage] if there are definitely no matching outgoing messages.
+//   - [ErrNoMatchingStream] if there are definitely no matching streams.
 func (m *StreamContentMatcher) Write(data []byte) (n int, err error) {
 	if m.matchFunc == nil {
-		return 0, errors.New("StreamContentMatcher is not open")
+		return 0, errors.New("StreamContentMatcher is closed")
 	}
 
 	if m.MatchingChunk() != nil {
@@ -125,7 +118,7 @@ func (m *StreamContentMatcher) hashAndMatch(endOfMsg bool) (bool, error) {
 		return true, nil
 	}
 
-	if !errors.Is(err, ErrMessageIsAmbiguous) {
+	if !errors.Is(err, ErrStreamIsAmbiguous) {
 		return false, err
 	}
 
@@ -134,11 +127,16 @@ func (m *StreamContentMatcher) hashAndMatch(endOfMsg bool) (bool, error) {
 	return false, nil
 }
 
-func (m *StreamContentMatcher) FinalizeWrite() error {
+// Finish writing the current message. Must be called after reaching the end of
+// message.
+//
+// Possible errors:
+//   - [ErrNoMatchingStream] if there are definitely no matching streams.
+func (m *StreamContentMatcher) FinalizeMessage() error {
 	matchFound, err := m.hashAndMatch(true)
 
 	if err == nil && !matchFound {
-		panic(errors.New("StreamContentMatcher.FinalizeWrite(): got no error but no match either"))
+		panic(errors.New("StreamContentMatcher.FinalizeMessage(): got no error but no match either"))
 	}
 
 	return err
@@ -149,26 +147,38 @@ func (m *StreamContentMatcher) FinalizeWrite() error {
 //
 // It returns one of:
 //   - nil if exactly one message matched (accessible via MatchingChunk).
-//   - [ErrMessageIsAmbiguous] if more than one message matched.
-//   - [ErrNoMatchingMessage] if no message matched.
+//   - [ErrStreamIsAmbiguous] if more than one stream matched.
+//   - [ErrNoMatchingStream] if no stream matched.
 func (m *StreamContentMatcher) Match() error {
 	chunk, err := m.matchFunc(m.signature)
 
 	if err != nil {
-		if errors.Is(err, database.ErrMessageIsAmbiguous) {
-			return ErrMessageIsAmbiguous
+		if errors.Is(err, database.ErrStreamIsAmbiguous) {
+			return ErrStreamIsAmbiguous
 		}
 
 		return err
 	}
 
 	if chunk == nil {
-		return ErrNoMatchingMessage
+		return ErrNoMatchingStream
 	}
 
 	m.matchingChunk = chunk
 
 	return nil
+}
+
+// Starts new message. This should be called before writing and in-between
+// messages.
+func (m *StreamContentMatcher) StartMessage(sender string, receiver string) {
+	if m.buffer.Len() != 0 {
+		panic(errors.New("StreamContentMatcher.StartMessage(): buffer is not empty"))
+	}
+
+	m.sender = sender
+	m.receiver = receiver
+	m.currentChunkNumber = 0
 }
 
 // Returns the signature that can be used for running a database query.

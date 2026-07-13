@@ -38,7 +38,8 @@ func (s *streamReplaySendSide) isActiveUnsafe() bool {
 }
 
 func (s *streamReplaySendSide) Begin() error {
-	matcher := s.session.makeStreamContentMatcher(s.clientRole, s.serverRole)
+	matcher := s.session.makeStreamContentMatcher()
+	matcher.StartMessage(s.clientRole, s.serverRole)
 
 	s.mutex.Lock()
 	s.sendMatcher = matcher
@@ -70,14 +71,14 @@ func (s *streamReplaySendSide) writeMatchPhase(buf []byte) (int, *database.Chunk
 
 	if s.nextChunk != nil {
 		if !s.isActiveUnsafe() {
-			return 0, nil, ErrMessageMismatch
+			return 0, nil, ErrStreamMismatch
 		}
 
 		return 0, nil, nil
 	}
 
 	if !s.isActiveUnsafe() {
-		return 0, nil, ErrMessageMismatch
+		return 0, nil, ErrStreamMismatch
 	}
 
 	matcher := s.sendMatcher
@@ -113,7 +114,7 @@ func (s *streamReplaySendSide) writeMatchPhase(buf []byte) (int, *database.Chunk
 		matcher.ResetMatch()
 
 		err = matcher.Match()
-		if err != nil && !errors.Is(err, ErrMessageIsAmbiguous) {
+		if err != nil && !errors.Is(err, ErrStreamIsAmbiguous) {
 			return offset, nil, err
 		}
 	}
@@ -176,7 +177,7 @@ func (s *streamReplaySendSide) finalizeWriteMatchPhase() (*database.Chunk, error
 	defer s.mutex.Unlock()
 
 	if !s.isActiveUnsafe() {
-		return nil, ErrMessageMismatch
+		return nil, ErrStreamMismatch
 	}
 
 	if s.nextChunk != nil {
@@ -185,7 +186,7 @@ func (s *streamReplaySendSide) finalizeWriteMatchPhase() (*database.Chunk, error
 
 	matcher := s.sendMatcher
 
-	if err := matcher.FinalizeWrite(); err != nil {
+	if err := matcher.FinalizeMessage(); err != nil {
 		return nil, err
 	}
 
@@ -288,11 +289,11 @@ func (s *streamReplaySendSide) checkSentChunks(finalize bool) error {
 
 		// We want to get the next chunk from the database and then see if it
 		// matches what we have in the buffer.
-		// If it doesn't, the function will fail with ErrMessageMismatch
+		// If it doesn't, the function will fail with ErrStreamMismatch
 		if nextChunk == nil || nextChunk.Sender != s.clientRole {
 			// No more chunks are expected
 			if bufLen != 0 {
-				return ErrMessageMismatch
+				return ErrStreamMismatch
 			}
 
 			break
@@ -309,14 +310,14 @@ func (s *streamReplaySendSide) checkSentChunks(finalize bool) error {
 		}()
 
 		if !bytes.Equal(bufferedChunk, []byte(nextChunk.Data)) {
-			return ErrMessageMismatch
+			return ErrStreamMismatch
 		}
 
 		if len(bufferedChunk) <= s.chunkSize && bufLen == 0 && finalize {
 			// This looks like the final chunk in the message
 
 			if !nextChunk.EndOfMessage {
-				return ErrMessageMismatch
+				return ErrStreamMismatch
 			}
 
 			if _, err := s.onNextChunkRequested(); err != nil {

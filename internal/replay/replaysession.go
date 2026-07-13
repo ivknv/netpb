@@ -214,7 +214,7 @@ func (s *ReplaySession) IsDone() bool {
 // columns in the database.
 //
 // Possible errors:
-//   - [ErrNoMatchingMessage] when session is already done
+//   - [ErrNoMatchingStream] when session is already done
 //   - any other context error
 //
 // On success, returns a new [StreamReplay] instance.
@@ -238,7 +238,7 @@ func (s *ReplaySession) BeginStream(
 	}
 
 	if s.done {
-		return nil, fmt.Errorf("%w: session is already done", ErrNoMatchingMessage)
+		return nil, fmt.Errorf("%w: session is already done", ErrNoMatchingStream)
 	}
 
 	c := newStreamReplay(s, streamReplayID, clientRole, serverRole)
@@ -459,13 +459,8 @@ func (s *ReplaySession) setDone() {
 	s.logger.Info("Replay session is done")
 }
 
-func (s *ReplaySession) makeStreamContentMatcher(sender string, receiver string) *StreamContentMatcher {
-	return NewStreamContentMatcher(
-		sender,
-		receiver,
-		s.playbook.ChunkSize,
-		s.matchStreamByContent,
-	)
+func (s *ReplaySession) makeStreamContentMatcher() *StreamContentMatcher {
+	return NewStreamContentMatcher(s.playbook.ChunkSize, s.matchStreamByContent)
 }
 
 func (s *ReplaySession) matchByDirection(sig database.DirectionSignature) (*database.Chunk, error) {
@@ -515,7 +510,7 @@ func (s *ReplaySession) matchByDirection(sig database.DirectionSignature) (*data
 		"Receiver", sig.Receiver,
 	)
 
-	return nil, ErrNoMatchingMessage
+	return nil, ErrNoMatchingStream
 }
 
 func (s *ReplaySession) matchByPeerNames(sig database.PeerSignature) (*database.Chunk, error) {
@@ -565,7 +560,7 @@ func (s *ReplaySession) matchByPeerNames(sig database.PeerSignature) (*database.
 		"Peer2", sig.Peer2,
 	)
 
-	return nil, ErrNoMatchingMessage
+	return nil, ErrNoMatchingStream
 }
 
 func (s *ReplaySession) matchStreamByContent(sig database.ContentSignature) (*database.Chunk, error) {
