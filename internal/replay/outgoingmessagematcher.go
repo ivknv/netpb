@@ -31,6 +31,8 @@ type OutgoingMessageMatcher struct {
 
 	buffer        bytes.Buffer
 	matchingChunk *database.Chunk
+	sender string
+	receiver string
 	signature     database.OutgoingMessageSignature
 }
 
@@ -49,10 +51,8 @@ func NewOutgoingMessageMatcher(
 		matchFunc: matchFunc,
 		chunkSize: chunkSize,
 		hasher:    hasher.NewChunkHasher(),
-		signature: database.OutgoingMessageSignature{
-			Sender:   sender,
-			Receiver: receiver,
-		},
+		sender: sender,
+		receiver: receiver,
 	}
 }
 
@@ -105,14 +105,19 @@ func (m *OutgoingMessageMatcher) Write(data []byte) (n int, err error) {
 }
 
 func (m *OutgoingMessageMatcher) hashAndMatch(endOfMsg bool) (bool, error) {
+	if m.buffer.Len() > m.chunkSize || (m.buffer.Len() < m.chunkSize && !endOfMsg) {
+		panic(errors.New("invalid chunk size in OutgoingMessageMatcher.hashAndMatch()"))
+	}
+
 	m.hasher.Write(database.Chunk{
 		ChunkNumber:  m.currentChunkNumber,
-		Sender:       m.signature.Sender,
-		Receiver:     m.signature.Receiver,
-		Data:         string(m.buffer.Bytes()),
+		Sender:       m.sender,
+		Receiver:     m.receiver,
+		Data:         m.buffer.String(),
 		EndOfMessage: endOfMsg,
 	})
-	m.updateSignature(endOfMsg)
+
+	m.signature.HashSoFar = hex.EncodeToString(m.hasher.Sum(nil))
 	m.buffer.Reset()
 
 	err := m.Match()
@@ -171,16 +176,6 @@ func (m *OutgoingMessageMatcher) Match() error {
 	m.matchingChunk = chunk
 
 	return nil
-}
-
-func (m *OutgoingMessageMatcher) updateSignature(eof bool) {
-	if m.buffer.Len() > m.chunkSize || (m.buffer.Len() < m.chunkSize && !eof) {
-		panic(errors.New("invalid chunk size in OutgoingMessageMatcher.Match()"))
-	}
-
-	m.signature.ChunkNumber = m.currentChunkNumber
-	m.signature.HashSoFar = hex.EncodeToString(m.hasher.Sum(nil))
-	m.signature.EndOfMessage = eof
 }
 
 // Returns the signature that can be used for running a database query.

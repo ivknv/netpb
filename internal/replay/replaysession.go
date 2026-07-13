@@ -587,11 +587,7 @@ func (s *ReplaySession) matchOutgoingMsg(sig database.OutgoingMessageSignature) 
 		"Matching an outgoing message",
 		"MinSequenceNumber", sig.MinSequenceNumber,
 		"MinStreamID", sig.MinStreamID,
-		"Sender", sig.Sender,
-		"Receiver", sig.Receiver,
-		"ChunkNumber", sig.ChunkNumber,
 		"HashSoFar", sig.HashSoFar,
-		"EndOfMessage", sig.EndOfMessage,
 	)
 
 	result, err := s.playbook.UseTx(func(tx *database.PlaybookTx) (any, error) {
@@ -608,11 +604,7 @@ func (s *ReplaySession) matchOutgoingMsg(sig database.OutgoingMessageSignature) 
 			"Found a matching outgoing message",
 			"MinSequenceNumber", sig.MinSequenceNumber,
 			"MinStreamID", sig.MinStreamID,
-			"Sender", sig.Sender,
-			"Receiver", sig.Receiver,
-			"ChunkNumber", sig.ChunkNumber,
 			"HashSoFar", sig.HashSoFar,
-			"EndOfMessage", sig.EndOfMessage,
 			"SequenceNumber", chunk.SequenceNumber,
 			"StreamID", chunk.StreamID,
 			"MsgID", chunk.MsgID,
@@ -623,11 +615,7 @@ func (s *ReplaySession) matchOutgoingMsg(sig database.OutgoingMessageSignature) 
 			"err", err,
 			"MinSequenceNumber", sig.MinSequenceNumber,
 			"MinStreamID", sig.MinStreamID,
-			"Sender", sig.Sender,
-			"Receiver", sig.Receiver,
-			"ChunkNumber", sig.ChunkNumber,
 			"HashSoFar", sig.HashSoFar,
-			"EndOfMessage", sig.EndOfMessage,
 		)
 	}
 

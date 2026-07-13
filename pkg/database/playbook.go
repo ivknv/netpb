@@ -102,16 +102,10 @@ func (c Chunk) Equal(other Chunk) bool {
 
 // [OutgoingMessageSignature] is a query used to match an outgoing message
 // (from protocol's agent perspective) against recorded chunks during replay.
-// The signature combines the chunk number, sender/receiver roles, and the
-// rolling hash of the data accumulated so far.
 type OutgoingMessageSignature struct {
 	MinSequenceNumber int64  // Minimum sequence number to match
 	MinStreamID       int64  // Minimum stream ID to match
-	ChunkNumber       int64  // Exact chunk number to match
-	Sender            string // Exact sender string to match
-	Receiver          string // Exact receiver string to match
 	HashSoFar         string // Hex-encoded rolling hash up to the current chunk to match
-	EndOfMessage      bool   // True if matched chunk must be final in the message
 }
 
 // [IncomingMessageSignature] is a query used to match an incoming messages
@@ -489,12 +483,7 @@ func (d *Playbook) create(ctx context.Context) error {
 	CREATE INDEX IF NOT EXISTS stream_index ON chunks(streamid ASC, seqnum ASC);
 	CREATE INDEX IF NOT EXISTS message_index ON chunks(msgid ASC, seqnum ASC);
 	CREATE INDEX IF NOT EXISTS send_signature_index ON chunks(
-		msgnum ASC,
-		endofmsg,
 		hash,
-		chunknum ASC,
-		sender,
-		receiver,
 		seqnum ASC,
 		streamid ASC
 	);
@@ -593,10 +582,10 @@ func (tx *PlaybookTx) GetMinMessageLength(ctx context.Context, signature MinMess
 }
 
 // Queries the database for a recorded chunk matching the given outgoing
-// message signature. It searches stream-starting messages (msgnum = 0)
-// by chunk number, sender/receiver roles, and rolling hash. It also filters by
-// minimum sequence number and minimum stream ID. Results are sorted by
-// sequence number in ascending order.
+// message signature. It searches chunks with matching rolling hash that
+// represents stream state at that chunk. It also filters by minimum sequence
+// number and minimum stream ID. Results are sorted by sequence number in
+// ascending order.
 //
 // When [OutgoingMessageSignature.EndOfMessage] is true, the first match is returned
 // immediately. Otherwise, if more than one chunk matches,
@@ -615,14 +604,7 @@ func (tx *PlaybookTx) MatchByOutgoingMsgSig(ctx context.Context, signature Outgo
 	var firstCandidateMsgHash string
 
 	for rows.Next() {
-		candidate := Chunk{
-			Sender:       signature.Sender,
-			Receiver:     signature.Receiver,
-			ChunkNumber:  signature.ChunkNumber,
-			HashSoFar:    signature.HashSoFar,
-			EndOfMessage: signature.EndOfMessage,
-			MsgNumber:    0,
-		}
+		candidate := Chunk{HashSoFar: signature.HashSoFar}
 
 		var candidateMsgHash string
 
@@ -639,7 +621,7 @@ func (tx *PlaybookTx) MatchByOutgoingMsgSig(ctx context.Context, signature Outgo
 			firstCandidate = &candidate
 			firstCandidateMsgHash = candidateMsgHash
 
-			if signature.EndOfMessage {
+			if candidate.EndOfMessage {
 				break
 			}
 		} else {

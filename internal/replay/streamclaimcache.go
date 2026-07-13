@@ -73,21 +73,15 @@ const (
 type signatureKey struct {
 	Type signatureType
 
-	ChunkNumber  int64
 	Peer1        string
 	Peer2        string
 	HashSoFar    string
-	EndOfMessage bool
 }
 
 func convertOutgoingMsgSigToKey(sendSig database.OutgoingMessageSignature) signatureKey {
 	return signatureKey{
 		Type:         signatureTypeSend,
-		ChunkNumber:  sendSig.ChunkNumber,
-		Peer1:        sendSig.Sender,
-		Peer2:        sendSig.Receiver,
 		HashSoFar:    sendSig.HashSoFar,
-		EndOfMessage: sendSig.EndOfMessage,
 	}
 }
 

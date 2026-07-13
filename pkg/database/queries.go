@@ -209,17 +209,9 @@ type identifyOutgoingMsgBySigQuery struct{ queryBase }
 
 func (q *identifyOutgoingMsgBySigQuery) Prepare(ctx context.Context, db *sql.DB) error {
 	return q.queryBase.Prepare(ctx, db, `
-	SELECT seqnum, streamid, msgid, data, endofstream, msghash
+	SELECT seqnum, streamid, msgid, chunknum, sender, receiver, data, endofmsg, msgnum, endofstream, msghash
 	FROM chunks
-	WHERE
-		seqnum>=?1   AND
-		streamid>=?2 AND
-		chunknum=?3  AND
-		sender=?4    AND
-		receiver=?5  AND
-		hash=?6      AND
-		endofmsg=?7  AND
-		msgnum=0
+	WHERE seqnum>=?1 AND streamid>=?2 AND hash=?3
 	ORDER BY seqnum ASC;
 	`)
 }
@@ -228,11 +220,7 @@ func (q *identifyOutgoingMsgBySigQuery) Query(ctx context.Context, tx *sql.Tx, s
 	return q.Stmt(ctx, tx).QueryContext(ctx,
 		sig.MinSequenceNumber,
 		sig.MinStreamID,
-		sig.ChunkNumber,
-		sig.Sender,
-		sig.Receiver,
 		sig.HashSoFar,
-		sig.EndOfMessage,
 	)
 }
 
@@ -241,7 +229,12 @@ func (q *identifyOutgoingMsgBySigQuery) ScanRows(rows *sql.Rows, chunk *Chunk, m
 		&chunk.SequenceNumber,
 		&chunk.StreamID,
 		&chunk.MsgID,
+		&chunk.ChunkNumber,
+		&chunk.Sender,
+		&chunk.Receiver,
 		&chunk.Data,
+		&chunk.EndOfMessage,
+		&chunk.MsgNumber,
 		&chunk.EndOfStream,
 		msgHash,
 	)
