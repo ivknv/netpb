@@ -1,7 +1,6 @@
 package database
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -55,7 +54,6 @@ type Playbook struct {
 // [PlaybookTx] is not safe for concurrent use.
 type PlaybookTx struct {
 	pb *Playbook
-
 	tx *sql.Tx
 }
 
@@ -72,7 +70,7 @@ type Chunk struct {
 	ChunkNumber    int64  // Zero-based index within the message
 	Sender         string // String that identifies the sender peer of this chunk/message
 	Receiver       string // String that identifies the receiver peer of this chunk/message
-	Data           []byte // Data that is carried by the chunk
+	Data           string // Data that is carried by the chunk
 	HashSoFar      string // hex-encoded 128-bit rolling hash of all data up to this chunk
 	EndOfMessage   bool   // True if this is the last chunk in the message
 	MsgNumber      int64  // Message index within the stream
@@ -95,7 +93,7 @@ func (c Chunk) Equal(other Chunk) bool {
 		c.ChunkNumber == other.ChunkNumber &&
 		c.Sender == other.Sender &&
 		c.Receiver == other.Receiver &&
-		bytes.Equal(c.Data, other.Data) &&
+		c.Data == other.Data &&
 		c.HashSoFar == other.HashSoFar &&
 		c.EndOfMessage == other.EndOfMessage &&
 		c.EndOfStream == other.EndOfStream &&

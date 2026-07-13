@@ -33,7 +33,7 @@ func makeStream(sender, receiver string, segments []streamSegment) []database.Ch
 			ChunkNumber:  int64(i),
 			Sender:       sender,
 			Receiver:     receiver,
-			Data:         []byte(seg.data),
+			Data:         seg.data,
 			EndOfMessage: seg.endOfMessage,
 		})
 	}
@@ -94,9 +94,9 @@ func TestChunkHasherDifferentMetadataChangesHash(t *testing.T) {
 	baseHash := hashChunks(base)
 
 	mutations := []database.Chunk{
-		{Sender: "server", Receiver: "server", Data: []byte("final data"), EndOfMessage: true},
-		{Sender: "client", Receiver: "client", Data: []byte("final data"), EndOfMessage: true},
-		{Sender: "client", Receiver: "server", ChunkNumber: 3, Data: []byte("final data"), EndOfMessage: false},
+		{Sender: "server", Receiver: "server", Data: "final data", EndOfMessage: true},
+		{Sender: "client", Receiver: "client", Data: "final data", EndOfMessage: true},
+		{Sender: "client", Receiver: "server", ChunkNumber: 3, Data: "final data", EndOfMessage: false},
 	}
 
 	for i, mutated := range mutations {

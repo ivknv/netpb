@@ -26,7 +26,7 @@ func (h *ChunkHasher) Write(chunk database.Chunk) {
 	h.writeString(chunk.Sender)
 	h.writeString(chunk.Receiver)
 	h.writeInt32(int32(chunk.ChunkNumber))
-	h.writeBytes(chunk.Data)
+	h.writeString(chunk.Data)
 	h.writeBool(chunk.EndOfMessage)
 }
 
@@ -49,10 +49,6 @@ func (h *ChunkHasher) writeBool(b bool) {
 }
 
 func (h *ChunkHasher) writeString(s string) {
-	h.writeBytes([]byte(s))
-}
-
-func (h *ChunkHasher) writeBytes(b []byte) {
-	h.writeInt32(int32(len(b)))
-	_, _ = h.hasher.Write(b)
+	h.writeInt32(int32(len(s)))
+	_, _ = h.hasher.Write([]byte(s))
 }

@@ -1,8 +1,6 @@
 package record
 
 import (
-	"bytes"
-	"strings"
 	"testing"
 
 	"github.com/ivknv/netpb/internal/hasher"
@@ -16,8 +14,6 @@ type testMessageWriterOutput struct {
 
 func (o *testMessageWriterOutput) WriteChunk(chunk database.Chunk) error {
 	chunk.SequenceNumber = o.lastSequenceNumber + 1
-	chunk.Data = bytes.Clone(chunk.Data)
-	chunk.HashSoFar = strings.Clone(chunk.HashSoFar)
 
 	o.chunks = append(o.chunks, chunk)
 	o.lastSequenceNumber = chunk.SequenceNumber
@@ -56,7 +52,7 @@ func TestMessageWriter(t *testing.T) {
 					ChunkNumber:    0,
 					Sender:         "client",
 					Receiver:       "server",
-					Data:           []byte("some chu"),
+					Data:           "some chu",
 					HashSoFar:      "bd76fd71749004a019f37ce663ac66f1",
 					EndOfMessage:   false,
 					MsgNumber:      0,
@@ -68,7 +64,7 @@ func TestMessageWriter(t *testing.T) {
 					ChunkNumber:    1,
 					Sender:         "client",
 					Receiver:       "server",
-					Data:           []byte("nk of da"),
+					Data:           "nk of da",
 					HashSoFar:      "b9a135da406a8d9f0237ada65ad07824",
 					EndOfMessage:   false,
 					MsgNumber:      0,
@@ -80,7 +76,7 @@ func TestMessageWriter(t *testing.T) {
 					ChunkNumber:    2,
 					Sender:         "client",
 					Receiver:       "server",
-					Data:           []byte("taanothe"),
+					Data:           "taanothe",
 					HashSoFar:      "f43ba800f8ccfccc4a9f8cee9a802b7b",
 					EndOfMessage:   false,
 					MsgNumber:      0,
@@ -92,7 +88,7 @@ func TestMessageWriter(t *testing.T) {
 					ChunkNumber:    3,
 					Sender:         "client",
 					Receiver:       "server",
-					Data:           []byte("r chunk "),
+					Data:           "r chunk ",
 					HashSoFar:      "45fc851383e04ae361f5d783d7544071",
 					EndOfMessage:   false,
 					MsgNumber:      0,
@@ -104,7 +100,7 @@ func TestMessageWriter(t *testing.T) {
 					ChunkNumber:    4,
 					Sender:         "client",
 					Receiver:       "server",
-					Data:           []byte("of data"),
+					Data:           "of data",
 					HashSoFar:      "21b3787f381df0629b37dec62321ed05",
 					EndOfMessage:   true,
 					MsgNumber:      0,
@@ -130,7 +126,7 @@ func TestMessageWriter(t *testing.T) {
 					ChunkNumber:    0,
 					Sender:         "server",
 					Receiver:       "client",
-					Data:           []byte("example "),
+					Data:           "example ",
 					HashSoFar:      "1b9f4dcb5e4473ddfc9033c3d82b98fb",
 					EndOfMessage:   false,
 					MsgNumber:      0,
@@ -142,7 +138,7 @@ func TestMessageWriter(t *testing.T) {
 					ChunkNumber:    1,
 					Sender:         "server",
 					Receiver:       "client",
-					Data:           []byte("data1234"),
+					Data:           "data1234",
 					HashSoFar:      "11fd36aee43d8333005a7c5873c576a3",
 					EndOfMessage:   false,
 					MsgNumber:      0,
@@ -154,7 +150,7 @@ func TestMessageWriter(t *testing.T) {
 					ChunkNumber:    2,
 					Sender:         "server",
 					Receiver:       "client",
-					Data:           []byte("more dat"),
+					Data:           "more dat",
 					HashSoFar:      "56be27c6a2fdeae3841b411d15cf58d9",
 					EndOfMessage:   false,
 					MsgNumber:      0,
@@ -166,7 +162,7 @@ func TestMessageWriter(t *testing.T) {
 					ChunkNumber:    3,
 					Sender:         "server",
 					Receiver:       "client",
-					Data:           []byte("a"),
+					Data:           "a",
 					HashSoFar:      "ba95eb6708c306944bef670b9d833975",
 					EndOfMessage:   true,
 					MsgNumber:      0,

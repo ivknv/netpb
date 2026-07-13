@@ -308,7 +308,7 @@ func (s *streamReplaySendSide) checkSentChunks(finalize bool) error {
 			return bufferedChunk, bufLen
 		}()
 
-		if !bytes.Equal(bufferedChunk, nextChunk.Data) {
+		if !bytes.Equal(bufferedChunk, []byte(nextChunk.Data)) {
 			return ErrMessageMismatch
 		}
 

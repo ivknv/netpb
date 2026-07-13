@@ -28,7 +28,7 @@ func (q *addChunkQuery) Exec(ctx context.Context, tx *sql.Tx, chunk Chunk) error
 		chunk.ChunkNumber,
 		chunk.Sender,
 		chunk.Receiver,
-		chunk.Data,
+		[]byte(chunk.Data),
 		chunk.HashSoFar,
 		chunk.EndOfMessage,
 		chunk.MsgNumber,

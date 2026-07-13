@@ -125,10 +125,11 @@ func (w *MessageWriter) flush(endOfMsg bool) error {
 		ChunkNumber:  chunkNumber,
 		Sender:       w.msgHeaders.Sender,
 		Receiver:     w.msgHeaders.Receiver,
-		Data:         w.buffer.Bytes(),
+		Data:         string(w.buffer.Bytes()),
 		EndOfMessage: endOfMsg,
 		MsgNumber:    w.msgHeaders.MsgNumber,
 	}
+	w.buffer.Reset()
 
 	w.hasher.Write(chunk)
 	chunk.HashSoFar = hex.EncodeToString(w.hasher.Sum(nil))
@@ -138,7 +139,6 @@ func (w *MessageWriter) flush(endOfMsg bool) error {
 		return err
 	}
 
-	w.buffer.Reset()
 	w.lastChunkNumber = chunkNumber
 
 	return nil

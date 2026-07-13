@@ -109,7 +109,7 @@ func (m *OutgoingMessageMatcher) hashAndMatch(endOfMsg bool) (bool, error) {
 		ChunkNumber:  m.currentChunkNumber,
 		Sender:       m.signature.Sender,
 		Receiver:     m.signature.Receiver,
-		Data:         m.buffer.Bytes(),
+		Data:         string(m.buffer.Bytes()),
 		EndOfMessage: endOfMsg,
 	})
 	m.updateSignature(endOfMsg)

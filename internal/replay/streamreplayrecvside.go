@@ -144,7 +144,7 @@ func (r *streamReplayRecvSide) AcceptChunk(chunk *database.Chunk) {
 	r.currentChunk = chunk
 
 	if chunk != nil && chunk.Receiver == r.clientRole {
-		_, _ = r.buf.Write(chunk.Data)
+		_, _ = r.buf.Write([]byte(chunk.Data))
 	}
 }
 

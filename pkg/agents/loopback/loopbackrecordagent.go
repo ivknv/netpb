@@ -197,7 +197,7 @@ func (c *streamRecordingHandle) mainloop() {
 				return
 			}
 
-			_, err := msgClient.Write(chunk.Data)
+			_, err := msgClient.Write([]byte(chunk.Data))
 			if err != nil {
 				cancel(&chunk, err)
 				return

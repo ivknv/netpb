@@ -222,7 +222,7 @@ func (c *streamReplayHandle) mainloop() {
 
 			switch direction {
 			case messageDirectionSend:
-				if _, err := streamClient.Write(chunk.Data); err != nil {
+				if _, err := streamClient.Write([]byte(chunk.Data)); err != nil {
 					cancel(&chunk, err)
 					return
 				}
@@ -241,7 +241,7 @@ func (c *streamReplayHandle) mainloop() {
 					return
 				}
 
-				if !bytes.Equal(buf[:n], chunk.Data) {
+				if !bytes.Equal(buf[:n], []byte(chunk.Data)) {
 					cancel(&chunk, fmt.Errorf("%w: received chunk doesn't match", client.ErrMismatch))
 					return
 				}
