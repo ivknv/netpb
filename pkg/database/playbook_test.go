@@ -211,16 +211,16 @@ func TestPlaybook(t *testing.T) {
 
 		tests := []struct {
 			name                   string
-			sendSignature          *OutgoingMessageSignature
-			recvSignature          *IncomingMessageSignature
-			anySignature           *AnyMessageSignature
+			sendSignature          *ContentSignature
+			recvSignature          *DirectionSignature
+			anySignature           *PeerSignature
 			expectedMsgID          int64
 			expectedSequenceNumber int64
 			expectedError          error
 		}{
 			{
 				name: "Ambiguous message",
-				sendSignature: &OutgoingMessageSignature{
+				sendSignature: &ContentSignature{
 					MinSequenceNumber: 1,
 					HashSoFar:         "00000000000000000000000000000000",
 				},
@@ -230,7 +230,7 @@ func TestPlaybook(t *testing.T) {
 			},
 			{
 				name: "Message 1",
-				sendSignature: &OutgoingMessageSignature{
+				sendSignature: &ContentSignature{
 					MinSequenceNumber: 1,
 					HashSoFar:         "00000000000000000000000000000001",
 				},
@@ -240,7 +240,7 @@ func TestPlaybook(t *testing.T) {
 			},
 			{
 				name: "Message 2",
-				sendSignature: &OutgoingMessageSignature{
+				sendSignature: &ContentSignature{
 					MinSequenceNumber: 1,
 					HashSoFar:         "00000000000000000000000000000002",
 				},
@@ -250,7 +250,7 @@ func TestPlaybook(t *testing.T) {
 			},
 			{
 				name: "Non-existent outgoing message",
-				sendSignature: &OutgoingMessageSignature{
+				sendSignature: &ContentSignature{
 					MinSequenceNumber: 1,
 					HashSoFar:         "99999999999999999999999999999999",
 				},
@@ -260,7 +260,7 @@ func TestPlaybook(t *testing.T) {
 			},
 			{
 				name: "Incoming message 1",
-				recvSignature: &IncomingMessageSignature{
+				recvSignature: &DirectionSignature{
 					MinSequenceNumber: 1,
 					Sender:            "client",
 					Receiver:          "server",
@@ -271,7 +271,7 @@ func TestPlaybook(t *testing.T) {
 			},
 			{
 				name: "Incoming message 2",
-				recvSignature: &IncomingMessageSignature{
+				recvSignature: &DirectionSignature{
 					MinSequenceNumber: 2,
 					Sender:            "client",
 					Receiver:          "server",
@@ -282,7 +282,7 @@ func TestPlaybook(t *testing.T) {
 			},
 			{
 				name: "Non-existent incoming message",
-				recvSignature: &IncomingMessageSignature{
+				recvSignature: &DirectionSignature{
 					MinSequenceNumber: 1,
 					Sender:            "1234",
 					Receiver:          "5678",
@@ -293,11 +293,11 @@ func TestPlaybook(t *testing.T) {
 			},
 			{
 				name: "Match by roles (message 1)",
-				anySignature: &AnyMessageSignature{
+				anySignature: &PeerSignature{
 					MinSequenceNumber: 1,
 					MinStreamID:       1,
-					AgentRole:         "client",
-					ServerRole:        "server",
+					Peer1:         "client",
+					Peer2:        "server",
 				},
 				expectedMsgID:          1,
 				expectedSequenceNumber: 1,
@@ -305,11 +305,11 @@ func TestPlaybook(t *testing.T) {
 			},
 			{
 				name: "Match by roles (message 2)",
-				anySignature: &AnyMessageSignature{
+				anySignature: &PeerSignature{
 					MinSequenceNumber: 2,
 					MinStreamID:       2,
-					AgentRole:         "client",
-					ServerRole:        "server",
+					Peer1:         "client",
+					Peer2:        "server",
 				},
 				expectedMsgID:          2,
 				expectedSequenceNumber: 3,
@@ -323,11 +323,11 @@ func TestPlaybook(t *testing.T) {
 				var err error
 
 				if test.sendSignature != nil {
-					chunk, err = tx.MatchByOutgoingMsgSig(context.Background(), *test.sendSignature)
+					chunk, err = tx.MatchByContent(context.Background(), *test.sendSignature)
 				} else if test.recvSignature != nil {
-					chunk, err = tx.MatchByIncomingMsgSig(context.Background(), *test.recvSignature)
+					chunk, err = tx.MatchByDirection(context.Background(), *test.recvSignature)
 				} else if test.anySignature != nil {
-					chunk, err = tx.MatchByRoles(context.Background(), *test.anySignature)
+					chunk, err = tx.MatchByPeerNames(context.Background(), *test.anySignature)
 				} else {
 					t.Fatal("Broken test")
 				}

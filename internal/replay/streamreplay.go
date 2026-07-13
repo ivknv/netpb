@@ -132,7 +132,7 @@ func (r *StreamReplay) GetCurrentMessageLength() (int64, error) {
 }
 
 // Prepares the stream for a matching an outgoing message. It creates a
-// [OutgoingMessageMatcher] that will match incoming data against recorded chunks
+// [StreamContentMatcher] that will match incoming data against recorded chunks
 // to identify the stream.
 //
 // Must be called before the first [StreamReplay.Write].
@@ -187,14 +187,14 @@ func (r *StreamReplay) BeginAny() error {
 		"serverRole", r.serverRole,
 	)
 
-	sig := database.AnyMessageSignature{
-		ServerRole: r.serverRole,
-		AgentRole:  r.clientRole,
+	sig := database.PeerSignature{
+		Peer2: r.serverRole,
+		Peer1:  r.clientRole,
 	}
 
 	var chunkSource *streamReplayChunkSource
 	for {
-		chunk, err := r.session.matchAnyMsg(sig)
+		chunk, err := r.session.matchByPeerNames(sig)
 		if err != nil {
 			return err
 		}

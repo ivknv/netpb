@@ -44,14 +44,14 @@ func (r *streamReplayRecvSide) Begin() error {
 		"serverRole", r.serverRole,
 	)
 
-	sig := database.IncomingMessageSignature{
+	sig := database.DirectionSignature{
 		Sender: r.serverRole,
 		Receiver: r.clientRole,
 	}
 
 	var chunkSource *streamReplayChunkSource
 	for chunkSource == nil {
-		chunk, err := r.session.matchIncomingMsg(sig)
+		chunk, err := r.session.matchByDirection(sig)
 		if err != nil {
 			return err
 		}

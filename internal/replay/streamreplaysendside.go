@@ -13,7 +13,7 @@ import (
 type streamReplaySendSide struct {
 	mutex       sync.Mutex
 	buf         *bytes.Buffer
-	sendMatcher *OutgoingMessageMatcher
+	sendMatcher *StreamContentMatcher
 	nextChunk   *database.Chunk
 
 	clientRole string
@@ -38,7 +38,7 @@ func (s *streamReplaySendSide) isActiveUnsafe() bool {
 }
 
 func (s *streamReplaySendSide) Begin() error {
-	matcher := s.session.makeOutgoingMessageMatcher(s.clientRole, s.serverRole)
+	matcher := s.session.makeStreamContentMatcher(s.clientRole, s.serverRole)
 
 	s.mutex.Lock()
 	s.sendMatcher = matcher

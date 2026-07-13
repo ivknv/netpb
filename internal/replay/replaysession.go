@@ -134,8 +134,8 @@ func (s *ReplaySession) Cancel(cause error) {
 // The signature is used for keeping track of the last claimed stream ID
 // per signature. This is used for reducing the number of database queries due
 // to claim loop retries in [StreamReplay]. It must be one of
-// [database.OutgoingMessageSignature], [database.IncomingMessageSignature], or
-// [database.AnyMessageSignature].
+// [database.ContentSignature], [database.DirectionSignature], or
+// [database.PeerSignature].
 func (s *ReplaySession) ClaimStream(signature any, chunk *database.Chunk) *streamReplayChunkSource {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
@@ -459,16 +459,16 @@ func (s *ReplaySession) setDone() {
 	s.logger.Info("Replay session is done")
 }
 
-func (s *ReplaySession) makeOutgoingMessageMatcher(sender string, receiver string) *OutgoingMessageMatcher {
-	return NewOutgoingMessageMatcher(
+func (s *ReplaySession) makeStreamContentMatcher(sender string, receiver string) *StreamContentMatcher {
+	return NewStreamContentMatcher(
 		sender,
 		receiver,
 		s.playbook.ChunkSize,
-		s.matchOutgoingMsg,
+		s.matchStreamByContent,
 	)
 }
 
-func (s *ReplaySession) matchIncomingMsg(sig database.IncomingMessageSignature) (*database.Chunk, error) {
+func (s *ReplaySession) matchByDirection(sig database.DirectionSignature) (*database.Chunk, error) {
 	func() {
 		s.mutex.Lock()
 		defer s.mutex.Unlock()
@@ -479,12 +479,12 @@ func (s *ReplaySession) matchIncomingMsg(sig database.IncomingMessageSignature) 
 		sig.MinStreamID = max(sig.MinStreamID, lastClaimedID+1)
 
 		if lastClaimedID > 0 && sig.MinStreamID == lastClaimedID+1 {
-			s.logger.Debug("matchIncomingMsg(): used claim cache", "minStreamID", sig.MinStreamID)
+			s.logger.Debug("matchByDirection(): used claim cache", "minStreamID", sig.MinStreamID)
 		}
 	}()
 
 	result, err := s.playbook.UseTx(func(tx *database.PlaybookTx) (any, error) {
-		return tx.MatchByIncomingMsgSig(s.Context(), sig)
+		return tx.MatchByDirection(s.Context(), sig)
 	})
 	if err != nil {
 		return nil, err
@@ -494,7 +494,7 @@ func (s *ReplaySession) matchIncomingMsg(sig database.IncomingMessageSignature) 
 
 	if chunk != nil {
 		s.logger.Debug(
-			"Found matching incoming message",
+			"Found matching stream based on direction",
 			"MinSequenceNumber", sig.MinSequenceNumber,
 			"MinStreamID", sig.MinStreamID,
 			"Sender", sig.Sender,
@@ -508,7 +508,7 @@ func (s *ReplaySession) matchIncomingMsg(sig database.IncomingMessageSignature) 
 	}
 
 	s.logger.Debug(
-		"No matching incoming message was found",
+		"No matching stream was found based on direction",
 		"MinSequenceNumber", sig.MinSequenceNumber,
 		"MinStreamID", sig.MinStreamID,
 		"Sender", sig.Sender,
@@ -518,7 +518,7 @@ func (s *ReplaySession) matchIncomingMsg(sig database.IncomingMessageSignature) 
 	return nil, ErrNoMatchingMessage
 }
 
-func (s *ReplaySession) matchAnyMsg(sig database.AnyMessageSignature) (*database.Chunk, error) {
+func (s *ReplaySession) matchByPeerNames(sig database.PeerSignature) (*database.Chunk, error) {
 	func() {
 		s.mutex.Lock()
 		defer s.mutex.Unlock()
@@ -529,12 +529,12 @@ func (s *ReplaySession) matchAnyMsg(sig database.AnyMessageSignature) (*database
 		sig.MinStreamID = max(sig.MinStreamID, lastClaimedID+1)
 
 		if lastClaimedID > 0 && sig.MinStreamID == lastClaimedID+1 {
-			s.logger.Debug("matchAnyMsg(): used claim cache", "minStreamID", sig.MinStreamID)
+			s.logger.Debug("matchByPeerNames(): used claim cache", "minStreamID", sig.MinStreamID)
 		}
 	}()
 
 	result, err := s.playbook.UseTx(func(tx *database.PlaybookTx) (any, error) {
-		return tx.MatchByRoles(s.Context(), sig)
+		return tx.MatchByPeerNames(s.Context(), sig)
 	})
 	if err != nil {
 		return nil, err
@@ -544,11 +544,11 @@ func (s *ReplaySession) matchAnyMsg(sig database.AnyMessageSignature) (*database
 
 	if chunk != nil {
 		s.logger.Debug(
-			"Found matching message",
+			"Found matching stream by peer names",
 			"MinSequenceNumber", sig.MinSequenceNumber,
 			"MinStreamID", sig.MinStreamID,
-			"ServerRole", sig.ServerRole,
-			"AgentRole", sig.AgentRole,
+			"Peer1", sig.Peer1,
+			"Peer2", sig.Peer2,
 			"SequenceNumber", chunk.SequenceNumber,
 			"StreamID", chunk.StreamID,
 			"MsgID", chunk.MsgID,
@@ -558,17 +558,17 @@ func (s *ReplaySession) matchAnyMsg(sig database.AnyMessageSignature) (*database
 	}
 
 	s.logger.Debug(
-		"No matching message was found",
+		"No matching stream found based on peer names",
 		"MinSequenceNumber", sig.MinSequenceNumber,
 		"MinStreamID", sig.MinStreamID,
-		"ServerRole", sig.ServerRole,
-		"AgentRole", sig.AgentRole,
+		"Peer1", sig.Peer1,
+		"Peer2", sig.Peer2,
 	)
 
 	return nil, ErrNoMatchingMessage
 }
 
-func (s *ReplaySession) matchOutgoingMsg(sig database.OutgoingMessageSignature) (*database.Chunk, error) {
+func (s *ReplaySession) matchStreamByContent(sig database.ContentSignature) (*database.Chunk, error) {
 	func() {
 		s.mutex.Lock()
 		defer s.mutex.Unlock()
@@ -579,19 +579,19 @@ func (s *ReplaySession) matchOutgoingMsg(sig database.OutgoingMessageSignature) 
 		sig.MinStreamID = max(sig.MinStreamID, lastClaimedID+1)
 
 		if lastClaimedID > 0 && sig.MinStreamID == lastClaimedID+1 {
-			s.logger.Debug("matchOutgoingMsg(): used claim cache", "minStreamID", sig.MinStreamID)
+			s.logger.Debug("matchStreamByContent(): used claim cache", "minStreamID", sig.MinStreamID)
 		}
 	}()
 
 	s.logger.Debug(
-		"Matching an outgoing message",
+		"Matching a stream by content",
 		"MinSequenceNumber", sig.MinSequenceNumber,
 		"MinStreamID", sig.MinStreamID,
 		"HashSoFar", sig.HashSoFar,
 	)
 
 	result, err := s.playbook.UseTx(func(tx *database.PlaybookTx) (any, error) {
-		return tx.MatchByOutgoingMsgSig(s.Context(), sig)
+		return tx.MatchByContent(s.Context(), sig)
 	})
 	if err != nil {
 		return nil, err
@@ -601,7 +601,7 @@ func (s *ReplaySession) matchOutgoingMsg(sig database.OutgoingMessageSignature) 
 
 	if chunk != nil {
 		s.logger.Debug(
-			"Found a matching outgoing message",
+			"Found a matching stream based on content",
 			"MinSequenceNumber", sig.MinSequenceNumber,
 			"MinStreamID", sig.MinStreamID,
 			"HashSoFar", sig.HashSoFar,
@@ -611,7 +611,7 @@ func (s *ReplaySession) matchOutgoingMsg(sig database.OutgoingMessageSignature) 
 		)
 	} else {
 		s.logger.Debug(
-			"Could not match outgoing message",
+			"Could not match stream based on content",
 			"err", err,
 			"MinSequenceNumber", sig.MinSequenceNumber,
 			"MinStreamID", sig.MinStreamID,

@@ -20,8 +20,8 @@ func newStreamClaimCache() streamReplayCache {
 }
 
 // Get the last claimed stream ID for the provided signature. The
-// signature must be one of [database.OutgoingMessageSignature],
-// [database.IncomingMessageSignature], or [database.AnyMessageSignature].
+// signature must be one of [database.ContentSignature],
+// [database.DirectionSignature], or [database.PeerSignature].
 //
 // If found in the cache, returns the last claimed stream ID.
 // If not found, returns 0.
@@ -29,12 +29,12 @@ func (c *streamReplayCache) GetLastClaimedID(signature any) int64 {
 	var key signatureKey
 
 	switch sig := signature.(type) {
-	case database.OutgoingMessageSignature:
-		key = convertOutgoingMsgSigToKey(sig)
-	case database.IncomingMessageSignature:
-		key = convertIncomingMsgSigToKey(sig)
-	case database.AnyMessageSignature:
-		key = convertAnyMsgSigToKey(sig)
+	case database.ContentSignature:
+		key = convertContentSigToKey(sig)
+	case database.DirectionSignature:
+		key = convertDirectionSigToKey(sig)
+	case database.PeerSignature:
+		key = convertPeerSigToKey(sig)
 	default:
 		panic(fmt.Errorf("invalid signature type: %T", signature))
 	}
@@ -43,18 +43,18 @@ func (c *streamReplayCache) GetLastClaimedID(signature any) int64 {
 }
 
 // Set the last claimed stream ID for the provided signature.  The
-// signature must be one of [database.OutgoingMessageSignature],
-// [database.IncomingMessageSignature], or [database.AnyMessageSignature].
+// signature must be one of [database.ContentSignature],
+// [database.DirectionSignature], or [database.PeerSignature].
 func (c *streamReplayCache) SetLastClaimedID(signature any, streamID int64) {
 	var key signatureKey
 
 	switch sig := signature.(type) {
-	case database.OutgoingMessageSignature:
-		key = convertOutgoingMsgSigToKey(sig)
-	case database.IncomingMessageSignature:
-		key = convertIncomingMsgSigToKey(sig)
-	case database.AnyMessageSignature:
-		key = convertAnyMsgSigToKey(sig)
+	case database.ContentSignature:
+		key = convertContentSigToKey(sig)
+	case database.DirectionSignature:
+		key = convertDirectionSigToKey(sig)
+	case database.PeerSignature:
+		key = convertPeerSigToKey(sig)
 	default:
 		panic(fmt.Errorf("invalid signature type: %T", signature))
 	}
@@ -73,19 +73,19 @@ const (
 type signatureKey struct {
 	Type signatureType
 
-	Peer1        string
-	Peer2        string
-	HashSoFar    string
+	Peer1     string
+	Peer2     string
+	HashSoFar string
 }
 
-func convertOutgoingMsgSigToKey(sendSig database.OutgoingMessageSignature) signatureKey {
+func convertContentSigToKey(sendSig database.ContentSignature) signatureKey {
 	return signatureKey{
-		Type:         signatureTypeSend,
-		HashSoFar:    sendSig.HashSoFar,
+		Type:      signatureTypeSend,
+		HashSoFar: sendSig.HashSoFar,
 	}
 }
 
-func convertIncomingMsgSigToKey(recvSig database.IncomingMessageSignature) signatureKey {
+func convertDirectionSigToKey(recvSig database.DirectionSignature) signatureKey {
 	return signatureKey{
 		Type:  signatureTypeRecv,
 		Peer1: recvSig.Sender,
@@ -93,10 +93,10 @@ func convertIncomingMsgSigToKey(recvSig database.IncomingMessageSignature) signa
 	}
 }
 
-func convertAnyMsgSigToKey(anySig database.AnyMessageSignature) signatureKey {
+func convertPeerSigToKey(anySig database.PeerSignature) signatureKey {
 	return signatureKey{
 		Type:  signatureTypeAny,
-		Peer1: anySig.AgentRole,
-		Peer2: anySig.ServerRole,
+		Peer1: anySig.Peer1,
+		Peer2: anySig.Peer2,
 	}
 }

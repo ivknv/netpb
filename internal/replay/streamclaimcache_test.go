@@ -9,7 +9,7 @@ import (
 func TestStreamClaimCache(t *testing.T) {
 	t.Run("set_and_get_send_signature", func(t *testing.T) {
 		cache := newStreamClaimCache()
-		sig := database.OutgoingMessageSignature{
+		sig := database.ContentSignature{
 			HashSoFar: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0",
 		}
 
@@ -21,7 +21,7 @@ func TestStreamClaimCache(t *testing.T) {
 
 	t.Run("set_and_get_recv_signature", func(t *testing.T) {
 		cache := newStreamClaimCache()
-		sig := database.IncomingMessageSignature{
+		sig := database.DirectionSignature{
 			Sender:   "server",
 			Receiver: "client",
 		}
@@ -34,9 +34,9 @@ func TestStreamClaimCache(t *testing.T) {
 
 	t.Run("set_and_get_any_signature", func(t *testing.T) {
 		cache := newStreamClaimCache()
-		sig := database.AnyMessageSignature{
-			AgentRole:  "producer",
-			ServerRole: "consumer",
+		sig := database.PeerSignature{
+			Peer1: "producer",
+			Peer2: "consumer",
 		}
 
 		cache.SetLastClaimedID(sig, 99)
@@ -47,7 +47,7 @@ func TestStreamClaimCache(t *testing.T) {
 
 	t.Run("overwrite_existing_key", func(t *testing.T) {
 		cache := newStreamClaimCache()
-		sig := database.OutgoingMessageSignature{
+		sig := database.ContentSignature{
 			HashSoFar: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0",
 		}
 
@@ -60,10 +60,10 @@ func TestStreamClaimCache(t *testing.T) {
 
 	t.Run("get_returns_0_for_unset_key", func(t *testing.T) {
 		cache := newStreamClaimCache()
-		setSig := database.OutgoingMessageSignature{
+		setSig := database.ContentSignature{
 			HashSoFar: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0",
 		}
-		querySig := database.OutgoingMessageSignature{
+		querySig := database.ContentSignature{
 			HashSoFar: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb0",
 		}
 
@@ -75,10 +75,10 @@ func TestStreamClaimCache(t *testing.T) {
 
 	t.Run("different_hashes_no_collision", func(t *testing.T) {
 		cache := newStreamClaimCache()
-		sigA := database.OutgoingMessageSignature{
+		sigA := database.ContentSignature{
 			HashSoFar: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0",
 		}
-		sigB := database.OutgoingMessageSignature{
+		sigB := database.ContentSignature{
 			HashSoFar: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb0",
 		}
 
@@ -90,10 +90,10 @@ func TestStreamClaimCache(t *testing.T) {
 
 	t.Run("send_vs_recv_isolation", func(t *testing.T) {
 		cache := newStreamClaimCache()
-		sendSig := database.OutgoingMessageSignature{
-			HashSoFar:    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0",
+		sendSig := database.ContentSignature{
+			HashSoFar: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0",
 		}
-		recvSig := database.IncomingMessageSignature{
+		recvSig := database.DirectionSignature{
 			Sender:   "client",
 			Receiver: "server",
 		}
@@ -106,13 +106,13 @@ func TestStreamClaimCache(t *testing.T) {
 
 	t.Run("recv_vs_any_isolation", func(t *testing.T) {
 		cache := newStreamClaimCache()
-		recvSig := database.IncomingMessageSignature{
+		recvSig := database.DirectionSignature{
 			Sender:   "client",
 			Receiver: "server",
 		}
-		anySig := database.AnyMessageSignature{
-			AgentRole:  "client",
-			ServerRole: "server",
+		anySig := database.PeerSignature{
+			Peer1: "client",
+			Peer2: "server",
 		}
 
 		cache.SetLastClaimedID(recvSig, 10)

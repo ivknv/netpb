@@ -33,19 +33,19 @@ type Playbook struct {
 
 	db *sql.DB
 
-	addChunkQuery                 addChunkQuery
-	backfillMsgHashQuery          backfillMsgHashQuery
-	getMessageLengthQuery         getMessageLengthQuery
-	getMinMessageLengthQuery      getMinMessageLengthQuery
-	getAllChunksQuery             getAllChunksQuery
-	backfillMessageInfoQuery      backfillMessageInfoQuery
-	indexStreamMessagesQuery      indexStreamMessagesQuery
-	endStreamQuery                endStreamQuery
-	identifyOutgoingMsgBySigQuery identifyOutgoingMsgBySigQuery
-	identifyIncomingMsgBySigQuery identifyIncomingMsgBySigQuery
-	identifyStreamByRolesQuery    identifyStreamByRolesQuery
-	getChunkQuery                 getChunkQuery
-	getChunkCountQuery            getChunkCountQuery
+	addChunkQuery                  addChunkQuery
+	backfillMsgHashQuery           backfillMsgHashQuery
+	getMessageLengthQuery          getMessageLengthQuery
+	getMinMessageLengthQuery       getMinMessageLengthQuery
+	getAllChunksQuery              getAllChunksQuery
+	backfillMessageInfoQuery       backfillMessageInfoQuery
+	indexStreamMessagesQuery       indexStreamMessagesQuery
+	endStreamQuery                 endStreamQuery
+	identifyStreamByContentQuery   identifyStreamByContentQuery
+	identifyStreamByDirectionQuery identifyStreamByDirectionQuery
+	identifyStreamByPeersQuery     identifyStreamByPeersQuery
+	getChunkQuery                  getChunkQuery
+	getChunkCountQuery             getChunkCountQuery
 }
 
 // [PlaybookTx] is a database transaction. All read and write operations
@@ -100,35 +100,34 @@ func (c Chunk) Equal(other Chunk) bool {
 		c.MsgNumber == other.MsgNumber
 }
 
-// [OutgoingMessageSignature] is a query used to match an outgoing message
-// (from protocol's agent perspective) against recorded chunks during replay.
-type OutgoingMessageSignature struct {
+// [ContentSignature] is a signature used to match streams based on the rolling
+// hash, which represents the stream's state at a particular point.
+type ContentSignature struct {
 	MinSequenceNumber int64  // Minimum sequence number to match
 	MinStreamID       int64  // Minimum stream ID to match
 	HashSoFar         string // Hex-encoded rolling hash up to the current chunk to match
 }
 
-// [IncomingMessageSignature] is a query used to match an incoming messages
-// against recorded chunks. Unlike [OutgoingMessageSignature], it matches by
-// roles only — no hash is needed because incoming messages are identified
-// by order, not content.
-type IncomingMessageSignature struct {
+// [DirectionSignature] is a signature used to match the next stream based on
+// sender and receiver columns. It does not take chunk content into account at
+// all.
+type DirectionSignature struct {
 	MinSequenceNumber int64  // Minimum sequence number to match
 	MinStreamID       int64  // Minimum stream ID to match
 	Sender            string // Exact sender string to match
 	Receiver          string // Exact receiver string to match
 }
 
-// [AnyMessageSignature] is a query used to match the next stream (or
-// rather its first message) based on roles. Unlike [IncomingMessageSignature],
-// this one can match either incoming or outgoing messages. This is useful in
-// cases when the protocol agent has no way of knowing of what the initial
-// direction of the stream is supposed to be.
-type AnyMessageSignature struct {
+// [PeerSignature] is a signature used to match the next stream based on peer
+// names. Unlike [DirectionSignature], this signature does not take into account
+// the direction of chunks. Either peer can be both sender or receiver. This is
+// useful in cases when the protocol agent has no way of knowing of what the
+// initial direction of the stream is supposed to be.
+type PeerSignature struct {
 	MinSequenceNumber int64  // Minimum sequence number to match
 	MinStreamID       int64  // Minimum stream ID to match
-	AgentRole         string // Agent's role
-	ServerRole        string // Server's role
+	Peer1             string // Peer 1
+	Peer2             string // Peer 2
 }
 
 // Signature to be used with [PlaybookTx.GetMinMessageLength].
@@ -272,15 +271,15 @@ func (d *Playbook) prepare(ctx context.Context) error {
 		return err
 	}
 
-	if err := d.identifyOutgoingMsgBySigQuery.Prepare(ctx, d.db); err != nil {
+	if err := d.identifyStreamByContentQuery.Prepare(ctx, d.db); err != nil {
 		return err
 	}
 
-	if err := d.identifyIncomingMsgBySigQuery.Prepare(ctx, d.db); err != nil {
+	if err := d.identifyStreamByDirectionQuery.Prepare(ctx, d.db); err != nil {
 		return err
 	}
 
-	if err := d.identifyStreamByRolesQuery.Prepare(ctx, d.db); err != nil {
+	if err := d.identifyStreamByPeersQuery.Prepare(ctx, d.db); err != nil {
 		return err
 	}
 
@@ -359,15 +358,15 @@ func (d *Playbook) closeQueries() error {
 		return err
 	}
 
-	if err := d.identifyOutgoingMsgBySigQuery.Close(); err != nil {
+	if err := d.identifyStreamByContentQuery.Close(); err != nil {
 		return err
 	}
 
-	if err := d.identifyIncomingMsgBySigQuery.Close(); err != nil {
+	if err := d.identifyStreamByDirectionQuery.Close(); err != nil {
 		return err
 	}
 
-	if err := d.identifyStreamByRolesQuery.Close(); err != nil {
+	if err := d.identifyStreamByPeersQuery.Close(); err != nil {
 		return err
 	}
 
@@ -581,20 +580,19 @@ func (tx *PlaybookTx) GetMinMessageLength(ctx context.Context, signature MinMess
 	return tx.pb.getMinMessageLengthQuery.One(ctx, tx.tx, signature)
 }
 
-// Queries the database for a recorded chunk matching the given outgoing
-// message signature. It searches chunks with matching rolling hash that
-// represents stream state at that chunk. It also filters by minimum sequence
-// number and minimum stream ID. Results are sorted by sequence number in
-// ascending order.
+// Queries the database for a recorded chunk matching the specified rolling
+// hash It searches chunks with matching rolling hash that represents stream
+// state at that chunk. It also filters by minimum sequence number and minimum
+// stream ID. Results are sorted by sequence number in ascending order.
 //
-// When [OutgoingMessageSignature.EndOfMessage] is true, the first match is returned
+// When [ContentSignature.EndOfMessage] is true, the first match is returned
 // immediately. Otherwise, if more than one chunk matches,
 // [ErrMessageIsAmbiguous] is returned.
 //
 // Returns the matched chunk on success or nil with no error if no match is
 // found.
-func (tx *PlaybookTx) MatchByOutgoingMsgSig(ctx context.Context, signature OutgoingMessageSignature) (*Chunk, error) {
-	rows, err := tx.pb.identifyOutgoingMsgBySigQuery.Query(ctx, tx.tx, signature)
+func (tx *PlaybookTx) MatchByContent(ctx context.Context, signature ContentSignature) (*Chunk, error) {
+	rows, err := tx.pb.identifyStreamByContentQuery.Query(ctx, tx.tx, signature)
 	if err != nil {
 		return nil, err
 	}
@@ -608,7 +606,7 @@ func (tx *PlaybookTx) MatchByOutgoingMsgSig(ctx context.Context, signature Outgo
 
 		var candidateMsgHash string
 
-		err := tx.pb.identifyOutgoingMsgBySigQuery.ScanRows(
+		err := tx.pb.identifyStreamByContentQuery.ScanRows(
 			rows,
 			&candidate,
 			&candidateMsgHash,
@@ -638,32 +636,31 @@ func (tx *PlaybookTx) MatchByOutgoingMsgSig(ctx context.Context, signature Outgo
 	return firstCandidate, nil
 }
 
-// Queries the database for the first incoming message matching the given
-// signature. Unlike outgoing message matching, incoming messages are
-// identified by role pair and sequence order rather than by content hash. Much
-// like [PlaybookTx.MatchByOutgoingMsgSig], it also looks only for
-// stream-starting messages.. It can also filter by minimum sequence
-// number and minimum stream ID. Results are sorted by sequence number
+// Queries the database for the first stream chunk matching the given
+// signature. In this case streams are identified by peer name pair and
+// sequence order rather than by content hash. It looks only for
+// stream-starting messages. It can also filter by minimum sequence number and
+// minimum stream ID. Results are sorted by sequence number in ascending
+// order.
+//
+// Returns the matched chunk on success. Returns nil with no error if no match
+// is found. Database errors may also be returned.
+func (tx *PlaybookTx) MatchByDirection(ctx context.Context, signature DirectionSignature) (*Chunk, error) {
+	return tx.pb.identifyStreamByDirectionQuery.One(ctx, tx.tx, signature)
+}
+
+// Queries the database for the first matching stream starting message based
+// on the specified peer names. The matching chunk's direction can be either
+// outgoing or incoming. This method is useful for cases when the protocol
+// agent doesn't have a way to tell what the initial direction of the stream is
+// supposed to be. Like the other Match* methods, it can also filter by minimum
+// sequence number and minimum stream ID. Results are sorted by sequence number
 // in ascending order.
 //
 // Returns the matched chunk on success. Returns nil with no error if no match
 // is found. Database errors may also be returned.
-func (tx *PlaybookTx) MatchByIncomingMsgSig(ctx context.Context, signature IncomingMessageSignature) (*Chunk, error) {
-	return tx.pb.identifyIncomingMsgBySigQuery.One(ctx, tx.tx, signature)
-}
-
-// Queries the database for the first matching stream starting message based
-// on the specified roles. The matching message can be either outgoing or
-// incoming. This method is useful for cases when the protocol agent doesn't
-// have a way to tell what the initial direction of the stream is
-// supposed to be. Like the other Match* methods, it can also filter by
-// minimum sequence number and minimum stream ID. Results are sorted by
-// sequence number in ascending order.
-//
-// Returns the matched chunk on success. Returns nil with no error if no match
-// is found. Database errors may also be returned.
-func (tx *PlaybookTx) MatchByRoles(ctx context.Context, signature AnyMessageSignature) (*Chunk, error) {
-	return tx.pb.identifyStreamByRolesQuery.One(ctx, tx.tx, signature)
+func (tx *PlaybookTx) MatchByPeerNames(ctx context.Context, signature PeerSignature) (*Chunk, error) {
+	return tx.pb.identifyStreamByPeersQuery.One(ctx, tx.tx, signature)
 }
 
 // Reads all chunks from the database in sequence order and sends them to the

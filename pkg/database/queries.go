@@ -205,9 +205,9 @@ func (q *endStreamQuery) Exec(ctx context.Context, tx *sql.Tx, streamID int64) e
 	return err
 }
 
-type identifyOutgoingMsgBySigQuery struct{ queryBase }
+type identifyStreamByContentQuery struct{ queryBase }
 
-func (q *identifyOutgoingMsgBySigQuery) Prepare(ctx context.Context, db *sql.DB) error {
+func (q *identifyStreamByContentQuery) Prepare(ctx context.Context, db *sql.DB) error {
 	return q.queryBase.Prepare(ctx, db, `
 	SELECT seqnum, streamid, msgid, chunknum, sender, receiver, data, endofmsg, msgnum, endofstream, msghash
 	FROM chunks
@@ -216,7 +216,7 @@ func (q *identifyOutgoingMsgBySigQuery) Prepare(ctx context.Context, db *sql.DB)
 	`)
 }
 
-func (q *identifyOutgoingMsgBySigQuery) Query(ctx context.Context, tx *sql.Tx, sig OutgoingMessageSignature) (*sql.Rows, error) {
+func (q *identifyStreamByContentQuery) Query(ctx context.Context, tx *sql.Tx, sig ContentSignature) (*sql.Rows, error) {
 	return q.Stmt(ctx, tx).QueryContext(ctx,
 		sig.MinSequenceNumber,
 		sig.MinStreamID,
@@ -224,7 +224,7 @@ func (q *identifyOutgoingMsgBySigQuery) Query(ctx context.Context, tx *sql.Tx, s
 	)
 }
 
-func (q *identifyOutgoingMsgBySigQuery) ScanRows(rows *sql.Rows, chunk *Chunk, msgHash *string) error {
+func (q *identifyStreamByContentQuery) ScanRows(rows *sql.Rows, chunk *Chunk, msgHash *string) error {
 	return rows.Scan(
 		&chunk.SequenceNumber,
 		&chunk.StreamID,
@@ -240,9 +240,9 @@ func (q *identifyOutgoingMsgBySigQuery) ScanRows(rows *sql.Rows, chunk *Chunk, m
 	)
 }
 
-type identifyIncomingMsgBySigQuery struct{ queryBase }
+type identifyStreamByDirectionQuery struct{ queryBase }
 
-func (q *identifyIncomingMsgBySigQuery) Prepare(ctx context.Context, db *sql.DB) error {
+func (q *identifyStreamByDirectionQuery) Prepare(ctx context.Context, db *sql.DB) error {
 	return q.queryBase.Prepare(ctx, db, `
 	SELECT seqnum, streamid, msgid, chunknum, data, hash, endofmsg, endofstream
 	FROM chunks
@@ -258,7 +258,7 @@ func (q *identifyIncomingMsgBySigQuery) Prepare(ctx context.Context, db *sql.DB)
 	`)
 }
 
-func (q *identifyIncomingMsgBySigQuery) One(ctx context.Context, tx *sql.Tx, sig IncomingMessageSignature) (*Chunk, error) {
+func (q *identifyStreamByDirectionQuery) One(ctx context.Context, tx *sql.Tx, sig DirectionSignature) (*Chunk, error) {
 	rows, err := q.Stmt(ctx, tx).QueryContext(ctx,
 		sig.MinSequenceNumber,
 		sig.MinStreamID,
@@ -300,9 +300,9 @@ func (q *identifyIncomingMsgBySigQuery) One(ctx context.Context, tx *sql.Tx, sig
 	return &chunk, nil
 }
 
-type identifyStreamByRolesQuery struct{ queryBase }
+type identifyStreamByPeersQuery struct{ queryBase }
 
-func (q *identifyStreamByRolesQuery) Prepare(ctx context.Context, db *sql.DB) error {
+func (q *identifyStreamByPeersQuery) Prepare(ctx context.Context, db *sql.DB) error {
 	return q.queryBase.Prepare(ctx, db, `
 	SELECT seqnum, streamid, msgid, chunknum, sender, receiver, data, hash, endofmsg, endofstream
 	FROM chunks
@@ -318,12 +318,12 @@ func (q *identifyStreamByRolesQuery) Prepare(ctx context.Context, db *sql.DB) er
 	`)
 }
 
-func (q *identifyStreamByRolesQuery) One(ctx context.Context, tx *sql.Tx, sig AnyMessageSignature) (*Chunk, error) {
+func (q *identifyStreamByPeersQuery) One(ctx context.Context, tx *sql.Tx, sig PeerSignature) (*Chunk, error) {
 	rows, err := q.Stmt(ctx, tx).QueryContext(ctx,
 		sig.MinSequenceNumber,
 		sig.MinStreamID,
-		sig.AgentRole,
-		sig.ServerRole,
+		sig.Peer1,
+		sig.Peer2,
 	)
 	if err != nil {
 		return nil, err
