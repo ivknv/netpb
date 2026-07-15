@@ -15,6 +15,9 @@ type streamRouter struct {
 	chunkSources       map[int64]*streamReplayChunkSource
 	streamReplays      map[int64]*StreamReplay
 
+	// Mapping of stream replay ID -> stream ID
+	routingTable map[int64]int64
+
 	streamClaimCache *streamClaimCache
 
 	ctx    context.Context
@@ -29,6 +32,7 @@ func newStreamRouter(
 	return &streamRouter{
 		chunkSources:     make(map[int64]*streamReplayChunkSource),
 		streamReplays:    make(map[int64]*StreamReplay),
+		routingTable:     make(map[int64]int64),
 		streamClaimCache: claimCache,
 		ctx:              ctx,
 		logger:           logger,
@@ -53,15 +57,15 @@ func (r *streamRouter) GetLastClaimedID(signature any) int64 {
 }
 
 // Claim a chunk channel for a stream associated with the passed chunk. Each
-// stream's channel can be claimed only once. If successful, returns the
-// chunk channel. If the channel has already been claimed, returns nil.
+// stream's channel can be claimed only once. If successful, returns true. If
+// the channel has already been claimed, returns false.
 //
 // The signature is used for keeping track of the last claimed stream ID
 // per signature. This is used for reducing the number of database queries due
 // to claim loop retries in [StreamReplay]. It must be one of
 // [database.ContentSignature], [database.DirectionSignature], or
 // [database.PeerSignature].
-func (r *streamRouter) ClaimStream(signature any, chunk *database.Chunk) *streamReplayChunkSource {
+func (r *streamRouter) ClaimStream(streamReplayID int64, signature any, chunk *database.Chunk) bool {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 
@@ -81,7 +85,7 @@ func (r *streamRouter) ClaimStream(signature any, chunk *database.Chunk) *stream
 			"sender", chunk.Sender,
 			"receiver", chunk.Receiver,
 		)
-		return nil
+		return false
 	}
 
 	r.logger.Debug(
@@ -93,9 +97,43 @@ func (r *streamRouter) ClaimStream(signature any, chunk *database.Chunk) *stream
 
 	chunkSource.setInUse()
 
+	r.routingTable[streamReplayID] = chunk.StreamID
 	r.streamClaimCache.IncreaseLastClaimedID(signature, chunk.StreamID)
 
-	return chunkSource
+	return true
+}
+
+func (r *streamRouter) SendChunk(chunk database.Chunk) error {
+	var chunkSource *streamReplayChunkSource
+	func() {
+		r.mutex.Lock()
+		defer r.mutex.Unlock()
+
+		chunkSource = r.getChunkSourceUnsafe(chunk.StreamID)
+	}()
+
+	select {
+	case chunkSource.ChunkChannel() <- chunk:
+	case <-r.ctx.Done():
+		return context.Cause(r.ctx)
+	}
+
+	return nil
+}
+
+func (r *streamRouter) RecvChunk(streamReplayID int64) (*database.Chunk, error) {
+	var streamID int64
+	var chunkSource *streamReplayChunkSource
+
+	func() {
+		r.mutex.Lock()
+		defer r.mutex.Unlock()
+
+		streamID = r.routingTable[streamReplayID]
+		chunkSource = r.getChunkSourceUnsafe(streamID)
+	}()
+
+	return chunkSource.GetNextChunk()
 }
 
 // Retrieve a [StreamReplay] instance that was previously created with
@@ -145,13 +183,6 @@ func (r *streamRouter) CleanupStreamReplays() {
 	}
 }
 
-func (r *streamRouter) GetChunkSource(streamID int64) *streamReplayChunkSource {
-	r.mutex.Lock()
-	defer r.mutex.Unlock()
-
-	return r.getChunkSourceUnsafe(streamID)
-}
-
 func (r *streamRouter) CloseAndDeleteChunkSource(streamID int64) {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
@@ -167,6 +198,7 @@ func (r *streamRouter) DeleteStreamReplay(streamReplayID int64) {
 	defer r.mutex.Unlock()
 
 	delete(r.streamReplays, streamReplayID)
+	delete(r.routingTable, streamReplayID)
 }
 
 func (r *streamRouter) getChunkSourceUnsafe(streamID int64) *streamReplayChunkSource {

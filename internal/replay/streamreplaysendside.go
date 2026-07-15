@@ -15,17 +15,17 @@ type streamReplaySendSide struct {
 	sendMatcher *StreamContentMatcher
 	nextChunk   *database.Chunk
 
-	clientRole string
-	serverRole string
-	chunkSize  int
-	logger     *slog.Logger
+	clientRole     string
+	serverRole     string
+	chunkSize      int
+	logger         *slog.Logger
+	streamReplayID int64
 
 	dispatcher *replayDispatcher
-	queries *replayQueries
-	router *streamRouter
+	queries    *replayQueries
+	router     *streamRouter
 
 	onNextChunkRequested func() (*database.Chunk, error)
-	onMatch              func(chunkSource *streamReplayChunkSource)
 }
 
 func (s *streamReplaySendSide) IsActive() bool {
@@ -95,9 +95,8 @@ func (s *streamReplaySendSide) writeMatchPhase(buf []byte) (int, *database.Chunk
 			return offset, nil, err
 		}
 
-		chunkSource := s.router.ClaimStream(matcher.Signature(), matcher.MatchingChunk())
-		if chunkSource != nil {
-			s.onMatch(chunkSource)
+		claimSuccess := s.router.ClaimStream(s.streamReplayID, matcher.Signature(), matcher.MatchingChunk())
+		if claimSuccess {
 			break
 		}
 
@@ -193,9 +192,8 @@ func (s *streamReplaySendSide) finalizeWriteMatchPhase() (*database.Chunk, error
 	}
 
 	for {
-		chunkCh := s.router.ClaimStream(matcher.Signature(), matcher.MatchingChunk())
-		if chunkCh != nil {
-			s.onMatch(chunkCh)
+		claimSuccess := s.router.ClaimStream(s.streamReplayID, matcher.Signature(), matcher.MatchingChunk())
+		if claimSuccess {
 			break
 		}
 

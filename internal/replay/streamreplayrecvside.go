@@ -10,8 +10,8 @@ import (
 )
 
 type streamReplayRecvSide struct {
-	mutex sync.Mutex
-	buf   *bytes.Buffer
+	mutex        sync.Mutex
+	buf          *bytes.Buffer
 	currentChunk *database.Chunk
 
 	// Flag that is used to help determine the direction after
@@ -19,17 +19,17 @@ type streamReplayRecvSide struct {
 	// the channel yet.
 	awaitingRecv bool
 
-	clientRole string
-	serverRole string
-	chunkSize  int
-	logger     *slog.Logger
+	clientRole     string
+	serverRole     string
+	chunkSize      int
+	logger         *slog.Logger
+	streamReplayID int64
 
 	dispatcher *replayDispatcher
-	queries *replayQueries
-	router *streamRouter
+	queries    *replayQueries
+	router     *streamRouter
 
 	onNextChunkRequested func() (*database.Chunk, error)
-	onMatch func(chunkSource *streamReplayChunkSource)
 }
 
 func (r *streamReplayRecvSide) IsActive() bool {
@@ -47,19 +47,19 @@ func (r *streamReplayRecvSide) Begin() error {
 	)
 
 	sig := database.DirectionSignature{
-		Sender: r.serverRole,
+		Sender:   r.serverRole,
 		Receiver: r.clientRole,
 	}
 
-	var chunkSource *streamReplayChunkSource
-	for chunkSource == nil {
+	claimSuccess := false
+	for !claimSuccess {
 		chunk, err := r.queries.MatchByDirection(sig)
 		if err != nil {
 			return err
 		}
 
-		chunkSource = r.router.ClaimStream(sig, chunk)
-		if chunkSource == nil {
+		claimSuccess = r.router.ClaimStream(r.streamReplayID, sig, chunk)
+		if !claimSuccess {
 			r.logger.Debug(
 				"Retrying incoming message match due to conflict (stream already claimed)",
 				"SequenceNumber", chunk.SequenceNumber,
@@ -77,7 +77,6 @@ func (r *streamReplayRecvSide) Begin() error {
 	}
 
 	r.OnPostMatchPhase()
-	r.onMatch(chunkSource)
 
 	return nil
 }

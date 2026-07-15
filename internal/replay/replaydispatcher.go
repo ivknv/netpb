@@ -131,18 +131,14 @@ func (d *replayDispatcher) DispatchLoop() {
 			d.sequenceNumber.Store(chunkOrError.Chunk.SequenceNumber)
 			d.queries.SetMinSequenceNumber(chunkOrError.Chunk.SequenceNumber)
 
-			chunkSource := d.router.GetChunkSource(chunkOrError.Chunk.StreamID)
-
 			// We reset the stall deadline every time there's progress in
 			// the replay session (every time there's chunk message). This
 			// works for both send and receive directions, since they both
 			// involve reading from the chunk channel.
 			d.stallDeadline.Heartbeat()
 
-			select {
-			case chunkSource.ChunkChannel() <- *chunkOrError.Chunk:
-			case <-d.ctx.Done():
-				d.logger.Info("Dispatch loop: context canceled", "cause", context.Cause(d.ctx))
+			if err := d.router.SendChunk(*chunkOrError.Chunk); err != nil {
+				// Context was canceled
 				return
 			}
 
@@ -163,7 +159,6 @@ func (d *replayDispatcher) DispatchLoop() {
 					return
 				}
 			case <-d.ctx.Done():
-				d.logger.Info("Dispatch loop: context canceled", "cause", context.Cause(d.ctx))
 				return
 			}
 

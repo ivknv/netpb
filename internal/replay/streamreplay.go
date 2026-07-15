@@ -55,7 +55,6 @@ type StreamReplay struct {
 	streamReplayID int64
 	clientRole     string
 	serverRole     string
-	chunkSource    atomic.Value
 	chunkSize      int
 	logger         *slog.Logger
 	started        atomic.Bool
@@ -83,29 +82,29 @@ func newStreamReplay(
 		logger:         logger,
 
 		sendSide: streamReplaySendSide{
-			buf:        bytes.NewBuffer(make([]byte, 0)),
-			clientRole: clientRole,
-			serverRole: serverRole,
-			chunkSize:  session.ChunkSize(),
-			logger:     logger.With("side", "send"),
-			router:     session.router,
-			dispatcher: session.dispatcher,
-			queries:    session.queries,
+			buf:            bytes.NewBuffer(make([]byte, 0)),
+			clientRole:     clientRole,
+			serverRole:     serverRole,
+			chunkSize:      session.ChunkSize(),
+			logger:         logger.With("side", "send"),
+			streamReplayID: streamReplayID,
+			router:         session.router,
+			dispatcher:     session.dispatcher,
+			queries:        session.queries,
 		},
 		recvSide: streamReplayRecvSide{
-			buf:        bytes.NewBuffer(make([]byte, 0)),
-			clientRole: clientRole,
-			serverRole: serverRole,
-			chunkSize:  session.ChunkSize(),
-			logger:     logger.With("side", "recv"),
-			router:     session.router,
-			dispatcher: session.dispatcher,
-			queries:    session.queries,
+			buf:            bytes.NewBuffer(make([]byte, 0)),
+			clientRole:     clientRole,
+			serverRole:     serverRole,
+			chunkSize:      session.ChunkSize(),
+			logger:         logger.With("side", "recv"),
+			streamReplayID: streamReplayID,
+			router:         session.router,
+			dispatcher:     session.dispatcher,
+			queries:        session.queries,
 		},
 	}
 
-	streamReplay.sendSide.onMatch = streamReplay.onMatch
-	streamReplay.recvSide.onMatch = streamReplay.onMatch
 	streamReplay.sendSide.onNextChunkRequested = streamReplay.onNextChunkRequested
 	streamReplay.recvSide.onNextChunkRequested = streamReplay.onNextChunkRequested
 
@@ -200,18 +199,16 @@ func (r *StreamReplay) BeginAny() error {
 		Peer1: r.clientRole,
 	}
 
-	var chunkSource *streamReplayChunkSource
 	for {
 		chunk, err := r.queries.MatchByPeerNames(sig)
 		if err != nil {
 			return err
 		}
 
-		chunkSource = r.router.ClaimStream(sig, chunk)
-
-		if chunkSource == nil {
+		claimSuccess := r.router.ClaimStream(r.streamReplayID, sig, chunk)
+		if !claimSuccess {
 			r.logger.Debug(
-				"Retrying any message match due to conflict (stream already claimed)",
+				"Retrying match based on peer names due to conflict (stream already claimed)",
 				"SequenceNumber", chunk.SequenceNumber,
 				"StreamID", chunk.StreamID,
 				"MsgID", chunk.MsgID,
@@ -224,8 +221,6 @@ func (r *StreamReplay) BeginAny() error {
 
 			sig.MinStreamID = chunk.StreamID + 1
 		} else {
-			r.onMatch(chunkSource)
-
 			if chunk.Sender == r.clientRole {
 				if err := r.sendSide.OnPostMatchPhase(chunk.SequenceNumber); err != nil {
 					return err
@@ -359,10 +354,6 @@ func (r *StreamReplay) autoClose() {
 	}
 }
 
-func (r *StreamReplay) onMatch(chunkSource *streamReplayChunkSource) {
-	r.chunkSource.Store(chunkSource)
-}
-
 func (r *StreamReplay) onNextChunkRequested() (*database.Chunk, error) {
 	r.logger.Debug("Next chunk requested")
 
@@ -377,12 +368,7 @@ func (r *StreamReplay) onNextChunkRequested() (*database.Chunk, error) {
 		return nil, err
 	}
 
-	var chunk *database.Chunk
-	var err error
-	if chunkSource := r.getChunkSource(); chunkSource != nil {
-		chunk, err = chunkSource.GetNextChunk()
-	}
-
+	chunk, err := r.router.RecvChunk(r.streamReplayID)
 	if err != nil {
 		return nil, err
 	}
@@ -392,13 +378,4 @@ func (r *StreamReplay) onNextChunkRequested() (*database.Chunk, error) {
 	r.recvSide.AcceptChunk(chunk)
 
 	return chunk, nil
-}
-
-func (r *StreamReplay) getChunkSource() *streamReplayChunkSource {
-	chunkSource := r.chunkSource.Load()
-	if chunkSource != nil {
-		return chunkSource.(*streamReplayChunkSource)
-	}
-
-	return nil
 }
