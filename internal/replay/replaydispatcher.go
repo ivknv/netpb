@@ -118,18 +118,19 @@ func (d *replayDispatcher) DispatchLoop() {
 				return
 			}
 
+			chunk := chunkOrError.Chunk
+
 			d.logger.Debug(
 				"Next chunk",
-				"SequenceNumber", chunkOrError.Chunk.SequenceNumber,
-				"StreamID", chunkOrError.Chunk.StreamID,
-				"MsgID", chunkOrError.Chunk.MsgID,
-				"ChunkNumber", chunkOrError.Chunk.ChunkNumber,
-				"Sender", chunkOrError.Chunk.Sender,
-				"Receiver", chunkOrError.Chunk.Receiver,
+				"SequenceNumber", chunk.SequenceNumber,
+				"StreamID", chunk.StreamID,
+				"MsgID", chunk.MsgID,
+				"ChunkNumber", chunk.ChunkNumber,
+				"Sender", chunk.Sender,
+				"Receiver", chunk.Receiver,
 			)
 
-			d.sequenceNumber.Store(chunkOrError.Chunk.SequenceNumber)
-			d.queries.SetMinSequenceNumber(chunkOrError.Chunk.SequenceNumber)
+			d.sequenceNumber.Store(chunk.SequenceNumber)
 
 			// We reset the stall deadline every time there's progress in
 			// the replay session (every time there's chunk message). This
@@ -137,22 +138,24 @@ func (d *replayDispatcher) DispatchLoop() {
 			// involve reading from the chunk channel.
 			d.stallDeadline.Heartbeat()
 
-			if err := d.router.SendChunk(*chunkOrError.Chunk); err != nil {
+			if err := d.router.SendChunk(*chunk); err != nil {
 				// Context was canceled
 				return
 			}
 
-			d.logger.Debug("Waiting for ACK", "sequenceNumber", chunkOrError.Chunk.SequenceNumber)
+			d.queries.SetMinSequenceNumber(chunk.SequenceNumber + 1)
+			d.router.SetMinSequenceNumber(chunk.SequenceNumber + 1)
+			d.logger.Debug("Waiting for ACK", "sequenceNumber", chunk.SequenceNumber)
 
 			select {
 			case ackSeqNum := <-d.ackCh:
 				d.logger.Debug("ACK", "sequenceNumber", ackSeqNum)
 
-				if ackSeqNum != chunkOrError.Chunk.SequenceNumber {
+				if ackSeqNum != chunk.SequenceNumber {
 					d.cancel(
 						fmt.Errorf(
 							"replay dispatch loop: got ACK for the wrong sequence number (expected %d, got %d)",
-							chunkOrError.Chunk.SequenceNumber,
+							chunk.SequenceNumber,
 							ackSeqNum,
 						),
 					)
@@ -162,8 +165,8 @@ func (d *replayDispatcher) DispatchLoop() {
 				return
 			}
 
-			if chunkOrError.Chunk.EndOfStream {
-				d.router.CloseAndDeleteChunkSource(chunkOrError.Chunk.StreamID)
+			if chunk.EndOfStream {
+				d.router.CloseAndDeleteChunkSource(chunk.StreamID)
 			}
 		}
 	}

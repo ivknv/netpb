@@ -15,6 +15,8 @@ type streamRouter struct {
 	chunkSources       map[int64]*streamReplayChunkSource
 	streamReplays      map[int64]*StreamReplay
 
+	minSequenceNumber atomic.Int64
+
 	// Mapping of stream replay ID -> stream ID
 	routingTable map[int64]int64
 
@@ -69,14 +71,31 @@ func (r *streamRouter) ClaimStream(streamReplayID int64, signature any, chunk *d
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 
-	chunkSource := r.getChunkSourceUnsafe(chunk.StreamID)
-
 	r.logger.Debug(
 		"Attempting to claim stream",
 		"streamID", chunk.StreamID,
 		"sender", chunk.Sender,
 		"receiver", chunk.Receiver,
 	)
+
+	// This guard protects against a race condition that could otherwise occur
+	// when attempting to claim an already stream. Without this, we could end
+	// up recreating a previously closed chunk source that would never receive
+	// any chunks.
+	minSequenceNumber := r.minSequenceNumber.Load()
+	if minSequenceNumber > chunk.SequenceNumber {
+		r.logger.Debug(
+			"Stream was/is being processed",
+			"minSequenceNumber", minSequenceNumber,
+			"sequenceNumber", chunk.SequenceNumber,
+			"streamID", chunk.StreamID,
+			"sender", chunk.Sender,
+			"receiver", chunk.Receiver,
+		)	
+		return false
+	}
+
+	chunkSource := r.getChunkSourceUnsafe(chunk.StreamID)
 
 	if chunkSource.IsInUse() {
 		r.logger.Debug(
@@ -199,6 +218,10 @@ func (r *streamRouter) DeleteStreamReplay(streamReplayID int64) {
 
 	delete(r.streamReplays, streamReplayID)
 	delete(r.routingTable, streamReplayID)
+}
+
+func (r *streamRouter) SetMinSequenceNumber(minSequenceNumber int64) {
+	r.minSequenceNumber.Store(minSequenceNumber)
 }
 
 func (r *streamRouter) getChunkSourceUnsafe(streamID int64) *streamReplayChunkSource {
