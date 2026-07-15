@@ -223,3 +223,11 @@ func (q *replayQueries) MinSequenceNumber() int64 {
 func (q *replayQueries) SetMinSequenceNumber(minSequenceNumber int64) {
 	q.minSequenceNumber.Store(minSequenceNumber)
 }
+
+func (q *replayQueries) GetChunkCount() (int64, error) {
+	count, err := q.playbook.UseTx(func(tx *database.PlaybookTx) (any, error) {
+		return tx.GetChunkCount(q.ctx)
+	})
+
+	return count.(int64), err
+}

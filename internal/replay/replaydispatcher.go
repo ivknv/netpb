@@ -15,6 +15,7 @@ type replayDispatcher struct {
 
 	done           atomic.Bool
 	sequenceNumber atomic.Int64
+	chunkCount int64
 
 	ctx      context.Context
 	cancel   context.CancelCauseFunc
@@ -58,6 +59,10 @@ func (d *replayDispatcher) StallDeadline() *StallDeadline {
 func (d *replayDispatcher) AckChunk(sequenceNumber int64) error {
 	select {
 	case d.ackCh <- sequenceNumber:
+		if sequenceNumber >= d.chunkCount {
+			d.setDone()
+		}
+
 		return nil
 	case <-d.ctx.Done():
 		return context.Cause(d.ctx)
@@ -86,6 +91,14 @@ func (d *replayDispatcher) DispatchLoop() {
 		d.logger.Info("Dispatch loop exited")
 	}()
 
+	chunkCount, err := d.queries.GetChunkCount()
+	if err != nil {
+		d.cancel(err)
+		return
+	}
+
+	d.chunkCount = chunkCount
+
 	chunkCh, err := d.queries.GetAllChunks()
 	if err != nil {
 		d.cancel(err)
@@ -99,7 +112,6 @@ func (d *replayDispatcher) DispatchLoop() {
 			return
 		case chunkOrError, ok := <-chunkCh:
 			if !ok {
-				d.setDone()
 				return
 			} else if chunkOrError.Err != nil {
 				d.cancel(chunkOrError.Err)
