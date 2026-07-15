@@ -2,7 +2,6 @@ package replay
 
 import (
 	"bytes"
-	"context"
 	"io"
 	"log/slog"
 	"sync"
@@ -24,7 +23,10 @@ type streamReplayRecvSide struct {
 	serverRole string
 	chunkSize  int
 	logger     *slog.Logger
-	session    *ReplaySession
+
+	dispatcher *replayDispatcher
+	queries *replayQueries
+	router *streamRouter
 
 	onNextChunkRequested func() (*database.Chunk, error)
 	onMatch func(chunkSource *streamReplayChunkSource)
@@ -51,12 +53,12 @@ func (r *streamReplayRecvSide) Begin() error {
 
 	var chunkSource *streamReplayChunkSource
 	for chunkSource == nil {
-		chunk, err := r.session.matchByDirection(sig)
+		chunk, err := r.queries.MatchByDirection(sig)
 		if err != nil {
 			return err
 		}
 
-		chunkSource = r.session.ClaimStream(sig, chunk)
+		chunkSource = r.router.ClaimStream(sig, chunk)
 		if chunkSource == nil {
 			r.logger.Debug(
 				"Retrying incoming message match due to conflict (stream already claimed)",
@@ -155,12 +157,7 @@ func (r *streamReplayRecvSide) AckChunk() error {
 	if lastChunk != nil && lastChunk.Receiver == r.clientRole {
 		r.logger.Debug("Sending ACK to ReplaySession", "sequenceNumber", lastChunk.SequenceNumber)
 
-		select {
-		case r.session.getAckChannel() <- lastChunk.SequenceNumber:
-			return nil
-		case <-r.session.Context().Done():
-			return context.Cause(r.session.Context())
-		}
+		return r.dispatcher.AckChunk(lastChunk.SequenceNumber)
 	}
 
 	return nil

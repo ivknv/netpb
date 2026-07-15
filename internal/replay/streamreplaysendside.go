@@ -2,7 +2,6 @@ package replay
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"log/slog"
 	"sync"
@@ -20,7 +19,10 @@ type streamReplaySendSide struct {
 	serverRole string
 	chunkSize  int
 	logger     *slog.Logger
-	session    *ReplaySession
+
+	dispatcher *replayDispatcher
+	queries *replayQueries
+	router *streamRouter
 
 	onNextChunkRequested func() (*database.Chunk, error)
 	onMatch              func(chunkSource *streamReplayChunkSource)
@@ -38,7 +40,7 @@ func (s *streamReplaySendSide) isActiveUnsafe() bool {
 }
 
 func (s *streamReplaySendSide) Begin() error {
-	matcher := s.session.makeStreamContentMatcher()
+	matcher := s.queries.MakeStreamContentMatcher()
 	matcher.StartMessage(s.clientRole, s.serverRole)
 
 	s.mutex.Lock()
@@ -93,7 +95,7 @@ func (s *streamReplaySendSide) writeMatchPhase(buf []byte) (int, *database.Chunk
 			return offset, nil, err
 		}
 
-		chunkSource := s.session.ClaimStream(matcher.Signature(), matcher.MatchingChunk())
+		chunkSource := s.router.ClaimStream(matcher.Signature(), matcher.MatchingChunk())
 		if chunkSource != nil {
 			s.onMatch(chunkSource)
 			break
@@ -191,7 +193,7 @@ func (s *streamReplaySendSide) finalizeWriteMatchPhase() (*database.Chunk, error
 	}
 
 	for {
-		chunkCh := s.session.ClaimStream(matcher.Signature(), matcher.MatchingChunk())
+		chunkCh := s.router.ClaimStream(matcher.Signature(), matcher.MatchingChunk())
 		if chunkCh != nil {
 			s.onMatch(chunkCh)
 			break
@@ -364,12 +366,7 @@ func (s *streamReplaySendSide) AckChunk() error {
 	if lastChunk != nil && lastChunk.Sender == s.clientRole {
 		s.logger.Debug("Sending ACK to ReplaySession", "sequenceNumber", lastChunk.SequenceNumber)
 
-		select {
-		case s.session.getAckChannel() <- lastChunk.SequenceNumber:
-			return nil
-		case <-s.session.Context().Done():
-			return context.Cause(s.session.Context())
-		}
+		return s.dispatcher.AckChunk(lastChunk.SequenceNumber)
 	}
 
 	return nil

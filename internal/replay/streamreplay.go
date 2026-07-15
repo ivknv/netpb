@@ -48,7 +48,10 @@ const (
 // Concurrent use of [StreamReplay] will likely cause replay errors but
 // is safe in terms of undefined behavior.
 type StreamReplay struct {
-	session        *ReplaySession
+	router     *streamRouter
+	dispatcher *replayDispatcher
+	queries    *replayQueries
+
 	streamReplayID int64
 	clientRole     string
 	serverRole     string
@@ -71,7 +74,8 @@ func newStreamReplay(
 	logger := session.logger.With("streamReplayID", streamReplayID)
 
 	streamReplay := StreamReplay{
-		session:        session,
+		router:         session.router,
+		dispatcher:     session.dispatcher,
 		streamReplayID: streamReplayID,
 		clientRole:     clientRole,
 		serverRole:     serverRole,
@@ -84,7 +88,9 @@ func newStreamReplay(
 			serverRole: serverRole,
 			chunkSize:  session.ChunkSize(),
 			logger:     logger.With("side", "send"),
-			session:    session,
+			router:     session.router,
+			dispatcher: session.dispatcher,
+			queries:    session.queries,
 		},
 		recvSide: streamReplayRecvSide{
 			buf:        bytes.NewBuffer(make([]byte, 0)),
@@ -92,7 +98,9 @@ func newStreamReplay(
 			serverRole: serverRole,
 			chunkSize:  session.ChunkSize(),
 			logger:     logger.With("side", "recv"),
-			session:    session,
+			router:     session.router,
+			dispatcher: session.dispatcher,
+			queries:    session.queries,
 		},
 	}
 
@@ -128,7 +136,7 @@ func (r *StreamReplay) GetCurrentMessageLength() (int64, error) {
 		return 0, nil
 	}
 
-	return r.session.getMessageLength(chunk.MsgID)
+	return r.queries.GetMessageLength(chunk.MsgID)
 }
 
 // Prepares the stream for a matching an outgoing message. It creates a
@@ -189,17 +197,17 @@ func (r *StreamReplay) BeginAny() error {
 
 	sig := database.PeerSignature{
 		Peer2: r.serverRole,
-		Peer1:  r.clientRole,
+		Peer1: r.clientRole,
 	}
 
 	var chunkSource *streamReplayChunkSource
 	for {
-		chunk, err := r.session.matchByPeerNames(sig)
+		chunk, err := r.queries.MatchByPeerNames(sig)
 		if err != nil {
 			return err
 		}
 
-		chunkSource = r.session.ClaimStream(sig, chunk)
+		chunkSource = r.router.ClaimStream(sig, chunk)
 
 		if chunkSource == nil {
 			r.logger.Debug(
@@ -331,7 +339,7 @@ func (r *StreamReplay) ClientRole() string {
 
 // Close the stream replay. It should not be used in any way afterwards.
 func (r *StreamReplay) Close() error {
-	defer r.session.deleteStreamReplay(r.streamReplayID)
+	defer r.router.DeleteStreamReplay(r.streamReplayID)
 
 	r.logger.Debug("Closing StreamReplay")
 
@@ -358,8 +366,8 @@ func (r *StreamReplay) onMatch(chunkSource *streamReplayChunkSource) {
 func (r *StreamReplay) onNextChunkRequested() (*database.Chunk, error) {
 	r.logger.Debug("Next chunk requested")
 
-	r.session.stallDeadline.Stall()
-	defer r.session.stallDeadline.Unstall()
+	r.dispatcher.StallDeadline().Stall()
+	defer r.dispatcher.StallDeadline().Unstall()
 
 	if err := r.sendSide.AckChunk(); err != nil {
 		return nil, err

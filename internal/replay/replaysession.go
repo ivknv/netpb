@@ -4,9 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"runtime/debug"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/ivknv/netpb/pkg/database"
@@ -36,25 +34,14 @@ import (
 //
 // [ReplaySession] is safe for concurrent use.
 type ReplaySession struct {
-	ctx            context.Context
-	cancel         context.CancelCauseFunc
-	playbook       *database.Playbook
-	mutex          sync.Mutex
-	sequenceNumber int64
-	wg             sync.WaitGroup
-	done           bool
-	streams        map[int64]*streamReplayChunkSource
-	stallDeadline  *StallDeadline
-	logger         *slog.Logger
+	ctx    context.Context
+	cancel context.CancelCauseFunc
+	wg     sync.WaitGroup
+	logger *slog.Logger
 
-	// Channel used for confirming that the dispatched chunks have been fully
-	// processed
-	ackCh chan int64
-
-	lastClaimedStreams streamReplayCache
-
-	lastStreamReplayID atomic.Int64
-	streamReplays      map[int64]*StreamReplay
+	router     *streamRouter
+	queries    *replayQueries
+	dispatcher *replayDispatcher
 }
 
 // Configuration for [ReplaySession].
@@ -100,19 +87,23 @@ func OpenReplaySession(
 
 	config.Logger.Info("Opened replay session", "dbPath", dbPath, "chunkSize", db.ChunkSize)
 
+	stallDeadline := NewStallDeadline(config.StallTimeout, func() { cancel(ErrStall) })
+
+	claimCache := newStreamClaimCache()
+	router := newStreamRouter(ctx, config.Logger, claimCache)
+	queries := newReplayQueries(ctx, config.Logger, claimCache, db)
+	dispatcher := newReplayDispatcher(ctx, cancel, config.Logger, router, queries, stallDeadline)
+
 	session := ReplaySession{
-		ctx:                ctx,
-		cancel:             cancel,
-		playbook:           db,
-		streams:            make(map[int64]*streamReplayChunkSource),
-		stallDeadline:      NewStallDeadline(config.StallTimeout, func() { cancel(ErrStall) }),
-		logger:             config.Logger,
-		ackCh:              make(chan int64),
-		lastClaimedStreams: newStreamClaimCache(),
-		streamReplays:      make(map[int64]*StreamReplay),
+		ctx:        ctx,
+		cancel:     cancel,
+		logger:     config.Logger,
+		router:     router,
+		queries:    queries,
+		dispatcher: dispatcher,
 	}
 
-	session.wg.Go(session.dispatchLoop)
+	session.wg.Go(dispatcher.DispatchLoop)
 
 	return &session, nil
 }
@@ -127,53 +118,6 @@ func (s *ReplaySession) Cancel(cause error) {
 	s.cancel(cause)
 }
 
-// Claim a chunk channel for a stream associated with the passed chunk. Each
-// stream's channel can be claimed only once. If successful, returns the
-// chunk channel. If the channel has already been claimed, returns nil.
-//
-// The signature is used for keeping track of the last claimed stream ID
-// per signature. This is used for reducing the number of database queries due
-// to claim loop retries in [StreamReplay]. It must be one of
-// [database.ContentSignature], [database.DirectionSignature], or
-// [database.PeerSignature].
-func (s *ReplaySession) ClaimStream(signature any, chunk *database.Chunk) *streamReplayChunkSource {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
-	stream := s.getStream(chunk.StreamID)
-
-	s.logger.Debug(
-		"Attempting to claim stream",
-		"streamID", chunk.StreamID,
-		"sender", chunk.Sender,
-		"receiver", chunk.Receiver,
-	)
-
-	if stream.IsInUse() {
-		s.logger.Debug(
-			"Stream is already claimed",
-			"streamID", chunk.StreamID,
-			"sender", chunk.Sender,
-			"receiver", chunk.Receiver,
-		)
-		return nil
-	}
-
-	s.logger.Debug(
-		"Successfully claimed stream",
-		"streamID", chunk.StreamID,
-		"sender", chunk.Sender,
-		"receiver", chunk.Receiver,
-	)
-
-	stream.setInUse()
-
-	lastClaimedID := s.lastClaimedStreams.GetLastClaimedID(signature)
-	s.lastClaimedStreams.SetLastClaimedID(signature, max(lastClaimedID, chunk.StreamID))
-
-	return stream
-}
-
 // Close the replay session, release its associated resources. If the session
 // is still running, the context will be canceled with nil cause first.
 func (s *ReplaySession) Close() error {
@@ -182,15 +126,10 @@ func (s *ReplaySession) Close() error {
 	s.cancel(nil)
 	s.wg.Wait()
 
-	s.cleanupStreamReplays()
+	s.router.CleanupStreamReplays()
 
-	if s.playbook != nil {
-		err := s.playbook.Close()
-		if err != nil {
-			return err
-		}
-
-		s.playbook = nil
+	if err := s.queries.Close(); err != nil {
+		return err
 	}
 
 	return nil
@@ -199,10 +138,7 @@ func (s *ReplaySession) Close() error {
 // Returns true if the replay session is done - all recorded chunks were fully
 // replayed without any errors. Otherwise, returns false.
 func (s *ReplaySession) IsDone() bool {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
-	return s.done
+	return s.dispatcher.IsDone()
 }
 
 // Creates a new [StreamReplay] instance for the given role pair. The
@@ -218,11 +154,17 @@ func (s *ReplaySession) IsDone() bool {
 //   - any other context error
 //
 // On success, returns a new [StreamReplay] instance.
-func (s *ReplaySession) BeginStream(
-	clientRole string,
-	serverRole string,
-) (*StreamReplay, error) {
-	streamReplayID := s.lastStreamReplayID.Add(1)
+func (s *ReplaySession) BeginStream(clientRole string, serverRole string) (*StreamReplay, error) {
+	if s.IsDone() {
+		return nil, fmt.Errorf("%w: session is already done", ErrNoMatchingStream)
+	}
+
+	if s.ctx.Err() != nil {
+		return nil, context.Cause(s.ctx)
+	}
+
+	streamReplayID := s.router.AllocateStreamReplayID()
+
 	s.logger.Debug(
 		"Starting a new stream replay",
 		"streamReplayID", streamReplayID,
@@ -230,444 +172,30 @@ func (s *ReplaySession) BeginStream(
 		"serverRole", serverRole,
 	)
 
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
+	streamReplay := newStreamReplay(s, streamReplayID, clientRole, serverRole)
 
-	if s.Context().Err() != nil {
-		return nil, context.Cause(s.Context())
-	}
-
-	if s.done {
-		return nil, fmt.Errorf("%w: session is already done", ErrNoMatchingStream)
-	}
-
-	c := newStreamReplay(s, streamReplayID, clientRole, serverRole)
-	s.streamReplays[streamReplayID] = c
-
-	return c, nil
+	return s.router.AddStreamReplay(streamReplay), nil
 }
 
 // Retrieve a [StreamReplay] instance that was previously created with
 // [ReplaySession.BeginStream]. If there's no active instance with the
 // specified ID, returns nil.
 func (s *ReplaySession) GetStreamReplay(streamReplayID int64) *StreamReplay {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
-	return s.streamReplays[streamReplayID]
+	return s.router.GetStreamReplay(streamReplayID)
 }
 
 // Get sequence number of the last chunk that was retrieved from the database.
 // This value gets updated every time the dispatch loop progresses.
 func (s *ReplaySession) SequenceNumber() int64 {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
-	return s.sequenceNumber
+	return s.dispatcher.SequenceNumber()
 }
 
 // Get chunk size that is used within the replayed session.
 func (s *ReplaySession) ChunkSize() int {
-	return s.playbook.ChunkSize
+	return s.queries.playbook.ChunkSize
 }
 
 // Get the stall timeout that is used within the replayed session.
 func (s *ReplaySession) StallTimeout() time.Duration {
-	return s.stallDeadline.Timeout()
-}
-
-func (s *ReplaySession) dispatchLoop() {
-	// This is the heart of the whole replay session.
-	// Here we distribute chunks in a strict order of the recorded session to
-	// consumers using many channels.
-
-	defer func() {
-		if err := recover(); err != nil {
-			s.logger.Error("Panic in the dispatch loop", "err", err, "stack", debug.Stack())
-			s.cancel(fmt.Errorf("panic: %v\n%s", err, debug.Stack()))
-		}
-
-		if s.ctx.Err() != nil && context.Cause(s.ctx) != context.Canceled {
-			s.logger.Error("Context error", "cause", context.Cause(s.ctx))
-		}
-
-		s.stallDeadline.Stop()
-		s.cleanupStreams()
-		s.cancel(nil)
-
-		s.logger.Info("Dispatch loop exited")
-	}()
-
-	tx, err := s.playbook.Begin()
-	if err != nil {
-		s.logger.Error("dispatchLoop: playbook.Begin()", "err", err)
-		s.cancel(err)
-		return
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	chunkCh := tx.GetAllChunks(s.ctx)
-
-	for {
-		select {
-		case <-s.Context().Done():
-			s.logger.Info("Dispatch loop: context canceled", "cause", context.Cause(s.Context()))
-			return
-		case chunkOrError, ok := <-chunkCh:
-			if !ok {
-				s.setDone()
-				return
-			} else if chunkOrError.Err != nil {
-				s.cancel(chunkOrError.Err)
-				return
-			}
-
-			s.logger.Debug(
-				"Next chunk",
-				"SequenceNumber", chunkOrError.Chunk.SequenceNumber,
-				"StreamID", chunkOrError.Chunk.StreamID,
-				"MsgID", chunkOrError.Chunk.MsgID,
-				"ChunkNumber", chunkOrError.Chunk.ChunkNumber,
-				"Sender", chunkOrError.Chunk.Sender,
-				"Receiver", chunkOrError.Chunk.Receiver,
-			)
-
-			var stream *streamReplayChunkSource
-
-			func() {
-				s.mutex.Lock()
-				defer s.mutex.Unlock()
-
-				s.sequenceNumber = chunkOrError.Chunk.SequenceNumber
-				stream = s.getStream(chunkOrError.Chunk.StreamID)
-			}()
-
-			// We reset the stall deadline every time there's progress in
-			// the replay session (every time there's chunk message). This
-			// works for both send and receive directions, since they both
-			// involve reading from the chunk channel.
-			s.stallDeadline.Heartbeat()
-
-			select {
-			case stream.ChunkChannel() <- *chunkOrError.Chunk:
-			case <-s.Context().Done():
-				s.logger.Info("Dispatch loop: context canceled", "cause", context.Cause(s.Context()))
-				return
-			}
-
-			s.logger.Debug("Waiting for ACK", "sequenceNumber", chunkOrError.Chunk.SequenceNumber)
-
-			select {
-			case ackSeqNum := <-s.ackCh:
-				s.logger.Debug("ACK", "sequenceNumber", ackSeqNum)
-
-				if ackSeqNum != chunkOrError.Chunk.SequenceNumber {
-					s.cancel(
-						fmt.Errorf(
-							"replay dispatch loop: got ACK for the wrong sequence number (expected %d, got %d)",
-							chunkOrError.Chunk.SequenceNumber,
-							ackSeqNum,
-						),
-					)
-					return
-				}
-			case <-s.Context().Done():
-				s.logger.Info("Dispatch loop: context canceled", "cause", context.Cause(s.Context()))
-				return
-			}
-
-			if chunkOrError.Chunk.EndOfStream {
-				s.closeAndDeleteStream(chunkOrError.Chunk.StreamID)
-			}
-		}
-	}
-}
-
-func (s *ReplaySession) getAckChannel() chan<- int64 {
-	return s.ackCh
-}
-
-func (s *ReplaySession) getStream(streamID int64) *streamReplayChunkSource {
-	stream, ok := s.streams[streamID]
-	if !ok {
-		stream = newStreamReplayChunkStream(s.ctx)
-		s.streams[streamID] = stream
-	}
-
-	return stream
-}
-
-func (s *ReplaySession) closeAndDeleteStream(streamID int64) {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
-	s.streams[streamID].Close()
-	delete(s.streams, streamID)
-
-	s.logger.Debug("Closed stream", "StreamID", streamID)
-}
-
-func (s *ReplaySession) cleanupStreams() {
-	s.logger.Debug("Cleaning up streams")
-
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
-	for streamID, chunkStream := range s.streams {
-		chunkStream.Close()
-		delete(s.streams, streamID)
-	}
-}
-
-func (s *ReplaySession) deleteStreamReplay(streamReplayID int64) {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
-	delete(s.streamReplays, streamReplayID)
-}
-
-func (s *ReplaySession) cleanupStreamReplays() {
-	s.logger.Debug("Cleaning up stream replays")
-
-	for {
-		streamReplays := make([]*StreamReplay, 0)
-
-		func() {
-			s.mutex.Lock()
-			defer s.mutex.Unlock()
-
-			for _, streamReplay := range s.streamReplays {
-				streamReplays = append(streamReplays, streamReplay)
-			}
-		}()
-
-		for _, streamReplay := range streamReplays {
-			_ = streamReplay.Close()
-		}
-
-		if len(streamReplays) == 0 {
-			break
-		}
-	}
-}
-
-func (s *ReplaySession) setDone() {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
-	s.done = true
-	s.logger.Info("Replay session is done")
-}
-
-func (s *ReplaySession) makeStreamContentMatcher() *StreamContentMatcher {
-	return NewStreamContentMatcher(s.playbook.ChunkSize, s.matchStreamByContent)
-}
-
-func (s *ReplaySession) matchByDirection(sig database.DirectionSignature) (*database.Chunk, error) {
-	func() {
-		s.mutex.Lock()
-		defer s.mutex.Unlock()
-
-		sig.MinSequenceNumber = s.sequenceNumber
-
-		lastClaimedID := s.lastClaimedStreams.GetLastClaimedID(sig)
-		sig.MinStreamID = max(sig.MinStreamID, lastClaimedID+1)
-
-		if lastClaimedID > 0 && sig.MinStreamID == lastClaimedID+1 {
-			s.logger.Debug("matchByDirection(): used claim cache", "minStreamID", sig.MinStreamID)
-		}
-	}()
-
-	result, err := s.playbook.UseTx(func(tx *database.PlaybookTx) (any, error) {
-		return tx.MatchByDirection(s.Context(), sig)
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	chunk := result.(*database.Chunk)
-
-	if chunk != nil {
-		s.logger.Debug(
-			"Found matching stream based on direction",
-			"MinSequenceNumber", sig.MinSequenceNumber,
-			"MinStreamID", sig.MinStreamID,
-			"Sender", sig.Sender,
-			"Receiver", sig.Receiver,
-			"SequenceNumber", chunk.SequenceNumber,
-			"StreamID", chunk.StreamID,
-			"MsgID", chunk.MsgID,
-			"HashSoFar", chunk.HashSoFar,
-		)
-		return chunk, nil
-	}
-
-	s.logger.Debug(
-		"No matching stream was found based on direction",
-		"MinSequenceNumber", sig.MinSequenceNumber,
-		"MinStreamID", sig.MinStreamID,
-		"Sender", sig.Sender,
-		"Receiver", sig.Receiver,
-	)
-
-	return nil, ErrNoMatchingStream
-}
-
-func (s *ReplaySession) matchByPeerNames(sig database.PeerSignature) (*database.Chunk, error) {
-	func() {
-		s.mutex.Lock()
-		defer s.mutex.Unlock()
-
-		sig.MinSequenceNumber = s.sequenceNumber
-
-		lastClaimedID := s.lastClaimedStreams.GetLastClaimedID(sig)
-		sig.MinStreamID = max(sig.MinStreamID, lastClaimedID+1)
-
-		if lastClaimedID > 0 && sig.MinStreamID == lastClaimedID+1 {
-			s.logger.Debug("matchByPeerNames(): used claim cache", "minStreamID", sig.MinStreamID)
-		}
-	}()
-
-	result, err := s.playbook.UseTx(func(tx *database.PlaybookTx) (any, error) {
-		return tx.MatchByPeerNames(s.Context(), sig)
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	chunk := result.(*database.Chunk)
-
-	if chunk != nil {
-		s.logger.Debug(
-			"Found matching stream by peer names",
-			"MinSequenceNumber", sig.MinSequenceNumber,
-			"MinStreamID", sig.MinStreamID,
-			"Peer1", sig.Peer1,
-			"Peer2", sig.Peer2,
-			"SequenceNumber", chunk.SequenceNumber,
-			"StreamID", chunk.StreamID,
-			"MsgID", chunk.MsgID,
-			"HashSoFar", chunk.HashSoFar,
-		)
-		return chunk, nil
-	}
-
-	s.logger.Debug(
-		"No matching stream found based on peer names",
-		"MinSequenceNumber", sig.MinSequenceNumber,
-		"MinStreamID", sig.MinStreamID,
-		"Peer1", sig.Peer1,
-		"Peer2", sig.Peer2,
-	)
-
-	return nil, ErrNoMatchingStream
-}
-
-func (s *ReplaySession) matchStreamByContent(sig database.ContentSignature) (*database.Chunk, error) {
-	func() {
-		s.mutex.Lock()
-		defer s.mutex.Unlock()
-
-		lastClaimedID := s.lastClaimedStreams.GetLastClaimedID(sig)
-
-		sig.MinSequenceNumber = max(sig.MinSequenceNumber, s.sequenceNumber)
-		sig.MinStreamID = max(sig.MinStreamID, lastClaimedID+1)
-
-		if lastClaimedID > 0 && sig.MinStreamID == lastClaimedID+1 {
-			s.logger.Debug("matchStreamByContent(): used claim cache", "minStreamID", sig.MinStreamID)
-		}
-	}()
-
-	s.logger.Debug(
-		"Matching a stream by content",
-		"MinSequenceNumber", sig.MinSequenceNumber,
-		"MinStreamID", sig.MinStreamID,
-		"HashSoFar", sig.HashSoFar,
-	)
-
-	result, err := s.playbook.UseTx(func(tx *database.PlaybookTx) (any, error) {
-		return tx.MatchByContent(s.Context(), sig)
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	chunk := result.(*database.Chunk)
-
-	if chunk != nil {
-		s.logger.Debug(
-			"Found a matching stream based on content",
-			"MinSequenceNumber", sig.MinSequenceNumber,
-			"MinStreamID", sig.MinStreamID,
-			"HashSoFar", sig.HashSoFar,
-			"SequenceNumber", chunk.SequenceNumber,
-			"StreamID", chunk.StreamID,
-			"MsgID", chunk.MsgID,
-		)
-	} else {
-		s.logger.Debug(
-			"Could not match stream based on content",
-			"err", err,
-			"MinSequenceNumber", sig.MinSequenceNumber,
-			"MinStreamID", sig.MinStreamID,
-			"HashSoFar", sig.HashSoFar,
-		)
-	}
-
-	return chunk, err
-}
-
-func (s *ReplaySession) getMessageLength(msgID int64) (int64, error) {
-	length, err := s.playbook.UseTx(func(tx *database.PlaybookTx) (any, error) {
-		return tx.GetMessageLength(s.Context(), msgID)
-	})
-	return length.(int64), err
-}
-
-type streamReplayChunkSource struct {
-	ctx           context.Context
-	chunkCh       chan database.Chunk
-	chunkChClosed bool
-	inUse         bool
-}
-
-func newStreamReplayChunkStream(ctx context.Context) *streamReplayChunkSource {
-	return &streamReplayChunkSource{
-		ctx:     ctx,
-		chunkCh: make(chan database.Chunk),
-	}
-}
-
-func (s *streamReplayChunkSource) ChunkChannel() chan database.Chunk {
-	return s.chunkCh
-}
-
-func (s *streamReplayChunkSource) GetNextChunk() (*database.Chunk, error) {
-	chunk, ok := <-s.chunkCh
-
-	if !ok {
-		err := context.Cause(s.ctx)
-		if err != nil && err != context.Canceled {
-			return nil, err
-		}
-
-		return nil, nil
-	}
-
-	return &chunk, nil
-}
-
-func (s *streamReplayChunkSource) Close() {
-	if !s.chunkChClosed {
-		close(s.chunkCh)
-		s.chunkChClosed = true
-	}
-}
-
-func (s *streamReplayChunkSource) IsInUse() bool {
-	return s.inUse
-}
-
-func (s *streamReplayChunkSource) setInUse() {
-	s.inUse = true
+	return s.dispatcher.StallDeadline().Timeout()
 }

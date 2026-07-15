@@ -2,6 +2,7 @@ package replay
 
 import (
 	"fmt"
+	"sync"
 
 	"github.com/ivknv/netpb/pkg/database"
 )
@@ -10,13 +11,14 @@ import (
 // signature. This is used to accelerate stream claim loops in
 // [StreamReplay]. This allows to cut down the number of database queries
 // on loop retries to a minimum.
-type streamReplayCache struct {
+type streamClaimCache struct {
+	mutex sync.Mutex
 	entries map[signatureKey]int64
 }
 
 // Make new [streamReplayCache] instance.
-func newStreamClaimCache() streamReplayCache {
-	return streamReplayCache{entries: make(map[signatureKey]int64)}
+func newStreamClaimCache() *streamClaimCache {
+	return &streamClaimCache{entries: make(map[signatureKey]int64)}
 }
 
 // Get the last claimed stream ID for the provided signature. The
@@ -25,7 +27,7 @@ func newStreamClaimCache() streamReplayCache {
 //
 // If found in the cache, returns the last claimed stream ID.
 // If not found, returns 0.
-func (c *streamReplayCache) GetLastClaimedID(signature any) int64 {
+func (c *streamClaimCache) GetLastClaimedID(signature any) int64 {
 	var key signatureKey
 
 	switch sig := signature.(type) {
@@ -38,6 +40,9 @@ func (c *streamReplayCache) GetLastClaimedID(signature any) int64 {
 	default:
 		panic(fmt.Errorf("invalid signature type: %T", signature))
 	}
+
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
 
 	return c.entries[key]
 }
@@ -45,7 +50,7 @@ func (c *streamReplayCache) GetLastClaimedID(signature any) int64 {
 // Set the last claimed stream ID for the provided signature.  The
 // signature must be one of [database.ContentSignature],
 // [database.DirectionSignature], or [database.PeerSignature].
-func (c *streamReplayCache) SetLastClaimedID(signature any, streamID int64) {
+func (c *streamClaimCache) SetLastClaimedID(signature any, streamID int64) {
 	var key signatureKey
 
 	switch sig := signature.(type) {
@@ -59,7 +64,32 @@ func (c *streamReplayCache) SetLastClaimedID(signature any, streamID int64) {
 		panic(fmt.Errorf("invalid signature type: %T", signature))
 	}
 
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
+
 	c.entries[key] = streamID
+}
+
+// Same as [streamClaimCache.SetLastClaimedID], but will default to the
+// existing value if the newStreamID is smaller.
+func (c *streamClaimCache) IncreaseLastClaimedID(signature any, newStreamID int64) {
+	var key signatureKey
+
+	switch sig := signature.(type) {
+	case database.ContentSignature:
+		key = convertContentSigToKey(sig)
+	case database.DirectionSignature:
+		key = convertDirectionSigToKey(sig)
+	case database.PeerSignature:
+		key = convertPeerSigToKey(sig)
+	default:
+		panic(fmt.Errorf("invalid signature type: %T", signature))
+	}
+
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
+
+	c.entries[key] = max(c.entries[key], newStreamID)
 }
 
 type signatureType int
