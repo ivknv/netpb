@@ -192,7 +192,7 @@ func (s *ReplaySession) SequenceNumber() int64 {
 
 // Get chunk size that is used within the replayed session.
 func (s *ReplaySession) ChunkSize() int {
-	return s.queries.playbook.ChunkSize
+	return s.queries.playbook.ChunkSize()
 }
 
 // Get the stall timeout that is used within the replayed session.

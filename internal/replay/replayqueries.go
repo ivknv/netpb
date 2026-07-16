@@ -45,7 +45,7 @@ func (q *replayQueries) Close() error {
 }
 
 func (q *replayQueries) MakeStreamContentMatcher() *StreamContentMatcher {
-	return NewStreamContentMatcher(q.playbook.ChunkSize, q.MatchStreamByContent)
+	return NewStreamContentMatcher(q.playbook.ChunkSize(), q.MatchStreamByContent)
 }
 
 func (q *replayQueries) MatchByDirection(sig database.DirectionSignature) (*database.Chunk, error) {

@@ -29,7 +29,7 @@ var ErrCannotOpen = errors.New("cannot open database")
 // [Playbook] is safe for concurrent use, but transactions
 // ([PlaybookTx]) are not.
 type Playbook struct {
-	ChunkSize int
+	chunkSize int
 
 	db *sql.DB
 
@@ -189,7 +189,7 @@ func getChunkSizeFromMetadata(ctx context.Context, db *sql.DB) (int, error) {
 // If the database cannot be opened, returns [ErrCannotOpen]. If there's a
 // different error, returns the it unchanged.
 func OpenPlaybook(ctx context.Context, path string, defaultChunkSize int, create bool) (*Playbook, error) {
-	d := Playbook{ChunkSize: defaultChunkSize}
+	d := Playbook{chunkSize: defaultChunkSize}
 
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
@@ -222,7 +222,7 @@ func OpenPlaybook(ctx context.Context, path string, defaultChunkSize int, create
 			return nil, err
 		}
 
-		d.ChunkSize = chunkSize
+		d.chunkSize = chunkSize
 	}
 
 	d.db = db
@@ -296,6 +296,11 @@ func (d *Playbook) prepare(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+// ChunkSize returns the chunk size that is used by the playbook.
+func (d *Playbook) ChunkSize() int {
+	return d.chunkSize
 }
 
 // Begin starts a new transaction on the database. All chunk read and write
@@ -497,7 +502,7 @@ func (d *Playbook) create(ctx context.Context) error {
 
 	CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY, value BLOB);
 	INSERT OR IGNORE INTO metadata(key, value) VALUES("chunkSize", %d);
-	`, d.ChunkSize, d.ChunkSize, d.ChunkSize))
+	`, d.chunkSize, d.chunkSize, d.chunkSize))
 	return err
 }
 
