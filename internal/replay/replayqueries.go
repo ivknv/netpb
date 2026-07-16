@@ -156,7 +156,7 @@ func (q *replayQueries) MatchStreamByContent(sig database.ContentSignature) (*da
 	)
 
 	result, err := q.playbook.UseTx(func(tx *database.PlaybookTx) (any, error) {
-		return tx.MatchByContent(q.ctx, sig)
+		return tx.MatchByFirstMessageContent(q.ctx, sig)
 	})
 	if err != nil {
 		return nil, err

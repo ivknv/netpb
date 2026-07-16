@@ -323,7 +323,7 @@ func TestPlaybook(t *testing.T) {
 				var err error
 
 				if test.sendSignature != nil {
-					chunk, err = tx.MatchByContent(context.Background(), *test.sendSignature)
+					chunk, err = tx.MatchByFirstMessageContent(context.Background(), *test.sendSignature)
 				} else if test.recvSignature != nil {
 					chunk, err = tx.MatchByDirection(context.Background(), *test.recvSignature)
 				} else if test.anySignature != nil {

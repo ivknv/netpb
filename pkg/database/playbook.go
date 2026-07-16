@@ -586,17 +586,18 @@ func (tx *PlaybookTx) GetMinMessageLength(ctx context.Context, signature MinMess
 }
 
 // Queries the database for a recorded chunk matching the specified rolling
-// hash It searches chunks with matching rolling hash that represents stream
+// hash. It searches chunks with matching rolling hash that represents stream
 // state at that chunk. It also filters by minimum sequence number and minimum
 // stream ID. Results are sorted by sequence number in ascending order.
 //
-// When [ContentSignature.EndOfMessage] is true, the first match is returned
-// immediately. Otherwise, if more than one chunk matches,
-// [ErrStreamIsAmbiguous] is returned.
+// This particular query is designed to match based on the first message only.
+//
+// If more than one chunk matches, [ErrStreamIsAmbiguous] is returned, unless
+// they are part of identical messages.
 //
 // Returns the matched chunk on success or nil with no error if no match is
 // found.
-func (tx *PlaybookTx) MatchByContent(ctx context.Context, signature ContentSignature) (*Chunk, error) {
+func (tx *PlaybookTx) MatchByFirstMessageContent(ctx context.Context, signature ContentSignature) (*Chunk, error) {
 	rows, err := tx.pb.identifyStreamByContentQuery.Query(ctx, tx.tx, signature)
 	if err != nil {
 		return nil, err
@@ -639,6 +640,17 @@ func (tx *PlaybookTx) MatchByContent(ctx context.Context, signature ContentSigna
 	}
 
 	return firstCandidate, nil
+}
+
+// Queries the database for a recorded chunk matching the specified rolling
+// hash. It searches chunks with matching rolling hash that represents stream
+// state at that chunk. It also filters by minimum sequence number and minimum
+// stream ID. Results are sorted by sequence number in ascending order.
+//
+// Returns the matched chunk on success or nil with no error if no match is
+// found.
+func (tx *PlaybookTx) MatchByContent(ctx context.Context, signature ContentSignature) (*Chunk, error) {
+	return tx.pb.identifyStreamByContentQuery.One(ctx, tx.tx, signature)
 }
 
 // Queries the database for the first stream chunk matching the given

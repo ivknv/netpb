@@ -240,6 +240,30 @@ func (q *identifyStreamByContentQuery) ScanRows(rows *sql.Rows, chunk *Chunk, ms
 	)
 }
 
+func (q *identifyStreamByContentQuery) One(ctx context.Context, tx *sql.Tx, sig ContentSignature) (*Chunk, error) {
+	rows, err := q.Query(ctx, tx, sig)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+
+		return nil, nil
+	}
+
+	chunk := Chunk{HashSoFar: sig.HashSoFar}
+	var msgHash string
+	if err = q.ScanRows(rows, &chunk, &msgHash); err != nil {
+		return nil, err
+	}
+
+	return &chunk, nil
+}
+
 type identifyStreamByDirectionQuery struct{ queryBase }
 
 func (q *identifyStreamByDirectionQuery) Prepare(ctx context.Context, db *sql.DB) error {
