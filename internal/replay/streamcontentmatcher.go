@@ -1,13 +1,15 @@
 package replay
 
 import (
-	"bytes"
 	"encoding/hex"
 	"errors"
 
+	"github.com/ivknv/netpb/internal/common"
 	"github.com/ivknv/netpb/internal/hasher"
 	"github.com/ivknv/netpb/pkg/database"
 )
+
+var errStopWrite error = errors.New("internal sentinel")
 
 // Underlying interface for matching chunks used by [StreamContentMatcher].
 // Attempts to find a matching chunk based on the provided signature.
@@ -29,7 +31,7 @@ type StreamContentMatcher struct {
 	currentChunkNumber int64
 	hasher             *hasher.ChunkHasher
 
-	buffer        bytes.Buffer
+	accumulator   *common.ChunkAccumulator
 	matchingChunk *database.Chunk
 	sender        string
 	receiver      string
@@ -41,11 +43,13 @@ type StreamContentMatcher struct {
 // chunkSize determines size of the chunks that will be used for matching.
 // matchFunc is a function that does actual matching.
 func NewStreamContentMatcher(chunkSize int, matchFunc MatchStreamByContentFunc) *StreamContentMatcher {
-	return &StreamContentMatcher{
+	m := StreamContentMatcher{
 		matchFunc: matchFunc,
 		chunkSize: chunkSize,
 		hasher:    hasher.NewChunkHasher(),
 	}
+	m.accumulator = common.NewChunkAccumulator(chunkSize, m.hashAndMatch)
+	return &m
 }
 
 // Hash incoming data. If enough data was hashed (one chunk size), this method
@@ -71,33 +75,17 @@ func (m *StreamContentMatcher) Write(data []byte) (n int, err error) {
 		return 0, nil
 	}
 
-	offset := 0
-
-	for offset < len(data) {
-		remaining := max(m.chunkSize-m.buffer.Len(), 0)
-		currentSlice := data[offset:min(len(data), offset+remaining)]
-
-		m.buffer.Write(currentSlice)
-		offset += len(currentSlice)
-
-		if m.buffer.Len() >= m.chunkSize && offset < len(data) {
-			matchFound, err := m.hashAndMatch(false)
-			if matchFound {
-				// Match was found
-				return offset, nil
-			}
-
-			if err != nil {
-				return offset, err
-			}
-		}
+	n, err = m.accumulator.Write(data)
+	if errors.Is(err, errStopWrite) {
+		// Match was found
+		return n, nil
 	}
 
-	return offset, err
+	return n, err
 }
 
-func (m *StreamContentMatcher) hashAndMatch(endOfMsg bool) (bool, error) {
-	if m.buffer.Len() > m.chunkSize || (m.buffer.Len() < m.chunkSize && !endOfMsg) {
+func (m *StreamContentMatcher) hashAndMatch(data []byte, endOfMsg bool) error {
+	if len(data) > m.chunkSize || (len(data) < m.chunkSize && !endOfMsg) {
 		panic(errors.New("invalid chunk size in StreamContentMatcher.hashAndMatch()"))
 	}
 
@@ -105,26 +93,25 @@ func (m *StreamContentMatcher) hashAndMatch(endOfMsg bool) (bool, error) {
 		ChunkNumber:  m.currentChunkNumber,
 		Sender:       m.sender,
 		Receiver:     m.receiver,
-		Data:         m.buffer.String(),
+		Data:         string(data),
 		EndOfMessage: endOfMsg,
 	})
 
 	m.signature.HashSoFar = hex.EncodeToString(m.hasher.Sum(nil))
-	m.buffer.Reset()
 
 	err := m.Match()
 	if err == nil {
 		// Match was found
-		return true, nil
+		return errStopWrite
 	}
 
 	if !errors.Is(err, ErrStreamIsAmbiguous) {
-		return false, err
+		return err
 	}
 
 	m.currentChunkNumber++
 
-	return false, nil
+	return nil
 }
 
 // Finish writing the current message. Must be called after reaching the end of
@@ -133,10 +120,9 @@ func (m *StreamContentMatcher) hashAndMatch(endOfMsg bool) (bool, error) {
 // Possible errors:
 //   - [ErrNoMatchingStream] if there are definitely no matching streams.
 func (m *StreamContentMatcher) FinalizeMessage() error {
-	matchFound, err := m.hashAndMatch(true)
-
-	if err == nil && !matchFound {
-		panic(errors.New("StreamContentMatcher.FinalizeMessage(): got no error but no match either"))
+	err := m.accumulator.Finalize()
+	if errors.Is(err, errStopWrite) {
+		return nil
 	}
 
 	return err
@@ -172,7 +158,7 @@ func (m *StreamContentMatcher) Match() error {
 // Starts new message. This should be called before writing and in-between
 // messages.
 func (m *StreamContentMatcher) StartMessage(sender string, receiver string) {
-	if m.buffer.Len() != 0 {
+	if len(m.accumulator.CurrentChunk()) != 0 {
 		panic(errors.New("StreamContentMatcher.StartMessage(): buffer is not empty"))
 	}
 
