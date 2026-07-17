@@ -1,10 +1,10 @@
 package record
 
 import (
-	"bytes"
 	"encoding/hex"
 	"errors"
 
+	"github.com/ivknv/netpb/internal/common"
 	"github.com/ivknv/netpb/internal/hasher"
 	"github.com/ivknv/netpb/pkg/database"
 )
@@ -25,9 +25,10 @@ type MessageWriter struct {
 	output          MessageWriterOutput
 	chunkSize       int
 	msgHeaders      MessageHeaders
-	buffer          *bytes.Buffer
 	hasher          *hasher.ChunkHasher
 	lastChunkNumber int64
+
+	accumulator *common.ChunkAccumulator
 }
 
 // Create a new [MessageWriter] instance.
@@ -41,14 +42,16 @@ func NewMessageWriter(
 	headers MessageHeaders,
 	chunkSize int,
 ) *MessageWriter {
-	return &MessageWriter{
+	w := MessageWriter{
 		output:          output,
 		chunkSize:       chunkSize,
 		msgHeaders:      headers,
-		buffer:          bytes.NewBuffer(make([]byte, 0)),
 		hasher:          hasher,
 		lastChunkNumber: -1,
 	}
+	w.accumulator = common.NewChunkAccumulator(chunkSize, w.flush)
+
+	return &w
 }
 
 // Flush the buffer and close the writer.
@@ -72,8 +75,8 @@ func (w *MessageWriter) Close() error {
 
 // Write buffered data into the database
 func (w *MessageWriter) Flush() error {
-	if w.buffer.Len() > 0 || w.lastChunkNumber < 0 {
-		if err := w.flush(true); err != nil {
+	if len(w.accumulator.CurrentChunk()) > 0 || w.lastChunkNumber < 0 {
+		if err := w.accumulator.Finalize(); err != nil {
 			return err
 		}
 	}
@@ -89,31 +92,11 @@ func (w *MessageWriter) Write(dataChunk []byte) (n int, err error) {
 		return 0, errors.New("MessageWriter is not open")
 	}
 
-	offset := 0
-
-	for offset < len(dataChunk) {
-		remaining := max(w.chunkSize-w.buffer.Len(), 0)
-		currentSlice := dataChunk[offset:min(len(dataChunk), offset+remaining)]
-
-		n, err = w.buffer.Write(currentSlice)
-		if err != nil {
-			return offset, err
-		}
-
-		offset += n
-
-		if w.buffer.Len() >= w.chunkSize && offset < len(dataChunk) {
-			if err := w.flush(false); err != nil {
-				return offset, err
-			}
-		}
-	}
-
-	return offset, err
+	return w.accumulator.Write(dataChunk)
 }
 
-func (w *MessageWriter) flush(endOfMsg bool) error {
-	if w.buffer.Len() > w.chunkSize || (w.buffer.Len() < w.chunkSize && !endOfMsg) {
+func (w *MessageWriter) flush(buf []byte, endOfMsg bool) error {
+	if len(buf) > w.chunkSize || (len(buf) < w.chunkSize && !endOfMsg) {
 		panic(errors.New("invalid chunk size in MessageWriter.flush()"))
 	}
 
@@ -125,11 +108,10 @@ func (w *MessageWriter) flush(endOfMsg bool) error {
 		ChunkNumber:  chunkNumber,
 		Sender:       w.msgHeaders.Sender,
 		Receiver:     w.msgHeaders.Receiver,
-		Data:         string(w.buffer.Bytes()),
+		Data:         string(buf),
 		EndOfMessage: endOfMsg,
 		MsgNumber:    w.msgHeaders.MsgNumber,
 	}
-	w.buffer.Reset()
 
 	w.hasher.Write(chunk)
 	chunk.HashSoFar = hex.EncodeToString(w.hasher.Sum(nil))
