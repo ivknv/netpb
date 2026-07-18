@@ -18,18 +18,17 @@ var errStopWrite error = errors.New("internal sentinel")
 //   - [database.ErrStreamIsAmbiguous] if there are multiple possible matches.
 type MatchStreamByContentFunc func(sig database.ContentSignature) (*database.Chunk, error)
 
-// An auxiliary writer-like type for matching streams based on one or
-// more chunks. Matching is done using [database.ContentSignature], which
-// relies on stream-wide rolling hashes. When calling
-// [StreamContentMatcher.Write], written data is continuously hashed. When
-// there is sufficient data to unambiguously match a stream,
-// [StreamContentMatcher.MatchingChunk] can be checked for results.
+// An auxiliary writer-like type for matching streams based on one or more
+// chunks. Matching is done using [database.ContentSignature], which relies on
+// stream-wide rolling hashes. When calling [StreamContentMatcher.WriteChunk],
+// written data is continuously hashed. When there is sufficient data to
+// unambiguously match a stream, [StreamContentMatcher.MatchingChunk] can be
+// checked for results.
 type StreamContentMatcher struct {
 	matchFunc MatchStreamByContentFunc
 	chunkSize int
 	hasher    *common.ChunkHasher
 
-	accumulator   *common.ChunkAccumulator
 	matchingChunk *database.Chunk
 	sender        string
 	receiver      string
@@ -41,45 +40,39 @@ type StreamContentMatcher struct {
 // chunkSize determines size of the chunks that will be used for matching.
 // matchFunc is a function that does actual matching.
 func NewStreamContentMatcher(chunkSize int, matchFunc MatchStreamByContentFunc) *StreamContentMatcher {
-	m := StreamContentMatcher{
+	return &StreamContentMatcher{
 		matchFunc: matchFunc,
 		chunkSize: chunkSize,
 		hasher:    common.NewChunkHasher(),
 	}
-	m.accumulator = common.NewChunkAccumulator(chunkSize, m.hashAndMatch)
-	return &m
 }
 
-// Hash incoming data. If enough data was hashed (one chunk size), this method
-// will attempt to find a chunk with matching state (content hash). If there
-// are multiple matching candidates, the process will continue until there is
-// either one unambiguous match or there no matches at all.
-//
-// This method consumes only the minimum necessary amount of data. Callers must
-// always check the returned number of written bytes (n), even if an error was
-// returned.
+// WriteChunk hashes a chunk and attempts to find a chunk with matching state
+// (content hash). If there are multiple matching candidates, more chunks
+// should be written for further disambiguation.
 //
 // If match was previously found ([StreamContentMatcher.MatchingChunk] is not nil),
-// will do nothing.
+// will do nothing and return the chunk.
+//
+// Returns the either matched chunk or nil if not match was found yet.
 //
 // Possible errors:
 //   - [ErrNoMatchingStream] if there are definitely no matching streams.
-func (m *StreamContentMatcher) Write(data []byte) (n int, err error) {
+func (m *StreamContentMatcher) WriteChunk(data []byte, endOfMsg bool) (*database.Chunk, error) {
 	if m.matchFunc == nil {
-		return 0, errors.New("StreamContentMatcher is closed")
+		return nil, errors.New("StreamContentMatcher is closed")
 	}
 
 	if m.MatchingChunk() != nil {
-		return 0, nil
+		return m.MatchingChunk(), nil
 	}
 
-	n, err = m.accumulator.Write(data)
-	if errors.Is(err, errStopWrite) {
-		// Match was found
-		return n, nil
+	err := m.hashAndMatch(data, endOfMsg)
+	if err != nil && err != errStopWrite {
+		return nil, err
 	}
 
-	return n, err
+	return m.MatchingChunk(), nil
 }
 
 func (m *StreamContentMatcher) hashAndMatch(data []byte, endOfMsg bool) error {
@@ -107,20 +100,6 @@ func (m *StreamContentMatcher) hashAndMatch(data []byte, endOfMsg bool) error {
 	}
 
 	return nil
-}
-
-// Finish writing the current message. Must be called after reaching the end of
-// message.
-//
-// Possible errors:
-//   - [ErrNoMatchingStream] if there are definitely no matching streams.
-func (m *StreamContentMatcher) FinalizeMessage() error {
-	err := m.accumulator.Finalize()
-	if errors.Is(err, errStopWrite) {
-		return nil
-	}
-
-	return err
 }
 
 // Queries the database with the current accumulated hash to identify which
@@ -153,10 +132,6 @@ func (m *StreamContentMatcher) Match() error {
 // Starts new message. This should be called before writing and in-between
 // messages.
 func (m *StreamContentMatcher) StartMessage(sender string, receiver string) {
-	if len(m.accumulator.CurrentChunk()) != 0 {
-		panic(errors.New("StreamContentMatcher.StartMessage(): buffer is not empty"))
-	}
-
 	m.sender = sender
 	m.receiver = receiver
 }

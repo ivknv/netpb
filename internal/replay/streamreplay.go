@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/ivknv/netpb/internal/common"
 	"github.com/ivknv/netpb/pkg/database"
 )
 
@@ -84,7 +85,6 @@ func newStreamReplay(
 		logger:         logger,
 
 		sendSide: streamReplaySendSide{
-			buf:            bytes.NewBuffer(make([]byte, 0)),
 			clientRole:     clientRole,
 			serverRole:     serverRole,
 			chunkSize:      session.ChunkSize(),
@@ -107,6 +107,10 @@ func newStreamReplay(
 		},
 	}
 
+	streamReplay.sendSide.accumulator = common.NewChunkAccumulator(
+		streamReplay.chunkSize,
+		streamReplay.sendSide.onChunkAccumulated,
+	)
 	streamReplay.sendSide.onNextChunkRequested = streamReplay.onNextChunkRequested
 	streamReplay.recvSide.onNextChunkRequested = streamReplay.onNextChunkRequested
 
