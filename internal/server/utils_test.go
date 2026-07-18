@@ -52,7 +52,12 @@ func computeChunkHashes(chunks []database.Chunk) []database.Chunk {
 		}
 
 		h := streams[chunk.StreamID]
-		h.Write(*chunk)
+		h.Write(common.HashableChunk{
+			Sender:       chunk.Sender,
+			Receiver:     chunk.Receiver,
+			Data:         chunk.Data,
+			EndOfMessage: chunk.EndOfMessage,
+		})
 
 		output[i] = *chunk
 		output[i].HashSoFar = hex.EncodeToString(h.Sum(nil))

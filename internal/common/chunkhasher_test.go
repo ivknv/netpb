@@ -3,11 +3,9 @@ package common
 import (
 	"bytes"
 	"testing"
-
-	"github.com/ivknv/netpb/pkg/database"
 )
 
-func hashChunks(chunks []database.Chunk) []byte {
+func hashChunks(chunks []HashableChunk) []byte {
 	h := NewChunkHasher()
 	for _, c := range chunks {
 		h.Write(c)
@@ -24,13 +22,10 @@ type streamSegment struct {
 
 // makeStream builds a sequential chunk sequence for a single message. Chunk
 // numbers are assigned incrementally starting from zero.
-func makeStream(sender, receiver string, segments []streamSegment) []database.Chunk {
-	chunks := make([]database.Chunk, 0, len(segments))
-	for i, seg := range segments {
-		chunks = append(chunks, database.Chunk{
-			StreamID:     1,
-			MsgID:        1,
-			ChunkNumber:  int64(i),
+func makeStream(sender, receiver string, segments []streamSegment) []HashableChunk {
+	chunks := make([]HashableChunk, 0, len(segments))
+	for _, seg := range segments {
+		chunks = append(chunks, HashableChunk{
 			Sender:       sender,
 			Receiver:     receiver,
 			Data:         seg.data,
@@ -93,14 +88,14 @@ func TestChunkHasherDifferentMetadataChangesHash(t *testing.T) {
 	base := makeStream("client", "server", segments)
 	baseHash := hashChunks(base)
 
-	mutations := []database.Chunk{
+	mutations := []HashableChunk{
 		{Sender: "server", Receiver: "server", Data: "final data", EndOfMessage: true},
 		{Sender: "client", Receiver: "client", Data: "final data", EndOfMessage: true},
 	}
 
 	for i, mutated := range mutations {
 		// Replace only the final chunk's metadata; data stays byte-identical.
-		mutatedStream := make([]database.Chunk, len(base))
+		mutatedStream := make([]HashableChunk, len(base))
 		copy(mutatedStream, base)
 		mutatedStream[len(mutatedStream)-1] = mutated
 

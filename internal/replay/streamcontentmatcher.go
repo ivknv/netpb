@@ -25,10 +25,9 @@ type MatchStreamByContentFunc func(sig database.ContentSignature) (*database.Chu
 // there is sufficient data to unambiguously match a stream,
 // [StreamContentMatcher.MatchingChunk] can be checked for results.
 type StreamContentMatcher struct {
-	matchFunc          MatchStreamByContentFunc
-	chunkSize          int
-	currentChunkNumber int64
-	hasher             *common.ChunkHasher
+	matchFunc MatchStreamByContentFunc
+	chunkSize int
+	hasher    *common.ChunkHasher
 
 	accumulator   *common.ChunkAccumulator
 	matchingChunk *database.Chunk
@@ -88,8 +87,7 @@ func (m *StreamContentMatcher) hashAndMatch(data []byte, endOfMsg bool) error {
 		panic(errors.New("invalid chunk size in StreamContentMatcher.hashAndMatch()"))
 	}
 
-	m.hasher.Write(database.Chunk{
-		ChunkNumber:  m.currentChunkNumber,
+	m.hasher.Write(common.HashableChunk{
 		Sender:       m.sender,
 		Receiver:     m.receiver,
 		Data:         string(data),
@@ -107,8 +105,6 @@ func (m *StreamContentMatcher) hashAndMatch(data []byte, endOfMsg bool) error {
 	if !errors.Is(err, ErrStreamIsAmbiguous) {
 		return err
 	}
-
-	m.currentChunkNumber++
 
 	return nil
 }
@@ -163,7 +159,6 @@ func (m *StreamContentMatcher) StartMessage(sender string, receiver string) {
 
 	m.sender = sender
 	m.receiver = receiver
-	m.currentChunkNumber = 0
 }
 
 // Returns the signature that can be used for running a database query.

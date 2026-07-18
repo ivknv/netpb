@@ -4,16 +4,23 @@ import (
 	"bytes"
 	"encoding/binary"
 
-	"github.com/ivknv/netpb/pkg/database"
 	"github.com/zeebo/xxh3"
 )
+
+// Hashable chunk data
+type HashableChunk struct {
+	Sender       string
+	Receiver     string
+	Data         string
+	EndOfMessage bool
+}
 
 // [ChunkHasher] hashes chunks, produces a 128-bit hash. The resulting hash can
 // be used to compare stream-wide state. If the two hashes match, the states of
 // two compared streams are identical.
 type ChunkHasher struct {
 	hasher *xxh3.Hasher128
-	buf bytes.Buffer
+	buf    bytes.Buffer
 }
 
 // Returns a new chunk hasher.
@@ -22,7 +29,7 @@ func NewChunkHasher() *ChunkHasher {
 }
 
 // Write adds more data (chunk) to the running hash.
-func (h *ChunkHasher) Write(chunk database.Chunk) {
+func (h *ChunkHasher) Write(chunk HashableChunk) {
 	h.writeString(chunk.Sender)
 	h.writeString(chunk.Receiver)
 	h.writeString(chunk.Data)

@@ -112,7 +112,13 @@ func (w *MessageWriter) flush(buf []byte, endOfMsg bool) error {
 		MsgNumber:    w.msgHeaders.MsgNumber,
 	}
 
-	w.hasher.Write(chunk)
+	w.hasher.Write(common.HashableChunk{
+		Sender: chunk.Sender,
+		Receiver: chunk.Receiver,
+		Data: chunk.Data,
+		EndOfMessage: chunk.EndOfMessage,
+	})
+
 	chunk.HashSoFar = hex.EncodeToString(w.hasher.Sum(nil))
 
 	err := w.output.WriteChunk(chunk)
