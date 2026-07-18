@@ -25,7 +25,6 @@ func NewChunkHasher() *ChunkHasher {
 func (h *ChunkHasher) Write(chunk database.Chunk) {
 	h.writeString(chunk.Sender)
 	h.writeString(chunk.Receiver)
-	h.writeInt32(int32(chunk.ChunkNumber))
 	h.writeString(chunk.Data)
 	h.writeBool(chunk.EndOfMessage)
 }
@@ -36,7 +35,7 @@ func (h *ChunkHasher) Sum(buf []byte) []byte {
 	return h.hasher.Sum(buf)
 }
 
-func (h *ChunkHasher) writeInt32(x int32) {
+func (h *ChunkHasher) writeInt64(x int64) {
 	binary.Write(&h.buf, binary.LittleEndian, x)
 	_, _ = h.hasher.Write(h.buf.Bytes())
 	h.buf.Reset()
@@ -49,6 +48,6 @@ func (h *ChunkHasher) writeBool(b bool) {
 }
 
 func (h *ChunkHasher) writeString(s string) {
-	h.writeInt32(int32(len(s)))
+	h.writeInt64(int64(len(s)))
 	_, _ = h.hasher.Write([]byte(s))
 }
