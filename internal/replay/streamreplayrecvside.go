@@ -4,13 +4,11 @@ import (
 	"bytes"
 	"io"
 	"log/slog"
-	"sync"
 
 	"github.com/ivknv/netpb/pkg/database"
 )
 
 type streamReplayRecvSide struct {
-	mutex        sync.Mutex
 	buf          *bytes.Buffer
 	currentChunk *database.Chunk
 
@@ -33,9 +31,6 @@ type streamReplayRecvSide struct {
 }
 
 func (r *streamReplayRecvSide) IsActive() bool {
-	r.mutex.Lock()
-	defer r.mutex.Unlock()
-
 	return r.awaitingRecv || r.buf.Len() > 0 || (r.currentChunk != nil && r.currentChunk.Sender == r.serverRole)
 }
 
@@ -82,20 +77,13 @@ func (r *streamReplayRecvSide) Begin() error {
 }
 
 func (r *streamReplayRecvSide) OnPostMatchPhase() {
-	r.mutex.Lock()
 	r.awaitingRecv = true
-	r.mutex.Unlock()
 }
 
 func (r *streamReplayRecvSide) Read(buf []byte) (int, error) {
 	offset := 0
 	for {
-		n, err := func() (int, error) {
-			r.mutex.Lock()
-			defer r.mutex.Unlock()
-
-			return r.buf.Read(buf[offset:])
-		}()
+		n, err := r.buf.Read(buf[offset:])
 
 		offset += n
 		if err != io.EOF {
@@ -108,12 +96,7 @@ func (r *streamReplayRecvSide) Read(buf []byte) (int, error) {
 			return offset, nil
 		}
 
-		func() {
-			r.mutex.Lock()
-			defer r.mutex.Unlock()
-
-			r.buf.Reset()
-		}()
+		r.buf.Reset()
 
 		chunk, err := r.onNextChunkRequested()
 		if err != nil {
@@ -126,19 +109,12 @@ func (r *streamReplayRecvSide) Read(buf []byte) (int, error) {
 	}
 }
 
-func (r *streamReplayRecvSide) Close() error {
-	return nil
-}
-
 func (r *streamReplayRecvSide) AcceptChunk(chunk *database.Chunk) {
 	if chunk != nil {
 		r.logger.Debug("Accepting chunk", "sequenceNumber", chunk.SequenceNumber)
 	} else {
 		r.logger.Debug("Accepting nil chunk")
 	}
-
-	r.mutex.Lock()
-	defer r.mutex.Unlock()
 
 	r.awaitingRecv = false
 	r.currentChunk = chunk
@@ -149,9 +125,7 @@ func (r *streamReplayRecvSide) AcceptChunk(chunk *database.Chunk) {
 }
 
 func (r *streamReplayRecvSide) AckChunk() error {
-	r.mutex.Lock()
 	lastChunk := r.currentChunk
-	r.mutex.Unlock()
 
 	if lastChunk != nil && lastChunk.Receiver == r.clientRole {
 		r.logger.Debug("Sending ACK to ReplaySession", "sequenceNumber", lastChunk.SequenceNumber)

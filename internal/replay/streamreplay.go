@@ -3,6 +3,7 @@ package replay
 import (
 	"bytes"
 	"log/slog"
+	"sync"
 	"sync/atomic"
 
 	"github.com/ivknv/netpb/pkg/database"
@@ -45,8 +46,7 @@ const (
 // stream is detected during reading/writing. If the stream does
 // not reach the end, it must be closed explicitly.
 //
-// Concurrent use of [StreamReplay] will likely cause replay errors but
-// is safe in terms of undefined behavior.
+// Concurrent use of [StreamReplay] does not make sense but is safe.
 type StreamReplay struct {
 	router     *streamRouter
 	dispatcher *replayDispatcher
@@ -59,6 +59,8 @@ type StreamReplay struct {
 	logger         *slog.Logger
 	started        atomic.Bool
 	currentChunk   atomic.Pointer[database.Chunk]
+
+	mutex sync.Mutex
 
 	sendSide streamReplaySendSide
 	recvSide streamReplayRecvSide
@@ -117,6 +119,9 @@ func (r *StreamReplay) Direction() StreamReplayDirection {
 		return StreamReplayDirectionEither
 	}
 
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+
 	if r.sendSide.IsActive() {
 		return StreamReplayDirectionSend
 	}
@@ -146,6 +151,9 @@ func (r *StreamReplay) GetCurrentMessageLength() (int64, error) {
 //
 // May return a database error if a read transaction cannot be started.
 func (r *StreamReplay) BeginSend() error {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+
 	r.started.Store(true)
 
 	return r.sendSide.Begin()
@@ -167,6 +175,9 @@ func (r *StreamReplay) BeginRecv() error {
 	// Automatically close the [StreamReplay] instance if we detect it's over
 	defer r.autoClose()
 
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+
 	r.started.Store(true)
 
 	return r.recvSide.Begin()
@@ -185,6 +196,9 @@ func (r *StreamReplay) BeginRecv() error {
 func (r *StreamReplay) BeginAny() error {
 	// Automatically close the [StreamReplay] instance if we detect it's over
 	defer r.autoClose()
+
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
 
 	r.started.Store(true)
 
@@ -249,6 +263,9 @@ func (r *StreamReplay) Read(buf []byte) (int, error) {
 	// Automatically close the [StreamReplay] instance if we detect it's over
 	defer r.autoClose()
 
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+
 	return r.recvSide.Read(buf)
 }
 
@@ -284,6 +301,9 @@ func (r *StreamReplay) Write(buf []byte) (int, error) {
 	// Automatically close the [StreamReplay] instance if we detect it's over
 	defer r.autoClose()
 
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+
 	return r.sendSide.Write(buf)
 }
 
@@ -307,6 +327,9 @@ func (r *StreamReplay) Write(buf []byte) (int, error) {
 func (r *StreamReplay) FinalizeWrite() error {
 	// Automatically close the [StreamReplay] instance if we detect it's over
 	defer r.autoClose()
+
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
 
 	return r.sendSide.FinalizeWrite()
 }
@@ -338,13 +361,7 @@ func (r *StreamReplay) Close() error {
 
 	r.logger.Debug("Closing StreamReplay")
 
-	firstErr := r.sendSide.Close()
-
-	if err := r.recvSide.Close(); err != nil && firstErr == nil {
-		firstErr = err
-	}
-
-	return firstErr
+	return nil
 }
 
 func (r *StreamReplay) autoClose() {

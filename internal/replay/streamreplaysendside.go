@@ -4,13 +4,11 @@ import (
 	"bytes"
 	"errors"
 	"log/slog"
-	"sync"
 
 	"github.com/ivknv/netpb/pkg/database"
 )
 
 type streamReplaySendSide struct {
-	mutex       sync.Mutex
 	buf         *bytes.Buffer
 	sendMatcher *StreamContentMatcher
 	nextChunk   *database.Chunk
@@ -29,13 +27,6 @@ type streamReplaySendSide struct {
 }
 
 func (s *streamReplaySendSide) IsActive() bool {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
-	return s.isActiveUnsafe()
-}
-
-func (s *streamReplaySendSide) isActiveUnsafe() bool {
 	return s.sendMatcher != nil || s.buf.Len() > 0 || (s.nextChunk != nil && s.nextChunk.Sender == s.clientRole)
 }
 
@@ -43,9 +34,7 @@ func (s *streamReplaySendSide) Begin() error {
 	matcher := s.queries.MakeStreamContentMatcher()
 	matcher.StartMessage(s.clientRole, s.serverRole)
 
-	s.mutex.Lock()
 	s.sendMatcher = matcher
-	s.mutex.Unlock()
 
 	s.logger.Debug(
 		"Matching stream by initial outgoing message",
@@ -56,30 +45,18 @@ func (s *streamReplaySendSide) Begin() error {
 	return nil
 }
 
-func (s *streamReplaySendSide) Close() error {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
-	s.sendMatcher = nil
-
-	return nil
-}
-
 func (s *streamReplaySendSide) writeMatchPhase(buf []byte) (int, *database.Chunk, error) {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
 	offset := 0
 
 	if s.nextChunk != nil {
-		if !s.isActiveUnsafe() {
+		if !s.IsActive() {
 			return 0, nil, ErrStreamMismatch
 		}
 
 		return 0, nil, nil
 	}
 
-	if !s.isActiveUnsafe() {
+	if !s.IsActive() {
 		return 0, nil, ErrStreamMismatch
 	}
 
@@ -154,12 +131,7 @@ func (s *streamReplaySendSide) Write(buf []byte) (int, error) {
 		}
 	}
 
-	n, err := func() (int, error) {
-		s.mutex.Lock()
-		defer s.mutex.Unlock()
-
-		return s.buf.Write(buf[offset:])
-	}()
+	n, err := s.buf.Write(buf[offset:])
 
 	offset += n
 	if err != nil {
@@ -174,10 +146,7 @@ func (s *streamReplaySendSide) OnPostMatchPhase(sequenceNumber int64) error {
 }
 
 func (s *streamReplaySendSide) finalizeWriteMatchPhase() (*database.Chunk, error) {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
-	if !s.isActiveUnsafe() {
+	if !s.IsActive() {
 		return nil, ErrStreamMismatch
 	}
 
@@ -269,54 +238,29 @@ func (s *streamReplaySendSide) skipToMatchingChunk(sequenceNumber int64) error {
 }
 
 func (s *streamReplaySendSide) checkSentChunks(finalize bool) error {
-	for {
-		bufLen, nextChunk, loopCondition := func() (int, *database.Chunk, bool) {
-			s.mutex.Lock()
-			defer s.mutex.Unlock()
-
-			bufLen := s.buf.Len()
-
-			if !finalize && bufLen < s.chunkSize {
-				return 0, nil, false
-			}
-
-			return s.buf.Len(), s.nextChunk, finalize || s.buf.Len() >= s.chunkSize
-		}()
-
-		if !loopCondition {
-			break
-		}
-
+	for finalize || s.buf.Len() >= s.chunkSize {
 		// We want to get the next chunk from the database and then see if it
 		// matches what we have in the buffer.
 		// If it doesn't, the function will fail with ErrStreamMismatch
-		if nextChunk == nil || nextChunk.Sender != s.clientRole {
+		if s.nextChunk == nil || s.nextChunk.Sender != s.clientRole {
 			// No more chunks are expected
-			if bufLen != 0 {
+			if s.buf.Len() != 0 {
 				return ErrStreamMismatch
 			}
 
 			break
 		}
 
-		bufferedChunk, bufLen := func() ([]byte, int) {
-			s.mutex.Lock()
-			defer s.mutex.Unlock()
+		bufferedChunk := s.buf.Next(s.chunkSize)
 
-			bufferedChunk := s.buf.Next(s.chunkSize)
-			bufLen = s.buf.Len()
-
-			return bufferedChunk, bufLen
-		}()
-
-		if !bytes.Equal(bufferedChunk, []byte(nextChunk.Data)) {
+		if !bytes.Equal(bufferedChunk, []byte(s.nextChunk.Data)) {
 			return ErrStreamMismatch
 		}
 
-		if len(bufferedChunk) <= s.chunkSize && bufLen == 0 && finalize {
+		if len(bufferedChunk) <= s.chunkSize && s.buf.Len() == 0 && finalize {
 			// This looks like the final chunk in the message
 
-			if !nextChunk.EndOfMessage {
+			if !s.nextChunk.EndOfMessage {
 				return ErrStreamMismatch
 			}
 
@@ -333,12 +277,7 @@ func (s *streamReplaySendSide) checkSentChunks(finalize bool) error {
 	}
 
 	// Shrink the buffer
-	func() {
-		s.mutex.Lock()
-		defer s.mutex.Unlock()
-
-		s.buf = bytes.NewBuffer(bytes.Clone(s.buf.Bytes()))
-	}()
+	s.buf = bytes.NewBuffer(bytes.Clone(s.buf.Bytes()))
 
 	return nil
 }
@@ -350,16 +289,11 @@ func (s *streamReplaySendSide) AcceptChunk(chunk *database.Chunk) {
 		s.logger.Debug("Accepting nil chunk")
 	}
 
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
 	s.nextChunk = chunk
 }
 
 func (s *streamReplaySendSide) AckChunk() error {
-	s.mutex.Lock()
 	lastChunk := s.nextChunk
-	s.mutex.Unlock()
 
 	if lastChunk != nil && lastChunk.Sender == s.clientRole {
 		s.logger.Debug("Sending ACK to ReplaySession", "sequenceNumber", lastChunk.SequenceNumber)
