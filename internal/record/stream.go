@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/ivknv/netpb/internal/hasher"
+	"github.com/ivknv/netpb/internal/common"
 	"github.com/ivknv/netpb/pkg/database"
 )
 
@@ -17,7 +17,7 @@ type Stream struct {
 
 	mutex         sync.Mutex
 	currentWriter *MessageWriter
-	hasher        *hasher.ChunkHasher
+	hasher        *common.ChunkHasher
 
 	finalized bool
 }

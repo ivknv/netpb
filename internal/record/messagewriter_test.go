@@ -3,7 +3,7 @@ package record
 import (
 	"testing"
 
-	"github.com/ivknv/netpb/internal/hasher"
+	"github.com/ivknv/netpb/internal/common"
 	"github.com/ivknv/netpb/pkg/database"
 )
 
@@ -174,7 +174,7 @@ func TestMessageWriter(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			output := testMessageWriterOutput{}
-			hasher := hasher.NewChunkHasher()
+			hasher := common.NewChunkHasher()
 			writer := NewMessageWriter(&output, hasher, test.msgHeaders, test.chunkSize)
 
 			for _, dataChunk := range test.chunksToWrite {

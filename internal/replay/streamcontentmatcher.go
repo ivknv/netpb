@@ -5,7 +5,6 @@ import (
 	"errors"
 
 	"github.com/ivknv/netpb/internal/common"
-	"github.com/ivknv/netpb/internal/hasher"
 	"github.com/ivknv/netpb/pkg/database"
 )
 
@@ -29,7 +28,7 @@ type StreamContentMatcher struct {
 	matchFunc          MatchStreamByContentFunc
 	chunkSize          int
 	currentChunkNumber int64
-	hasher             *hasher.ChunkHasher
+	hasher             *common.ChunkHasher
 
 	accumulator   *common.ChunkAccumulator
 	matchingChunk *database.Chunk
@@ -46,7 +45,7 @@ func NewStreamContentMatcher(chunkSize int, matchFunc MatchStreamByContentFunc) 
 	m := StreamContentMatcher{
 		matchFunc: matchFunc,
 		chunkSize: chunkSize,
-		hasher:    hasher.NewChunkHasher(),
+		hasher:    common.NewChunkHasher(),
 	}
 	m.accumulator = common.NewChunkAccumulator(chunkSize, m.hashAndMatch)
 	return &m

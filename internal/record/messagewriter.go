@@ -5,7 +5,6 @@ import (
 	"errors"
 
 	"github.com/ivknv/netpb/internal/common"
-	"github.com/ivknv/netpb/internal/hasher"
 	"github.com/ivknv/netpb/pkg/database"
 )
 
@@ -25,7 +24,7 @@ type MessageWriter struct {
 	output          MessageWriterOutput
 	chunkSize       int
 	msgHeaders      MessageHeaders
-	hasher          *hasher.ChunkHasher
+	hasher          *common.ChunkHasher
 	lastChunkNumber int64
 
 	accumulator *common.ChunkAccumulator
@@ -38,7 +37,7 @@ type MessageWriter struct {
 // chunkSize specifies the maximum chunk size
 func NewMessageWriter(
 	output MessageWriterOutput,
-	hasher *hasher.ChunkHasher,
+	hasher *common.ChunkHasher,
 	headers MessageHeaders,
 	chunkSize int,
 ) *MessageWriter {

@@ -6,7 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/ivknv/netpb/internal/hasher"
+	"github.com/ivknv/netpb/internal/common"
 	"github.com/ivknv/netpb/pkg/database"
 )
 
@@ -76,7 +76,7 @@ func (s *RecordSession) StartNewStream() *Stream {
 		id:        streamID,
 		chunkSize: s.chunkSize,
 		session:   s,
-		hasher:    hasher.NewChunkHasher(),
+		hasher:    common.NewChunkHasher(),
 	}
 
 	s.mutex.Lock()

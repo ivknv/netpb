@@ -9,7 +9,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/ivknv/netpb/internal/hasher"
+	"github.com/ivknv/netpb/internal/common"
 	config "github.com/ivknv/netpb/internal/server/config"
 	httpserver "github.com/ivknv/netpb/internal/server/http"
 	"github.com/ivknv/netpb/pkg/database"
@@ -42,13 +42,13 @@ func createSessionDB(dsn string, chunkSize int, chunks []database.Chunk) error {
 
 func computeChunkHashes(chunks []database.Chunk) []database.Chunk {
 	output := make([]database.Chunk, len(chunks))
-	streams := make(map[int64]*hasher.ChunkHasher)
+	streams := make(map[int64]*common.ChunkHasher)
 
 	for i := range chunks {
 		chunk := &chunks[i]
 
 		if _, ok := streams[chunk.StreamID]; !ok {
-			streams[chunk.StreamID] = hasher.NewChunkHasher()
+			streams[chunk.StreamID] = common.NewChunkHasher()
 		}
 
 		h := streams[chunk.StreamID]
