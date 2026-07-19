@@ -70,7 +70,7 @@ func (s *streamReplaySendSide) onChunkAccumulated(chunkData []byte, endOfMessage
 	}
 
 	if matcher.MatchingChunk() != nil {
-		err := s.OnPostMatchPhase(matcher.MatchingChunk().SequenceNumber + 1)
+		err := s.OnPostMatchPhase(matcher.MatchingChunk().MsgNumber, matcher.MatchingChunk().ChunkNumber + 1)
 		if err != nil {
 			return err
 		}
@@ -152,8 +152,8 @@ func (s *streamReplaySendSide) Write(buf []byte) (int, error) {
 	return s.accumulator.Write(buf)
 }
 
-func (s *streamReplaySendSide) OnPostMatchPhase(sequenceNumber int64) error {
-	return s.skipToMatchingChunk(sequenceNumber)
+func (s *streamReplaySendSide) OnPostMatchPhase(msgNumber int64, chunkNumber int64) error {
+	return s.skipToMatchingChunk(msgNumber, chunkNumber)
 }
 
 func (s *streamReplaySendSide) FinalizeWrite() error {
@@ -162,8 +162,8 @@ func (s *streamReplaySendSide) FinalizeWrite() error {
 	return s.accumulator.Finalize()
 }
 
-func (s *streamReplaySendSide) skipToMatchingChunk(sequenceNumber int64) error {
-	s.logger.Debug("Skipping to matching chunk", "sequenceNumber", sequenceNumber)
+func (s *streamReplaySendSide) skipToMatchingChunk(msgNumber int64, chunkNumber int64) error {
+	s.logger.Debug("Skipping to matching chunk", "msgNumber", msgNumber, "chunkNumber", chunkNumber)
 
 	for {
 		chunk, err := s.onNextChunkRequested()
@@ -171,7 +171,15 @@ func (s *streamReplaySendSide) skipToMatchingChunk(sequenceNumber int64) error {
 			return err
 		}
 
-		if chunk == nil || chunk.SequenceNumber >= sequenceNumber {
+		if chunk == nil {
+			break
+		}
+
+		if chunk.MsgNumber > msgNumber {
+			break
+		}
+
+		if chunk.MsgNumber == msgNumber && chunk.ChunkNumber >= chunkNumber {
 			break
 		}
 	}

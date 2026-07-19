@@ -240,7 +240,7 @@ func (r *StreamReplay) BeginAny() error {
 			sig.MinStreamID = chunk.StreamID + 1
 		} else {
 			if chunk.Sender == r.clientRole {
-				if err := r.sendSide.OnPostMatchPhase(chunk.SequenceNumber); err != nil {
+				if err := r.sendSide.OnPostMatchPhase(chunk.MsgNumber, chunk.ChunkNumber); err != nil {
 					return err
 				}
 			} else {
