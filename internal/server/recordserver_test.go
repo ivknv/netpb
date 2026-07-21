@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"path/filepath"
 	"testing"
@@ -15,71 +16,84 @@ func TestRecordServer(t *testing.T) {
 	tmpDir := t.TempDir()
 	addr := setupTestServer(t, tmpDir)
 
-	chunkSize := 8
-
-	recordClient := client.NewRecordClient(addr, &http.Client{})
-	sessionID, err := recordClient.StartSession(
-		context.Background(),
-		client.RecordSessionConfig{
-			PlaybookName: "test-session.db",
-			ChunkSize:    chunkSize,
-		},
-	)
-	if err != nil {
-		t.Fatalf("recordClient.StartSession(): %v", err)
+	tests := []struct {
+		name string
+		playbook []database.Chunk
+		chunkSize int
+	}{
+		{"Playbook 1", testPlaybook1, 8},
+		{"Playbook 2", testPlaybook2, 8},
+		{"Playbook 4", testPlaybook4, 8},
 	}
 
-	defer func() { _ = recordClient.CancelSession(context.Background(), sessionID) }()
+	for i, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			dbName := fmt.Sprintf("test-session-%d.db", i)
+			recordClient := client.NewRecordClient(addr, &http.Client{})
+			sessionID, err := recordClient.StartSession(
+				context.Background(),
+				client.RecordSessionConfig{
+					PlaybookName: dbName,
+					ChunkSize:    test.chunkSize,
+				},
+			)
+			if err != nil {
+				t.Fatalf("recordClient.StartSession(): %v", err)
+			}
 
-	agent := loopback.NewLoopbackRecordAgent(recordClient, sessionID)
-	defer agent.Close()
+			defer func() { _ = recordClient.CancelSession(context.Background(), sessionID) }()
 
-	ctx := context.Background()
+			agent := loopback.NewLoopbackRecordAgent(recordClient, sessionID)
+			defer agent.Close()
 
-	for _, chunk := range testPlaybook1 {
-		err := agent.Step(ctx, chunk)
-		if err != nil {
-			t.Fatalf("agent.Step(): %v", err)
-		}
-	}
+			ctx := context.Background()
 
-	err = recordClient.SavePlaybook(ctx, sessionID)
-	if err != nil {
-		t.Fatalf("recordClient.SavePlaybook(): %v", err)
-	}
+			for _, chunk := range testPlaybook1 {
+				err := agent.Step(ctx, chunk)
+				if err != nil {
+					t.Fatalf("agent.Step(): %v", err)
+				}
+			}
 
-	// Now check the database contents
-	dbPath := filepath.Join(tmpDir, "test-session.db")
-	db, err := database.OpenPlaybook(context.Background(), dbPath, chunkSize, false)
-	if err != nil {
-		t.Fatalf("OpenPlaybook(): %v", err)
-	}
-	defer func() { _ = db.Close() }()
+			err = recordClient.SavePlaybook(ctx, sessionID)
+			if err != nil {
+				t.Fatalf("recordClient.SavePlaybook(): %v", err)
+			}
 
-	tx, err := db.Begin()
-	if err != nil {
-		t.Fatalf("db.Begin(): %v", err)
-	}
-	defer func() { _ = tx.Rollback() }()
+			// Now check the database contents
+			dbPath := filepath.Join(tmpDir, dbName)
+			db, err := database.OpenPlaybook(context.Background(), dbPath, test.chunkSize, false)
+			if err != nil {
+				t.Fatalf("OpenPlaybook(): %v", err)
+			}
+			defer func() { _ = db.Close() }()
 
-	ch := tx.GetAllChunks(context.Background())
-	chunkCount := 0
+			tx, err := db.Begin()
+			if err != nil {
+				t.Fatalf("db.Begin(): %v", err)
+			}
+			defer func() { _ = tx.Rollback() }()
 
-	for storedChunk := range ch {
-		if storedChunk.Err != nil {
-			t.Fatalf("GetAllChunks(): %v", storedChunk.Err)
-		}
+			ch := tx.GetAllChunks(context.Background())
+			chunkCount := 0
 
-		chunkCount++
+			for storedChunk := range ch {
+				if storedChunk.Err != nil {
+					t.Fatalf("GetAllChunks(): %v", storedChunk.Err)
+				}
 
-		if chunkCount > len(testPlaybook1) {
-			t.Fatalf("store more chunks (%d) than recorded (%d)", chunkCount, len(testPlaybook1))
-		}
+				chunkCount++
 
-		expectedChunk := testPlaybook1[chunkCount-1]
+				if chunkCount > len(testPlaybook1) {
+					t.Fatalf("store more chunks (%d) than recorded (%d)", chunkCount, len(testPlaybook1))
+				}
 
-		if !storedChunk.Chunk.Equal(expectedChunk) {
-			t.Fatalf("Stored chunk %d doesn't match the expected", storedChunk.Chunk.SequenceNumber)
-		}
+				expectedChunk := testPlaybook1[chunkCount-1]
+
+				if !storedChunk.Chunk.Equal(expectedChunk) {
+					t.Fatalf("Stored chunk %d doesn't match the expected", storedChunk.Chunk.SequenceNumber)
+				}
+			}
+		})
 	}
 }
