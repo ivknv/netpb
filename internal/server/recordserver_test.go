@@ -36,7 +36,7 @@ func TestRecordServer(t *testing.T) {
 
 	ctx := context.Background()
 
-	for _, chunk := range testPlaybook {
+	for _, chunk := range testPlaybook1 {
 		err := agent.Step(ctx, chunk)
 		if err != nil {
 			t.Fatalf("agent.Step(): %v", err)
@@ -72,11 +72,11 @@ func TestRecordServer(t *testing.T) {
 
 		chunkCount++
 
-		if chunkCount > len(testPlaybook) {
-			t.Fatalf("store more chunks (%d) than recorded (%d)", chunkCount, len(testPlaybook))
+		if chunkCount > len(testPlaybook1) {
+			t.Fatalf("store more chunks (%d) than recorded (%d)", chunkCount, len(testPlaybook1))
 		}
 
-		expectedChunk := testPlaybook[chunkCount-1]
+		expectedChunk := testPlaybook1[chunkCount-1]
 
 		if !storedChunk.Chunk.Equal(expectedChunk) {
 			t.Fatalf("Stored chunk %d doesn't match the expected", storedChunk.Chunk.SequenceNumber)

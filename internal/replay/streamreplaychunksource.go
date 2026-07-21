@@ -1,42 +1,40 @@
 package replay
 
 import (
-	"context"
+	"sync/atomic"
 
 	"github.com/ivknv/netpb/pkg/database"
 )
 
 type streamReplayChunkSource struct {
-	ctx           context.Context
-	chunkCh       chan database.Chunk
-	chunkChClosed bool
-	inUse         bool
+	currentSequenceNumber atomic.Int64
+	chunkCh               chan database.Chunk
+	resetCh               chan struct{}
+	chunkChClosed         bool
+	streamReplayID        int64
 }
 
-func newStreamReplayChunkSource(ctx context.Context) *streamReplayChunkSource {
+func newStreamReplayChunkSource() *streamReplayChunkSource {
 	return &streamReplayChunkSource{
-		ctx:     ctx,
 		chunkCh: make(chan database.Chunk),
+		resetCh: make(chan struct{}, 1),
 	}
+}
+
+func (s *streamReplayChunkSource) setCurrentSequenceNumber(sequenceNumber int64) {
+	s.currentSequenceNumber.Store(sequenceNumber)
+}
+
+func (s *streamReplayChunkSource) CurrentSequenceNumber() int64 {
+	return s.currentSequenceNumber.Load()
 }
 
 func (s *streamReplayChunkSource) ChunkChannel() chan database.Chunk {
 	return s.chunkCh
 }
 
-func (s *streamReplayChunkSource) GetNextChunk() (*database.Chunk, error) {
-	chunk, ok := <-s.chunkCh
-
-	if !ok {
-		err := context.Cause(s.ctx)
-		if err != nil && err != context.Canceled {
-			return nil, err
-		}
-
-		return nil, nil
-	}
-
-	return &chunk, nil
+func (s *streamReplayChunkSource) ResetChannel() chan struct{} {
+	return s.resetCh
 }
 
 func (s *streamReplayChunkSource) Close() {
@@ -46,10 +44,10 @@ func (s *streamReplayChunkSource) Close() {
 	}
 }
 
-func (s *streamReplayChunkSource) IsInUse() bool {
-	return s.inUse
+func (s *streamReplayChunkSource) StreamReplayID() int64 {
+	return s.streamReplayID
 }
 
-func (s *streamReplayChunkSource) setInUse() {
-	s.inUse = true
+func (s *streamReplayChunkSource) setStreamReplayID(streamReplayID int64) {
+	s.streamReplayID = streamReplayID
 }

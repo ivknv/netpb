@@ -45,7 +45,43 @@ func (q *replayQueries) Close() error {
 }
 
 func (q *replayQueries) MakeStreamContentMatcher() *StreamContentMatcher {
-	return NewStreamContentMatcher(q.playbook.ChunkSize(), q.MatchStreamByContent)
+	return NewStreamContentMatcher(q.playbook.ChunkSize(), q.MatchStreamByFirstMessage)
+}
+
+func (q *replayQueries) MatchStreamByContent(sig database.ContentSignature) (*database.Chunk, error) {
+	sig.MinSequenceNumber = q.MinSequenceNumber()
+
+	result, err := q.playbook.UseTx(func(tx *database.PlaybookTx) (any, error) {
+		return tx.MatchByContent(q.ctx, sig)
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	chunk := result.(*database.Chunk)
+
+	if chunk != nil {
+		q.logger.Debug(
+			"Found matching stream based on content",
+			"MinSequenceNumber", sig.MinSequenceNumber,
+			"MinStreamID", sig.MinStreamID,
+			"Sender", chunk.Sender,
+			"Receiver", chunk.Receiver,
+			"SequenceNumber", chunk.SequenceNumber,
+			"StreamID", chunk.StreamID,
+			"MsgID", chunk.MsgID,
+			"HashSoFar", chunk.HashSoFar,
+		)
+		return chunk, nil
+	}
+
+	q.logger.Debug(
+		"No matching stream was found based on content",
+		"MinSequenceNumber", sig.MinSequenceNumber,
+		"MinStreamID", sig.MinStreamID,
+	)
+
+	return nil, ErrNoMatchingStream
 }
 
 func (q *replayQueries) MatchByDirection(sig database.DirectionSignature) (*database.Chunk, error) {
@@ -138,7 +174,7 @@ func (q *replayQueries) MatchByPeerNames(sig database.PeerSignature) (*database.
 	return nil, ErrNoMatchingStream
 }
 
-func (q *replayQueries) MatchStreamByContent(sig database.ContentSignature) (*database.Chunk, error) {
+func (q *replayQueries) MatchStreamByFirstMessage(sig database.ContentSignature) (*database.Chunk, error) {
 	lastClaimedID := q.streamClaimCache.GetLastClaimedID(sig)
 
 	sig.MinSequenceNumber = max(sig.MinSequenceNumber, q.MinSequenceNumber())
@@ -207,6 +243,28 @@ func (q *replayQueries) GetAllChunks() (<-chan database.ChunkOrError, error) {
 		defer func() { _ = tx.Rollback() }()
 
 		chunkCh := tx.GetAllChunks(q.ctx)
+
+		for ch := range chunkCh {
+			output <- ch
+		}
+	}()
+
+	return output, nil
+}
+
+func (q *replayQueries) GetStreamChunks(ctx context.Context, streamID int64) (<-chan database.ChunkOrError, error) {
+	output := make(chan database.ChunkOrError)
+
+	tx, err := q.playbook.Begin()
+	if err != nil {
+		return nil, err
+	}
+
+	go func() {
+		defer close(output)
+		defer func() { _ = tx.Rollback() }()
+
+		chunkCh := tx.GetStreamChunks(ctx, streamID)
 
 		for ch := range chunkCh {
 			output <- ch

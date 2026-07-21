@@ -65,6 +65,8 @@ type StreamReplay struct {
 
 	sendSide streamReplaySendSide
 	recvSide streamReplayRecvSide
+
+	hasher *common.ChunkHasher
 }
 
 func newStreamReplay(
@@ -75,6 +77,8 @@ func newStreamReplay(
 ) *StreamReplay {
 	logger := session.logger.With("streamReplayID", streamReplayID)
 
+	hasher := common.NewChunkHasher()
+
 	streamReplay := StreamReplay{
 		router:         session.router,
 		dispatcher:     session.dispatcher,
@@ -83,6 +87,7 @@ func newStreamReplay(
 		serverRole:     serverRole,
 		chunkSize:      session.ChunkSize(),
 		logger:         logger,
+		hasher:         hasher,
 
 		sendSide: streamReplaySendSide{
 			clientRole:     clientRole,
@@ -111,8 +116,8 @@ func newStreamReplay(
 		streamReplay.chunkSize,
 		streamReplay.sendSide.onChunkAccumulated,
 	)
-	streamReplay.sendSide.onNextChunkRequested = streamReplay.onNextChunkRequested
-	streamReplay.recvSide.onNextChunkRequested = streamReplay.onNextChunkRequested
+	streamReplay.sendSide.streamReplay = &streamReplay
+	streamReplay.recvSide.streamReplay = &streamReplay
 
 	return &streamReplay
 }
@@ -223,8 +228,8 @@ func (r *StreamReplay) BeginAny() error {
 			return err
 		}
 
-		claimSuccess := r.router.ClaimStream(r.streamReplayID, sig, chunk)
-		if !claimSuccess {
+		claimErr := r.router.ClaimStream(r.streamReplayID, sig, chunk)
+		if claimErr != nil {
 			r.logger.Debug(
 				"Retrying match based on peer names due to conflict (stream already claimed)",
 				"SequenceNumber", chunk.SequenceNumber,
@@ -237,7 +242,9 @@ func (r *StreamReplay) BeginAny() error {
 				"serverRole", r.serverRole,
 			)
 
-			sig.MinStreamID = chunk.StreamID + 1
+			if claimErr == errClaimConflict {
+				sig.MinStreamID = chunk.StreamID + 1
+			}
 		} else {
 			if chunk.Sender == r.clientRole {
 				if err := r.sendSide.OnPostMatchPhase(chunk.MsgNumber, chunk.ChunkNumber); err != nil {
@@ -375,17 +382,13 @@ func (r *StreamReplay) autoClose() {
 	}
 }
 
-func (r *StreamReplay) onNextChunkRequested() (*database.Chunk, error) {
+func (r *StreamReplay) requestNextChunk() (*database.Chunk, error) {
 	r.logger.Debug("Next chunk requested")
 
 	r.dispatcher.StallDeadline().Stall()
 	defer r.dispatcher.StallDeadline().Unstall()
 
-	if err := r.sendSide.AckChunk(); err != nil {
-		return nil, err
-	}
-
-	if err := r.recvSide.AckChunk(); err != nil {
+	if err := r.ackCurrentChunk(); err != nil {
 		return nil, err
 	}
 
@@ -394,9 +397,42 @@ func (r *StreamReplay) onNextChunkRequested() (*database.Chunk, error) {
 		return nil, err
 	}
 
+	// Reject chunks if they were already processed in the past
+	currentChunk := r.currentChunk.Load()
+	if chunk != nil && currentChunk != nil {
+		if chunk.MsgNumber < currentChunk.MsgNumber {
+			return currentChunk, nil
+		}
+
+		if chunk.MsgNumber == currentChunk.MsgNumber && chunk.ChunkNumber <= currentChunk.ChunkNumber {
+			return currentChunk, nil
+		}
+	}
+
+	if chunk != nil && chunk.Receiver == r.clientRole {
+		r.hasher.Write(common.HashableChunk{
+			Sender:       chunk.Sender,
+			Receiver:     chunk.Receiver,
+			Data:         chunk.Data,
+			EndOfMessage: chunk.EndOfMessage,
+		})
+	}
+
+	r.acceptChunk(chunk)
+
+	return chunk, nil
+}
+
+func (r *StreamReplay) ackCurrentChunk() error {
+	if err := r.sendSide.AckChunk(); err != nil {
+		return err
+	}
+
+	return r.recvSide.AckChunk()
+}
+
+func (r *StreamReplay) acceptChunk(chunk *database.Chunk) {
 	r.currentChunk.Store(chunk)
 	r.sendSide.AcceptChunk(chunk)
 	r.recvSide.AcceptChunk(chunk)
-
-	return chunk, nil
 }

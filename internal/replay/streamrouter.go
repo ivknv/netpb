@@ -2,6 +2,7 @@ package replay
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"sync"
 	"sync/atomic"
@@ -19,6 +20,7 @@ type streamRouter struct {
 
 	// Mapping of stream replay ID -> stream ID
 	routingTable map[int64]int64
+	claimRedirects map[int64]int64
 
 	streamClaimCache *streamClaimCache
 
@@ -35,6 +37,7 @@ func newStreamRouter(
 		chunkSources:     make(map[int64]*streamReplayChunkSource),
 		streamReplays:    make(map[int64]*StreamReplay),
 		routingTable:     make(map[int64]int64),
+		claimRedirects:   make(map[int64]int64),
 		streamClaimCache: claimCache,
 		ctx:              ctx,
 		logger:           logger,
@@ -67,13 +70,16 @@ func (r *streamRouter) GetLastClaimedID(signature any) int64 {
 // to claim loop retries in [StreamReplay]. It must be one of
 // [database.ContentSignature], [database.DirectionSignature], or
 // [database.PeerSignature].
-func (r *streamRouter) ClaimStream(streamReplayID int64, signature any, chunk *database.Chunk) bool {
+func (r *streamRouter) ClaimStream(streamReplayID int64, signature any, chunk *database.Chunk) error {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 
+	streamID := chunk.StreamID
+
 	r.logger.Debug(
 		"Attempting to claim stream",
-		"streamID", chunk.StreamID,
+		"streamReplayID", streamReplayID,
+		"streamID", streamID,
 		"sender", chunk.Sender,
 		"receiver", chunk.Receiver,
 	)
@@ -85,51 +91,147 @@ func (r *streamRouter) ClaimStream(streamReplayID int64, signature any, chunk *d
 	minSequenceNumber := r.minSequenceNumber.Load()
 	if minSequenceNumber > chunk.SequenceNumber {
 		r.logger.Debug(
-			"Stream was/is being processed",
+			"Attempt to claim stream with a stale MinSequenceNumber",
+			"streamReplayID", streamReplayID,
 			"minSequenceNumber", minSequenceNumber,
 			"sequenceNumber", chunk.SequenceNumber,
 			"streamID", chunk.StreamID,
 			"sender", chunk.Sender,
 			"receiver", chunk.Receiver,
 		)	
-		return false
+		return errClaimStaleSequenceNumber
 	}
 
-	chunkSource := r.getChunkSourceUnsafe(chunk.StreamID)
-
-	if chunkSource.IsInUse() {
+	if redirectedStreamID := r.claimRedirects[streamID]; redirectedStreamID != 0 {
 		r.logger.Debug(
-			"Stream is already claimed",
-			"streamID", chunk.StreamID,
+			"Claim redirect detected",
+			"streamReplayID", streamReplayID,
+			"redirectedStreamID", redirectedStreamID,
+			"streamID", streamID,
 			"sender", chunk.Sender,
 			"receiver", chunk.Receiver,
 		)
-		return false
+
+		streamID = redirectedStreamID
+	}
+
+	chunkSource := r.getOrCreateChunkSourceUnsafe(streamID)
+
+	if chunkSource.StreamReplayID() != 0 {
+		r.logger.Debug(
+			"Stream is already claimed",
+			"streamID", streamID,
+			"streamReplayID", streamReplayID,
+			"ownerStreamReplayID", chunkSource.StreamReplayID(),
+			"sender", chunk.Sender,
+			"receiver", chunk.Receiver,
+		)
+		return errClaimConflict
 	}
 
 	r.logger.Debug(
 		"Successfully claimed stream",
-		"streamID", chunk.StreamID,
+		"streamReplayID", streamReplayID,
+		"streamID", streamID,
 		"sender", chunk.Sender,
 		"receiver", chunk.Receiver,
 	)
 
-	chunkSource.setInUse()
+	chunkSource.setStreamReplayID(streamReplayID)
 
-	r.routingTable[streamReplayID] = chunk.StreamID
+	r.routingTable[streamReplayID] = streamID
+	r.streamClaimCache.IncreaseLastClaimedID(signature, streamID)
+
+	return nil
+}
+
+func (r *streamRouter) RerouteStream(signature database.ContentSignature, streamReplayID int64, chunk *database.Chunk) error {
+	// Assumptions:
+	// 1) Chunk flow is paused (because dispatch loop is awaiting an ACK at
+	// this point).
+	// 2) Other streams replays are also paused and do not have any data buffered.
+
+	if chunk.SequenceNumber < r.minSequenceNumber.Load() {
+		return errClaimStaleSequenceNumber
+	}
+
+	var oldChunkSource *streamReplayChunkSource
+	var newChunkSource *streamReplayChunkSource
+
+	err := func() error {
+		r.mutex.Lock()
+		defer r.mutex.Unlock()
+
+		oldStreamID := r.routingTable[streamReplayID]
+
+		if oldStreamID == chunk.StreamID {
+			return errClaimConflict
+		}
+
+		oldChunkSource = r.getChunkSourceUnsafe(oldStreamID)
+		newChunkSource = r.getOrCreateChunkSourceUnsafe(chunk.StreamID)
+
+		if newChunkSource != nil && newChunkSource.CurrentSequenceNumber() > chunk.SequenceNumber {
+			// The new stream has already moved further than required, cannot swap
+			return errClaimConflict
+		}
+
+		r.routingTable[streamReplayID] = chunk.StreamID
+
+		var otherStreamReplayID int64
+		if newChunkSource != nil {
+			otherStreamReplayID = newChunkSource.StreamReplayID()
+		}
+
+		if otherStreamReplayID != 0 {
+			r.routingTable[otherStreamReplayID] = oldStreamID
+		} else {
+			r.claimRedirects[chunk.StreamID] = oldStreamID
+		}
+
+		oldChunkSource.setStreamReplayID(otherStreamReplayID)
+
+		if newChunkSource != nil {
+			newChunkSource.setStreamReplayID(streamReplayID)
+		}
+
+		return nil
+	}()
+
+	if err != nil {
+		return err
+	}
+
 	r.streamClaimCache.IncreaseLastClaimedID(signature, chunk.StreamID)
 
-	return true
+	// Wake up the streams so they stop waiting for the chunk and change the channel
+	if newChunkSource != nil {
+		select {
+		case newChunkSource.ResetChannel()<-struct{}{}:
+		default:
+		}
+	}
+
+	select {
+	case oldChunkSource.ResetChannel()<-struct{}{}:
+	default:
+	}
+
+	return nil
 }
 
 func (r *streamRouter) SendChunk(chunk database.Chunk) error {
+	r.logger.Debug("Sending chunk", "StreamID", chunk.StreamID, "SequenceNumber", chunk.SequenceNumber)
+
 	var chunkSource *streamReplayChunkSource
 	func() {
 		r.mutex.Lock()
 		defer r.mutex.Unlock()
 
-		chunkSource = r.getChunkSourceUnsafe(chunk.StreamID)
+		chunkSource = r.getOrCreateChunkSourceUnsafe(chunk.StreamID)
 	}()
+
+	chunkSource.setCurrentSequenceNumber(chunk.SequenceNumber)
 
 	select {
 	case chunkSource.ChunkChannel() <- chunk:
@@ -144,15 +246,53 @@ func (r *streamRouter) RecvChunk(streamReplayID int64) (*database.Chunk, error) 
 	var streamID int64
 	var chunkSource *streamReplayChunkSource
 
-	func() {
-		r.mutex.Lock()
-		defer r.mutex.Unlock()
+	for {
+		func() {
+			r.mutex.Lock()
+			defer r.mutex.Unlock()
 
-		streamID = r.routingTable[streamReplayID]
-		chunkSource = r.getChunkSourceUnsafe(streamID)
-	}()
+			streamID = r.routingTable[streamReplayID]
+			chunkSource = r.getChunkSourceUnsafe(streamID)
+		}()
 
-	return chunkSource.GetNextChunk()
+		r.logger.Debug(
+			"RecvChunk() iteration",
+			"streamReplayID", streamReplayID,
+			"streamID", streamID,
+		)
+
+		if chunkSource == nil {
+			return nil, nil
+		}
+
+		if streamID == 0 {
+			panic(fmt.Errorf("No stream claimed for streamReplayID=%d", streamReplayID))
+		}
+
+		select {
+		case chunk, ok := <-chunkSource.ChunkChannel():
+			if !ok {
+				err := context.Cause(r.ctx)
+				if err != nil && err != context.Canceled {
+					return nil, err
+				}
+
+				return nil, nil
+			}
+
+			return &chunk, nil
+		case <-r.ctx.Done():
+			err := context.Cause(r.ctx)
+			if err != nil && err != context.Canceled {
+				return nil, err
+			}
+
+			return nil, nil
+		case _ = <-chunkSource.ResetChannel():
+			// This can happens when [streamRouter.routingTable] changes,
+			// causing the router get the new chunkSource.
+		}
+	}
 }
 
 // Retrieve a [StreamReplay] instance that was previously created with
@@ -225,9 +365,15 @@ func (r *streamRouter) SetMinSequenceNumber(minSequenceNumber int64) {
 }
 
 func (r *streamRouter) getChunkSourceUnsafe(streamID int64) *streamReplayChunkSource {
+	stream := r.chunkSources[streamID]
+
+	return stream
+}
+
+func (r *streamRouter) getOrCreateChunkSourceUnsafe(streamID int64) *streamReplayChunkSource {
 	stream, ok := r.chunkSources[streamID]
 	if !ok {
-		stream = newStreamReplayChunkSource(r.ctx)
+		stream = newStreamReplayChunkSource()
 		r.chunkSources[streamID] = stream
 	}
 

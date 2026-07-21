@@ -150,6 +150,78 @@ func (q *getAllChunksQuery) Many(ctx context.Context, tx *sql.Tx) <-chan ChunkOr
 	return ch
 }
 
+type getStreamChunksQuery struct{ queryBase }
+
+func (q *getStreamChunksQuery) Prepare(ctx context.Context, db *sql.DB) error {
+	return q.queryBase.Prepare(ctx, db, `
+	SELECT seqnum, msgid, chunknum, sender, receiver, data, hash, endofmsg, msgnum, endofstream
+	FROM chunks
+	WHERE streamid=?1
+	ORDER BY seqnum ASC;
+	`)
+}
+
+func (q *getStreamChunksQuery) Many(ctx context.Context, tx *sql.Tx, streamID int64) <-chan ChunkOrError {
+	ch := make(chan ChunkOrError, 8)
+
+	trySend := func(result ChunkOrError) bool {
+		select {
+		case <-ctx.Done():
+			return false
+		case ch <- result:
+			return true
+		}
+	}
+
+	go func() {
+		defer close(ch)
+
+		defer func() {
+			if err := recover(); err != nil {
+				trySend(ChunkOrError{Err: fmt.Errorf("panic: %v\n%s", err, debug.Stack())})
+			}
+		}()
+
+		rows, err := q.Stmt(ctx, tx).QueryContext(ctx, streamID)
+		if err != nil {
+			trySend(ChunkOrError{Err: err})
+			return
+		}
+		defer func() { _ = rows.Close() }()
+
+		for rows.Next() {
+			chunk := Chunk{StreamID: streamID}
+
+			err = rows.Scan(
+				&chunk.SequenceNumber,
+				&chunk.MsgID,
+				&chunk.ChunkNumber,
+				&chunk.Sender,
+				&chunk.Receiver,
+				&chunk.Data,
+				&chunk.HashSoFar,
+				&chunk.EndOfMessage,
+				&chunk.MsgNumber,
+				&chunk.EndOfStream,
+			)
+			if err != nil {
+				trySend(ChunkOrError{Err: err})
+				return
+			}
+
+			if !trySend(ChunkOrError{Chunk: &chunk}) {
+				return
+			}
+		}
+
+		if err := rows.Err(); err != nil {
+			trySend(ChunkOrError{Err: err})
+		}
+	}()
+
+	return ch
+}
+
 type backfillMessageInfoQuery struct{ queryBase }
 
 func (q *backfillMessageInfoQuery) Prepare(ctx context.Context, db *sql.DB) error {

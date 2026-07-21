@@ -7,6 +7,10 @@ var (
 	ErrNoMatchingStream  = errors.New("no matching stream found")
 	ErrStreamIsAmbiguous = errors.New("multiple possible matching streams, choice is ambiguous")
 	ErrStall             = errors.New("replay session has stalled")
+
+	// These errors should never surface beyond internals
+	errClaimStaleSequenceNumber error = errors.New("stale MinSequenceNumber")
+	errClaimConflict error = errors.New("stream already claimed")
 )
 
 func IsReplayError(err error) bool {

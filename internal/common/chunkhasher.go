@@ -3,6 +3,7 @@ package common
 import (
 	"bytes"
 	"encoding/binary"
+	"encoding/hex"
 
 	"github.com/zeebo/xxh3"
 )
@@ -40,6 +41,12 @@ func (h *ChunkHasher) Write(chunk HashableChunk) {
 // It does not change the underlying hash state.
 func (h *ChunkHasher) Sum(buf []byte) []byte {
 	return h.hasher.Sum(buf)
+}
+
+// HexSum returns the current hash sum as a hex-encoded string. It does not
+// change the underlying hash state.
+func (h *ChunkHasher) HexSum() string {
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 func (h *ChunkHasher) writeInt64(x int64) {

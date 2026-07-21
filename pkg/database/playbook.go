@@ -38,6 +38,7 @@ type Playbook struct {
 	getMessageLengthQuery          getMessageLengthQuery
 	getMinMessageLengthQuery       getMinMessageLengthQuery
 	getAllChunksQuery              getAllChunksQuery
+	getStreamChunksQuery           getStreamChunksQuery
 	backfillMessageInfoQuery       backfillMessageInfoQuery
 	indexStreamMessagesQuery       indexStreamMessagesQuery
 	endStreamQuery                 endStreamQuery
@@ -287,6 +288,10 @@ func (d *Playbook) prepare(ctx context.Context) error {
 		return err
 	}
 
+	if err := d.getStreamChunksQuery.Prepare(ctx, d.db); err != nil {
+		return err
+	}
+
 	if err := d.getChunkQuery.Prepare(ctx, d.db); err != nil {
 		return err
 	}
@@ -376,6 +381,10 @@ func (d *Playbook) closeQueries() error {
 	}
 
 	if err := d.getAllChunksQuery.Close(); err != nil {
+		return err
+	}
+
+	if err := d.getStreamChunksQuery.Close(); err != nil {
 		return err
 	}
 
@@ -688,6 +697,16 @@ func (tx *PlaybookTx) MatchByPeerNames(ctx context.Context, signature PeerSignat
 // function stops sending and closes the channel.
 func (tx *PlaybookTx) GetAllChunks(ctx context.Context) <-chan ChunkOrError {
 	return tx.pb.getAllChunksQuery.Many(ctx, tx.tx)
+}
+
+// Reads stream chunks from the database in sequence order and sends them to the
+// channel as [ChunkOrError] values. The channel is closed when all chunks have
+// been sent or an error occurs.
+//
+// Errors are communicated through the channel. If ctx is cancelled, the
+// function stops sending and closes the channel.
+func (tx *PlaybookTx) GetStreamChunks(ctx context.Context, streamID int64) <-chan ChunkOrError {
+	return tx.pb.getStreamChunksQuery.Many(ctx, tx.tx, streamID)
 }
 
 // GetChunk queries a single chunk by its sequence number. Returns the matching

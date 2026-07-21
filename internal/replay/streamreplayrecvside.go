@@ -27,7 +27,7 @@ type streamReplayRecvSide struct {
 	queries    *replayQueries
 	router     *streamRouter
 
-	onNextChunkRequested func() (*database.Chunk, error)
+	streamReplay *StreamReplay
 }
 
 func (r *streamReplayRecvSide) IsActive() bool {
@@ -46,27 +46,30 @@ func (r *streamReplayRecvSide) Begin() error {
 		Receiver: r.clientRole,
 	}
 
-	claimSuccess := false
-	for !claimSuccess {
+	for {
 		chunk, err := r.queries.MatchByDirection(sig)
 		if err != nil {
 			return err
 		}
 
-		claimSuccess = r.router.ClaimStream(r.streamReplayID, sig, chunk)
-		if !claimSuccess {
-			r.logger.Debug(
-				"Retrying incoming message match due to conflict (stream already claimed)",
-				"SequenceNumber", chunk.SequenceNumber,
-				"StreamID", chunk.StreamID,
-				"MsgID", chunk.MsgID,
-				"ChunkNumber", chunk.ChunkNumber,
-				"Sender", chunk.Sender,
-				"Receiver", chunk.Receiver,
-				"clientRole", r.clientRole,
-				"serverRole", r.serverRole,
-			)
+		claimErr := r.router.ClaimStream(r.streamReplayID, sig, chunk)
+		if claimErr == nil {
+			break
+		}
 
+		r.logger.Debug(
+			"Retrying incoming message match due to conflict (stream already claimed)",
+			"SequenceNumber", chunk.SequenceNumber,
+			"StreamID", chunk.StreamID,
+			"MsgID", chunk.MsgID,
+			"ChunkNumber", chunk.ChunkNumber,
+			"Sender", chunk.Sender,
+			"Receiver", chunk.Receiver,
+			"clientRole", r.clientRole,
+			"serverRole", r.serverRole,
+		)
+
+		if claimErr == errClaimConflict {
 			sig.MinStreamID = chunk.StreamID + 1
 		}
 	}
@@ -98,7 +101,7 @@ func (r *streamReplayRecvSide) Read(buf []byte) (int, error) {
 
 		r.buf.Reset()
 
-		chunk, err := r.onNextChunkRequested()
+		chunk, err := r.streamReplay.requestNextChunk()
 		if err != nil {
 			return offset, err
 		}
@@ -120,6 +123,7 @@ func (r *streamReplayRecvSide) AcceptChunk(chunk *database.Chunk) {
 	r.currentChunk = chunk
 
 	if chunk != nil && chunk.Receiver == r.clientRole {
+		r.buf.Reset()
 		_, _ = r.buf.Write([]byte(chunk.Data))
 	}
 }

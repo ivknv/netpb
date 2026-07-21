@@ -1,7 +1,6 @@
 package replay
 
 import (
-	"encoding/hex"
 	"errors"
 
 	"github.com/ivknv/netpb/internal/common"
@@ -87,7 +86,7 @@ func (m *StreamContentMatcher) hashAndMatch(data []byte, endOfMsg bool) error {
 		EndOfMessage: endOfMsg,
 	})
 
-	m.signature.HashSoFar = hex.EncodeToString(m.hasher.Sum(nil))
+	m.signature.HashSoFar = m.hasher.HexSum()
 
 	err := m.Match()
 	if err == nil {

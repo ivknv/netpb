@@ -57,6 +57,10 @@ func (d *replayDispatcher) StallDeadline() *StallDeadline {
 
 // AckChunk acknowledges that a chunk has been processed
 func (d *replayDispatcher) AckChunk(sequenceNumber int64) error {
+	if sequenceNumber < d.SequenceNumber() {
+		return nil
+	}
+
 	select {
 	case d.ackCh <- sequenceNumber:
 		if sequenceNumber >= d.chunkCount {

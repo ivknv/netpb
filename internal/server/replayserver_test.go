@@ -6,11 +6,14 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/ivknv/netpb/pkg/agents/loopback"
 	"github.com/ivknv/netpb/pkg/client"
+	"github.com/ivknv/netpb/pkg/database"
 )
 
 func TestReplayServer(t *testing.T) {
@@ -19,20 +22,30 @@ func TestReplayServer(t *testing.T) {
 	addr := setupTestServer(t, tmpDir)
 
 	tests := []struct {
-		name         string
-		playbookName string
-		agentRoles   []string
+		name          string
+		playbook      []database.Chunk
+		inputPlaybook []database.Chunk
+		agentRoles    []string
+		chunkSize     int
 	}{
-		{name: "Server mode", playbookName: "test-session-1.db", agentRoles: []string{"client"}},
-		{name: "Client mode", playbookName: "test-session-2.db", agentRoles: []string{"server"}},
+		{"Server mode 1", testPlaybook1, testPlaybook1, []string{"client"}, 8},
+		{"Client mode 1", testPlaybook1, testPlaybook1, []string{"server"}, 8},
+		{"Server mode 2 (stream switching)", testPlaybook2, testPlaybook3, []string{"client"}, 8},
+		{"Client mode 2", testPlaybook2, testPlaybook2, []string{"server"}, 8},
+		{"Server mode 3 (stream switching)", testPlaybook4, testPlaybook4, []string{"client"}, 8},
+		{"Client mode 3", testPlaybook4, testPlaybook4, []string{"client"}, 8},
 	}
 
-	for _, test := range tests {
+	for i, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			dsn := fmt.Sprintf("file:%s?mode=rwc", url.QueryEscape(path.Join(tmpDir, test.playbookName)))
-			chunkSize := 8
-			err := createSessionDB(dsn, chunkSize, testPlaybook)
-			if err != nil {
+			playbookName := fmt.Sprintf("test-session-%d.db", i)
+
+			dsn := fmt.Sprintf(
+				"file:%s?mode=rwc",
+				url.QueryEscape(path.Join(tmpDir, playbookName)),
+			)
+
+			if err := createSessionDB(dsn, test.chunkSize, test.playbook); err != nil {
 				t.Fatalf("createSessionDB: %v", err)
 			}
 
@@ -40,7 +53,7 @@ func TestReplayServer(t *testing.T) {
 			sessionID, err := replayClient.StartSession(
 				context.Background(),
 				client.ReplaySessionConfig{
-					PlaybookName: test.playbookName,
+					PlaybookName: playbookName,
 					StallTimeout: time.Second * 5,
 				},
 			)
@@ -53,12 +66,36 @@ func TestReplayServer(t *testing.T) {
 			agent := loopback.NewLoopbackReplayAgent(replayClient, sessionID, test.agentRoles)
 			defer agent.Close()
 
-			for _, chunk := range testPlaybook {
-				err := agent.Step(context.Background(), chunk)
-				if err != nil {
-					t.Fatalf("agent.Step: %v", err)
+			streams := make(map[int64][]database.Chunk)
+			var recvChunks []database.Chunk
+
+			streamHandler := func(chunks []database.Chunk) {
+				for _, chunk := range chunks {
+					err := agent.Step(context.Background(), chunk)
+					if err != nil {
+						t.Fatalf("agent.Step: %v", err)
+					}
 				}
 			}
+
+			for _, chunk := range test.inputPlaybook {
+				stream := streams[chunk.StreamID]
+
+				if (slices.Contains(test.agentRoles, chunk.Sender) && chunk.MsgNumber == 0) || stream != nil {
+					streams[chunk.StreamID] = append(stream, chunk)
+				} else {
+					recvChunks = append(recvChunks, chunk)
+				}
+			}
+
+			wg := sync.WaitGroup{}
+
+			for _, chunks := range streams {
+				wg.Go(func() { streamHandler(chunks) })
+			}
+
+			wg.Go(func() { streamHandler(recvChunks) })
+			wg.Wait()
 
 			err = replayClient.EndSession(context.Background(), sessionID)
 			if err != nil {
