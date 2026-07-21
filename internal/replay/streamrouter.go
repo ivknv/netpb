@@ -348,6 +348,7 @@ func (r *streamRouter) CloseAndDeleteChunkSource(streamID int64) {
 
 	r.chunkSources[streamID].Close()
 	delete(r.chunkSources, streamID)
+	delete(r.claimRedirects, streamID)
 
 	r.logger.Debug("Closed stream", "StreamID", streamID)
 }
