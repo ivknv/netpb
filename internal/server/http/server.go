@@ -82,7 +82,16 @@ func (s *Server) Serve(listener net.Listener) error {
 }
 
 func (s *Server) Shutdown(ctx context.Context) error {
+	defer func() {
+		s.logger.Debug("Shut down the server")
+	}()
+	s.logger.Debug("Shutting down the server")
+
 	return s.server.Shutdown(ctx)
+}
+
+func (s *Server) Close() error {
+	return s.server.Close()
 }
 
 type statusRecorder struct {
