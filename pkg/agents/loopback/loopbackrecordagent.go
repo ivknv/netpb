@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/ivknv/netpb/pkg/client"
+	"github.com/ivknv/netpb/pkg/types"
 	"github.com/ivknv/netpb/pkg/database"
 )
 
@@ -14,7 +15,7 @@ import (
 // is only useful for testing purposes since it essentially just creates a copy
 // of another existing database.
 type LoopbackRecordAgent struct {
-	sessionID  int64
+	sessionID  types.RecordSessionID
 	sessionCtx context.Context
 	cancel     context.CancelCauseFunc
 
@@ -22,12 +23,12 @@ type LoopbackRecordAgent struct {
 	wg    sync.WaitGroup
 
 	recordClient  *client.RecordClient
-	streams map[int64]*streamRecordingHandle
+	streams map[types.StreamID]*streamRecordingHandle
 }
 
 // Creates a new [LoopbackRecordAgent] instance that will use the provided
 // record client and session ID to interact with the server.
-func NewLoopbackRecordAgent(recordClient *client.RecordClient, sessionID int64) *LoopbackRecordAgent {
+func NewLoopbackRecordAgent(recordClient *client.RecordClient, sessionID types.RecordSessionID) *LoopbackRecordAgent {
 	sessionCtx, cancel := context.WithCancelCause(context.Background())
 
 	return &LoopbackRecordAgent{
@@ -35,7 +36,7 @@ func NewLoopbackRecordAgent(recordClient *client.RecordClient, sessionID int64) 
 		sessionCtx:    sessionCtx,
 		cancel:        cancel,
 		recordClient:  recordClient,
-		streams: make(map[int64]*streamRecordingHandle),
+		streams: make(map[types.StreamID]*streamRecordingHandle),
 	}
 }
 
@@ -98,7 +99,7 @@ func (agent *LoopbackRecordAgent) Close() {
 	agent.wg.Wait()
 }
 
-func (agent *LoopbackRecordAgent) getOrMakeStream(streamID int64) *streamRecordingHandle {
+func (agent *LoopbackRecordAgent) getOrMakeStream(streamID types.StreamID) *streamRecordingHandle {
 	agent.mutex.Lock()
 	defer agent.mutex.Unlock()
 
@@ -118,7 +119,7 @@ func (agent *LoopbackRecordAgent) getOrMakeStream(streamID int64) *streamRecordi
 	return stream
 }
 
-func (agent *LoopbackRecordAgent) deleteStream(streamID int64) {
+func (agent *LoopbackRecordAgent) deleteStream(streamID types.StreamID) {
 	agent.mutex.Lock()
 	defer agent.mutex.Unlock()
 
@@ -126,7 +127,7 @@ func (agent *LoopbackRecordAgent) deleteStream(streamID int64) {
 }
 
 type streamRecordingHandle struct {
-	id      int64
+	id      types.StreamID
 	agent   *LoopbackRecordAgent
 	inputCh chan database.Chunk
 	ackCh   chan struct{}

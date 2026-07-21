@@ -7,20 +7,21 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/ivknv/netpb/pkg/types"
 	"github.com/ivknv/netpb/pkg/database"
 )
 
 type streamRouter struct {
 	mutex              sync.Mutex
 	lastStreamReplayID atomic.Int64
-	chunkSources       map[int64]*streamReplayChunkSource
-	streamReplays      map[int64]*StreamReplay
+	chunkSources       map[types.StreamID]*streamReplayChunkSource
+	streamReplays      map[types.StreamReplayID]*StreamReplay
 
 	minSequenceNumber atomic.Int64
 
 	// Mapping of stream replay ID -> stream ID
-	routingTable map[int64]int64
-	claimRedirects map[int64]int64
+	routingTable map[types.StreamReplayID]types.StreamID
+	claimRedirects map[types.StreamID]types.StreamID
 
 	streamClaimCache *streamClaimCache
 
@@ -34,18 +35,18 @@ func newStreamRouter(
 	claimCache *streamClaimCache,
 ) *streamRouter {
 	return &streamRouter{
-		chunkSources:     make(map[int64]*streamReplayChunkSource),
-		streamReplays:    make(map[int64]*StreamReplay),
-		routingTable:     make(map[int64]int64),
-		claimRedirects:   make(map[int64]int64),
+		chunkSources:     make(map[types.StreamID]*streamReplayChunkSource),
+		streamReplays:    make(map[types.StreamReplayID]*StreamReplay),
+		routingTable:     make(map[types.StreamReplayID]types.StreamID),
+		claimRedirects:   make(map[types.StreamID]types.StreamID),
 		streamClaimCache: claimCache,
 		ctx:              ctx,
 		logger:           logger,
 	}
 }
 
-func (r *streamRouter) AllocateStreamReplayID() int64 {
-	return r.lastStreamReplayID.Add(1)
+func (r *streamRouter) AllocateStreamReplayID() types.StreamReplayID {
+	return types.StreamReplayID(r.lastStreamReplayID.Add(1))
 }
 
 func (r *streamRouter) AddStreamReplay(streamReplay *StreamReplay) *StreamReplay {
@@ -57,7 +58,7 @@ func (r *streamRouter) AddStreamReplay(streamReplay *StreamReplay) *StreamReplay
 	return streamReplay
 }
 
-func (r *streamRouter) GetLastClaimedID(signature any) int64 {
+func (r *streamRouter) GetLastClaimedID(signature any) types.StreamID {
 	return r.streamClaimCache.GetLastClaimedID(signature)
 }
 
@@ -70,7 +71,7 @@ func (r *streamRouter) GetLastClaimedID(signature any) int64 {
 // to claim loop retries in [StreamReplay]. It must be one of
 // [database.ContentSignature], [database.DirectionSignature], or
 // [database.PeerSignature].
-func (r *streamRouter) ClaimStream(streamReplayID int64, signature any, chunk *database.Chunk) error {
+func (r *streamRouter) ClaimStream(streamReplayID types.StreamReplayID, signature any, chunk *database.Chunk) error {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 
@@ -88,7 +89,7 @@ func (r *streamRouter) ClaimStream(streamReplayID int64, signature any, chunk *d
 	// when attempting to claim an already stream. Without this, we could end
 	// up recreating a previously closed chunk source that would never receive
 	// any chunks.
-	minSequenceNumber := r.minSequenceNumber.Load()
+	minSequenceNumber := types.SequenceNumber(r.minSequenceNumber.Load())
 	if minSequenceNumber > chunk.SequenceNumber {
 		r.logger.Debug(
 			"Attempt to claim stream with a stale MinSequenceNumber",
@@ -145,13 +146,17 @@ func (r *streamRouter) ClaimStream(streamReplayID int64, signature any, chunk *d
 	return nil
 }
 
-func (r *streamRouter) RerouteStream(signature database.ContentSignature, streamReplayID int64, chunk *database.Chunk) error {
+func (r *streamRouter) RerouteStream(
+	signature database.ContentSignature,
+	streamReplayID types.StreamReplayID,
+	chunk *database.Chunk,
+) error {
 	// Assumptions:
 	// 1) Chunk flow is paused (because dispatch loop is awaiting an ACK at
 	// this point).
 	// 2) Other streams replays are also paused and do not have any data buffered.
 
-	if chunk.SequenceNumber < r.minSequenceNumber.Load() {
+	if chunk.SequenceNumber < types.SequenceNumber(r.minSequenceNumber.Load()) {
 		return errClaimStaleSequenceNumber
 	}
 
@@ -178,7 +183,7 @@ func (r *streamRouter) RerouteStream(signature database.ContentSignature, stream
 
 		r.routingTable[streamReplayID] = chunk.StreamID
 
-		var otherStreamReplayID int64
+		var otherStreamReplayID types.StreamReplayID
 		if newChunkSource != nil {
 			otherStreamReplayID = newChunkSource.StreamReplayID()
 		}
@@ -242,8 +247,8 @@ func (r *streamRouter) SendChunk(chunk database.Chunk) error {
 	return nil
 }
 
-func (r *streamRouter) RecvChunk(streamReplayID int64) (*database.Chunk, error) {
-	var streamID int64
+func (r *streamRouter) RecvChunk(streamReplayID types.StreamReplayID) (*database.Chunk, error) {
+	var streamID types.StreamID
 	var chunkSource *streamReplayChunkSource
 
 	for {
@@ -298,7 +303,7 @@ func (r *streamRouter) RecvChunk(streamReplayID int64) (*database.Chunk, error) 
 // Retrieve a [StreamReplay] instance that was previously created with
 // [ReplaySession.BeginStream]. If there's no active instance with the
 // specified ID, returns nil.
-func (r *streamRouter) GetStreamReplay(streamReplayID int64) *StreamReplay {
+func (r *streamRouter) GetStreamReplay(streamReplayID types.StreamReplayID) *StreamReplay {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 
@@ -342,7 +347,7 @@ func (r *streamRouter) CleanupStreamReplays() {
 	}
 }
 
-func (r *streamRouter) CloseAndDeleteChunkSource(streamID int64) {
+func (r *streamRouter) CloseAndDeleteChunkSource(streamID types.StreamID) {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 
@@ -353,7 +358,7 @@ func (r *streamRouter) CloseAndDeleteChunkSource(streamID int64) {
 	r.logger.Debug("Closed stream", "StreamID", streamID)
 }
 
-func (r *streamRouter) DeleteStreamReplay(streamReplayID int64) {
+func (r *streamRouter) DeleteStreamReplay(streamReplayID types.StreamReplayID) {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 
@@ -361,17 +366,17 @@ func (r *streamRouter) DeleteStreamReplay(streamReplayID int64) {
 	delete(r.routingTable, streamReplayID)
 }
 
-func (r *streamRouter) SetMinSequenceNumber(minSequenceNumber int64) {
-	r.minSequenceNumber.Store(minSequenceNumber)
+func (r *streamRouter) SetMinSequenceNumber(minSequenceNumber types.SequenceNumber) {
+	r.minSequenceNumber.Store(int64(minSequenceNumber))
 }
 
-func (r *streamRouter) getChunkSourceUnsafe(streamID int64) *streamReplayChunkSource {
+func (r *streamRouter) getChunkSourceUnsafe(streamID types.StreamID) *streamReplayChunkSource {
 	stream := r.chunkSources[streamID]
 
 	return stream
 }
 
-func (r *streamRouter) getOrCreateChunkSourceUnsafe(streamID int64) *streamReplayChunkSource {
+func (r *streamRouter) getOrCreateChunkSourceUnsafe(streamID types.StreamID) *streamReplayChunkSource {
 	stream, ok := r.chunkSources[streamID]
 	if !ok {
 		stream = newStreamReplayChunkSource()

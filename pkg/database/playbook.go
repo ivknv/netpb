@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/ivknv/netpb/pkg/types"
 	sqlite "modernc.org/sqlite"
 	sqlitelib "modernc.org/sqlite/lib"
 )
@@ -65,17 +66,17 @@ type PlaybookTx struct {
 // If the chunk has EndOfMessage set to true, it may be shorter than the
 // configured chunk size.
 type Chunk struct {
-	SequenceNumber int64  // Monotonically increasing global sequence number
-	StreamID       int64  // ID of the associated stream
-	MsgID          int64  // ID of the associated message
-	ChunkNumber    int64  // Zero-based index within the message
-	Sender         string // String that identifies the sender peer of this chunk/message
-	Receiver       string // String that identifies the receiver peer of this chunk/message
-	Data           string // Data that is carried by the chunk
-	HashSoFar      string // hex-encoded 128-bit rolling hash of all data up to this chunk
-	EndOfMessage   bool   // True if this is the last chunk in the message
-	MsgNumber      int64  // Message index within the stream
-	EndOfStream    bool   // True if this is the last chunk of the stream
+	SequenceNumber types.SequenceNumber // Monotonically increasing global sequence number
+	StreamID       types.StreamID       // ID of the associated stream
+	MsgID          types.MessageID      // ID of the associated message
+	ChunkNumber    int64                // Zero-based index within the message
+	Sender         types.Sender         // String that identifies the sender peer of this chunk/message
+	Receiver       types.Receiver       // String that identifies the receiver peer of this chunk/message
+	Data           string               // Data that is carried by the chunk
+	HashSoFar      string               // hex-encoded 128-bit rolling hash of all data up to this chunk
+	EndOfMessage   bool                 // True if this is the last chunk in the message
+	MsgNumber      int64                // Message index within the stream
+	EndOfStream    bool                 // True if this is the last chunk of the stream
 }
 
 // ChunkOrError pairs a [Chunk] with a potential error, for use in
@@ -104,19 +105,19 @@ func (c Chunk) Equal(other Chunk) bool {
 // [ContentSignature] is a signature used to match streams based on the rolling
 // hash, which represents the stream's state at a particular point.
 type ContentSignature struct {
-	MinSequenceNumber int64  // Minimum sequence number to match
-	MinStreamID       int64  // Minimum stream ID to match
-	HashSoFar         string // Hex-encoded rolling hash up to the current chunk to match
+	MinSequenceNumber types.SequenceNumber // Minimum sequence number to match
+	MinStreamID       types.StreamID       // Minimum stream ID to match
+	HashSoFar         string               // Hex-encoded rolling hash up to the current chunk to match
 }
 
 // [DirectionSignature] is a signature used to match the next stream based on
 // sender and receiver columns. It does not take chunk content into account at
 // all.
 type DirectionSignature struct {
-	MinSequenceNumber int64  // Minimum sequence number to match
-	MinStreamID       int64  // Minimum stream ID to match
-	Sender            string // Exact sender string to match
-	Receiver          string // Exact receiver string to match
+	MinSequenceNumber types.SequenceNumber // Minimum sequence number to match
+	MinStreamID       types.StreamID       // Minimum stream ID to match
+	Sender            types.Sender         // Exact sender string to match
+	Receiver          types.Receiver       // Exact receiver string to match
 }
 
 // [PeerSignature] is a signature used to match the next stream based on peer
@@ -125,19 +126,19 @@ type DirectionSignature struct {
 // useful in cases when the protocol agent has no way of knowing of what the
 // initial direction of the stream is supposed to be.
 type PeerSignature struct {
-	MinSequenceNumber int64  // Minimum sequence number to match
-	MinStreamID       int64  // Minimum stream ID to match
-	Peer1             string // Peer 1
-	Peer2             string // Peer 2
+	MinSequenceNumber types.SequenceNumber // Minimum sequence number to match
+	MinStreamID       types.StreamID       // Minimum stream ID to match
+	Peer1             types.PeerName       // Peer 1
+	Peer2             types.PeerName       // Peer 2
 }
 
 // Signature to be used with [PlaybookTx.GetMinMessageLength].
 type MinMessageLengthSignature struct {
-	MinSequenceNumber int64  // Minimum sequence number to match
-	MinStreamID       int64  // Minimum stream ID to match
-	Sender            string // Exact sender string to match
-	Receiver          string // Exact receiver string to match
-	MinLength         int64  // Minimum message length to consider
+	MinSequenceNumber types.SequenceNumber // Minimum sequence number to match
+	MinStreamID       types.StreamID       // Minimum stream ID to match
+	Sender            types.Sender         // Exact sender string to match
+	Receiver          types.Receiver       // Exact receiver string to match
+	MinLength         int64                // Minimum message length to consider
 }
 
 func checkIfMetadataExists(ctx context.Context, db *sql.DB) (bool, error) {
@@ -567,7 +568,7 @@ func (tx *PlaybookTx) finalizeMessage(ctx context.Context, lastMsgChunk Chunk) e
 // should be called after the stream is fully written.
 //
 // Returns a database error if the update fails.
-func (tx *PlaybookTx) FinalizeStream(ctx context.Context, streamID int64) error {
+func (tx *PlaybookTx) FinalizeStream(ctx context.Context, streamID types.StreamID) error {
 	if err := tx.pb.endStreamQuery.Exec(ctx, tx.tx, streamID); err != nil {
 		return err
 	}
@@ -579,7 +580,7 @@ func (tx *PlaybookTx) FinalizeStream(ctx context.Context, streamID int64) error 
 //
 // If the message is not found, returns (0, [ErrMessageNotFound]), otherwise
 // returns (message length in bytes, nil).
-func (tx *PlaybookTx) GetMessageLength(ctx context.Context, msgID int64) (int64, error) {
+func (tx *PlaybookTx) GetMessageLength(ctx context.Context, msgID types.MessageID) (int64, error) {
 	return tx.pb.getMessageLengthQuery.One(ctx, tx.tx, msgID)
 }
 
@@ -705,14 +706,14 @@ func (tx *PlaybookTx) GetAllChunks(ctx context.Context) <-chan ChunkOrError {
 //
 // Errors are communicated through the channel. If ctx is cancelled, the
 // function stops sending and closes the channel.
-func (tx *PlaybookTx) GetStreamChunks(ctx context.Context, streamID int64) <-chan ChunkOrError {
+func (tx *PlaybookTx) GetStreamChunks(ctx context.Context, streamID types.StreamID) <-chan ChunkOrError {
 	return tx.pb.getStreamChunksQuery.Many(ctx, tx.tx, streamID)
 }
 
 // GetChunk queries a single chunk by its sequence number. Returns the matching
 // chunk on success, or nil with no error if no chunk has the given sequence
 // number. Database errors may also be returned.
-func (tx *PlaybookTx) GetChunk(ctx context.Context, sequenceNumber int64) (*Chunk, error) {
+func (tx *PlaybookTx) GetChunk(ctx context.Context, sequenceNumber types.SequenceNumber) (*Chunk, error) {
 	return tx.pb.getChunkQuery.One(ctx, tx.tx, sequenceNumber)
 }
 

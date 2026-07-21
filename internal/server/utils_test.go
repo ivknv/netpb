@@ -13,6 +13,7 @@ import (
 	config "github.com/ivknv/netpb/internal/server/config"
 	httpserver "github.com/ivknv/netpb/internal/server/http"
 	"github.com/ivknv/netpb/pkg/database"
+	"github.com/ivknv/netpb/pkg/types"
 	"github.com/lmittmann/tint"
 )
 
@@ -42,7 +43,7 @@ func createSessionDB(dsn string, chunkSize int, chunks []database.Chunk) error {
 
 func computeChunkHashes(chunks []database.Chunk) []database.Chunk {
 	output := make([]database.Chunk, len(chunks))
-	streams := make(map[int64]*common.ChunkHasher)
+	streams := make(map[types.StreamID]*common.ChunkHasher)
 
 	for i := range chunks {
 		chunk := &chunks[i]
@@ -102,13 +103,13 @@ func setupTestServer(t *testing.T, tmpDir string) string {
 }
 
 func makeChunk(
-	seqNum int64,
-	streamID int64,
-	msgID int64,
+	seqNum types.SequenceNumber,
+	streamID types.StreamID,
+	msgID types.MessageID,
 	msgnum int64,
 	chunkNumber int64,
-	sender string,
-	receiver string,
+	sender types.Sender,
+	receiver types.Receiver,
 	data string,
 	endofmsg bool,
 	endOfStream bool,

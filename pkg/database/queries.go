@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"fmt"
 	"runtime/debug"
+
+	"github.com/ivknv/netpb/pkg/types"
 )
 
 type addChunkQuery struct{ queryBase }
@@ -43,7 +45,7 @@ func (q *backfillMsgHashQuery) Prepare(ctx context.Context, db *sql.DB) error {
 	return q.queryBase.Prepare(ctx, db, `UPDATE chunks SET msghash=?1 WHERE msgid=?2;`)
 }
 
-func (q *backfillMsgHashQuery) Exec(ctx context.Context, tx *sql.Tx, hash string, msgID int64) error {
+func (q *backfillMsgHashQuery) Exec(ctx context.Context, tx *sql.Tx, hash string, msgID types.MessageID) error {
 	_, err := q.Stmt(ctx, tx).ExecContext(ctx, hash, msgID)
 	return err
 }
@@ -54,7 +56,7 @@ func (q *getMessageLengthQuery) Prepare(ctx context.Context, db *sql.DB) error {
 	return q.queryBase.Prepare(ctx, db, `SELECT length FROM message_info WHERE msgid=?1 LIMIT 1;`)
 }
 
-func (q *getMessageLengthQuery) One(ctx context.Context, tx *sql.Tx, msgID int64) (int64, error) {
+func (q *getMessageLengthQuery) One(ctx context.Context, tx *sql.Tx, msgID types.MessageID) (int64, error) {
 	rows, err := q.Stmt(ctx, tx).QueryContext(ctx, msgID)
 	if err != nil {
 		return 0, err
@@ -161,7 +163,7 @@ func (q *getStreamChunksQuery) Prepare(ctx context.Context, db *sql.DB) error {
 	`)
 }
 
-func (q *getStreamChunksQuery) Many(ctx context.Context, tx *sql.Tx, streamID int64) <-chan ChunkOrError {
+func (q *getStreamChunksQuery) Many(ctx context.Context, tx *sql.Tx, streamID types.StreamID) <-chan ChunkOrError {
 	ch := make(chan ChunkOrError, 8)
 
 	trySend := func(result ChunkOrError) bool {
@@ -238,7 +240,14 @@ func (q *backfillMessageInfoQuery) Prepare(ctx context.Context, db *sql.DB) erro
 	`)
 }
 
-func (q *backfillMessageInfoQuery) Exec(ctx context.Context, tx *sql.Tx, msgID int64, streamID int64, sender string, receiver string) error {
+func (q *backfillMessageInfoQuery) Exec(
+	ctx context.Context,
+	tx *sql.Tx,
+	msgID types.MessageID,
+	streamID types.StreamID,
+	sender types.Sender,
+	receiver types.Receiver,
+) error {
 	_, err := q.Stmt(ctx, tx).ExecContext(ctx, msgID, streamID, sender, receiver)
 	return err
 }
@@ -255,7 +264,7 @@ func (q *indexStreamMessagesQuery) Prepare(ctx context.Context, db *sql.DB) erro
 	`)
 }
 
-func (q *indexStreamMessagesQuery) Exec(ctx context.Context, tx *sql.Tx, streamID int64) error {
+func (q *indexStreamMessagesQuery) Exec(ctx context.Context, tx *sql.Tx, streamID types.StreamID) error {
 	_, err := q.Stmt(ctx, tx).ExecContext(ctx, streamID)
 	return err
 }
@@ -272,7 +281,7 @@ func (q *endStreamQuery) Prepare(ctx context.Context, db *sql.DB) error {
 	`)
 }
 
-func (q *endStreamQuery) Exec(ctx context.Context, tx *sql.Tx, streamID int64) error {
+func (q *endStreamQuery) Exec(ctx context.Context, tx *sql.Tx, streamID types.StreamID) error {
 	_, err := q.Stmt(ctx, tx).ExecContext(ctx, streamID)
 	return err
 }
@@ -465,7 +474,7 @@ func (q *getChunkQuery) Prepare(ctx context.Context, db *sql.DB) error {
 	`)
 }
 
-func (q *getChunkQuery) One(ctx context.Context, tx *sql.Tx, sequenceNumber int64) (*Chunk, error) {
+func (q *getChunkQuery) One(ctx context.Context, tx *sql.Tx, sequenceNumber types.SequenceNumber) (*Chunk, error) {
 	rows, err := q.Stmt(ctx, tx).QueryContext(ctx, sequenceNumber)
 	if err != nil {
 		return nil, err

@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 
 	"github.com/ivknv/netpb/internal/common"
+	"github.com/ivknv/netpb/pkg/types"
 	"github.com/ivknv/netpb/pkg/database"
 )
 
@@ -23,12 +24,12 @@ type RecordSession struct {
 	mutex              sync.Mutex
 	playbook           *database.Playbook
 	tx                 *database.PlaybookTx
-	lastSequenceNumber int64
+	lastSequenceNumber types.SequenceNumber
 	lastMsgID          atomic.Int64
 	lastStreamID       atomic.Int64
 	chunkSize          int
 
-	streams map[int64]*Stream
+	streams map[types.StreamID]*Stream
 }
 
 // OpenRecordSession creates a new recording session backed by a SQLite
@@ -64,7 +65,7 @@ func OpenRecordSession(ctx context.Context, dbPath string, chunkSize int) (*Reco
 		playbook:  db,
 		tx:        tx,
 		chunkSize: chunkSize,
-		streams:   make(map[int64]*Stream),
+		streams:   make(map[types.StreamID]*Stream),
 	}, nil
 }
 
@@ -89,7 +90,7 @@ func (s *RecordSession) StartNewStream() *Stream {
 
 // Get an instance of [Stream] for the given stream ID. If the
 // instance is not found, returns nil.
-func (s *RecordSession) GetStream(streamID int64) *Stream {
+func (s *RecordSession) GetStream(streamID types.StreamID) *Stream {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
@@ -147,12 +148,12 @@ func (s *RecordSession) Rollback() error {
 	return firstErr
 }
 
-func (s *RecordSession) allocateNewStreamID() int64 {
-	return s.lastStreamID.Add(1)
+func (s *RecordSession) allocateNewStreamID() types.StreamID {
+	return types.StreamID(s.lastStreamID.Add(1))
 }
 
-func (s *RecordSession) allocateNewMsgID() int64 {
-	return s.lastMsgID.Add(1)
+func (s *RecordSession) allocateNewMsgID() types.MessageID {
+	return types.MessageID(s.lastMsgID.Add(1))
 }
 
 func (s *RecordSession) finalizeStream(stream *Stream) error {

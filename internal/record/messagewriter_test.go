@@ -4,12 +4,13 @@ import (
 	"testing"
 
 	"github.com/ivknv/netpb/internal/common"
+	"github.com/ivknv/netpb/pkg/types"
 	"github.com/ivknv/netpb/pkg/database"
 )
 
 type testMessageWriterOutput struct {
 	chunks             []database.Chunk
-	lastSequenceNumber int64
+	lastSequenceNumber types.SequenceNumber
 }
 
 func (o *testMessageWriterOutput) WriteChunk(chunk database.Chunk) error {

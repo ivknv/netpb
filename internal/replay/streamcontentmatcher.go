@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"github.com/ivknv/netpb/internal/common"
+	"github.com/ivknv/netpb/pkg/types"
 	"github.com/ivknv/netpb/pkg/database"
 )
 
@@ -29,8 +30,8 @@ type StreamContentMatcher struct {
 	hasher    *common.ChunkHasher
 
 	matchingChunk *database.Chunk
-	sender        string
-	receiver      string
+	sender        types.Sender
+	receiver      types.Receiver
 	signature     database.ContentSignature
 }
 
@@ -130,7 +131,7 @@ func (m *StreamContentMatcher) Match() error {
 
 // Starts new message. This should be called before writing and in-between
 // messages.
-func (m *StreamContentMatcher) StartMessage(sender string, receiver string) {
+func (m *StreamContentMatcher) StartMessage(sender types.Sender, receiver types.Receiver) {
 	m.sender = sender
 	m.receiver = receiver
 }
@@ -146,12 +147,12 @@ func (m *StreamContentMatcher) ResetMatch() {
 }
 
 // Get the minimum stream ID that the matcher will consider.
-func (m *StreamContentMatcher) MinStreamID() int64 {
+func (m *StreamContentMatcher) MinStreamID() types.StreamID {
 	return m.signature.MinStreamID
 }
 
 // Set the minimum stream ID that the matcher will consider.
-func (m *StreamContentMatcher) SetMinStreamID(minStreamID int64) {
+func (m *StreamContentMatcher) SetMinStreamID(minStreamID types.StreamID) {
 	m.signature.MinStreamID = minStreamID
 }
 

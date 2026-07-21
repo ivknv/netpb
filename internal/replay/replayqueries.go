@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"sync/atomic"
 
+	"github.com/ivknv/netpb/pkg/types"
 	"github.com/ivknv/netpb/pkg/database"
 )
 
@@ -223,7 +224,7 @@ func (q *replayQueries) MatchStreamByFirstMessage(sig database.ContentSignature)
 	return chunk, err
 }
 
-func (q *replayQueries) GetMessageLength(msgID int64) (int64, error) {
+func (q *replayQueries) GetMessageLength(msgID types.MessageID) (int64, error) {
 	length, err := q.playbook.UseTx(func(tx *database.PlaybookTx) (any, error) {
 		return tx.GetMessageLength(q.ctx, msgID)
 	})
@@ -252,7 +253,7 @@ func (q *replayQueries) GetAllChunks() (<-chan database.ChunkOrError, error) {
 	return output, nil
 }
 
-func (q *replayQueries) GetStreamChunks(ctx context.Context, streamID int64) (<-chan database.ChunkOrError, error) {
+func (q *replayQueries) GetStreamChunks(ctx context.Context, streamID types.StreamID) (<-chan database.ChunkOrError, error) {
 	output := make(chan database.ChunkOrError)
 
 	tx, err := q.playbook.Begin()
@@ -274,12 +275,12 @@ func (q *replayQueries) GetStreamChunks(ctx context.Context, streamID int64) (<-
 	return output, nil
 }
 
-func (q *replayQueries) MinSequenceNumber() int64 {
-	return q.minSequenceNumber.Load()
+func (q *replayQueries) MinSequenceNumber() types.SequenceNumber {
+	return types.SequenceNumber(q.minSequenceNumber.Load())
 }
 
-func (q *replayQueries) SetMinSequenceNumber(minSequenceNumber int64) {
-	q.minSequenceNumber.Store(minSequenceNumber)
+func (q *replayQueries) SetMinSequenceNumber(minSequenceNumber types.SequenceNumber) {
+	q.minSequenceNumber.Store(int64(minSequenceNumber))
 }
 
 func (q *replayQueries) GetChunkCount() (int64, error) {

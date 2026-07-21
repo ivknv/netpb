@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"testing"
+
+	"github.com/ivknv/netpb/pkg/types"
 )
 
 func mustOpenDB(t *testing.T) (*Playbook, *PlaybookTx) {
@@ -214,8 +216,8 @@ func TestPlaybook(t *testing.T) {
 			sendSignature          *ContentSignature
 			recvSignature          *DirectionSignature
 			anySignature           *PeerSignature
-			expectedMsgID          int64
-			expectedSequenceNumber int64
+			expectedMsgID          types.MessageID
+			expectedSequenceNumber types.SequenceNumber
 			expectedError          error
 		}{
 			{
@@ -296,8 +298,8 @@ func TestPlaybook(t *testing.T) {
 				anySignature: &PeerSignature{
 					MinSequenceNumber: 1,
 					MinStreamID:       1,
-					Peer1:         "client",
-					Peer2:        "server",
+					Peer1:             "client",
+					Peer2:             "server",
 				},
 				expectedMsgID:          1,
 				expectedSequenceNumber: 1,
@@ -308,8 +310,8 @@ func TestPlaybook(t *testing.T) {
 				anySignature: &PeerSignature{
 					MinSequenceNumber: 2,
 					MinStreamID:       2,
-					Peer1:         "client",
-					Peer2:        "server",
+					Peer1:             "client",
+					Peer2:             "server",
 				},
 				expectedMsgID:          2,
 				expectedSequenceNumber: 3,
@@ -336,8 +338,8 @@ func TestPlaybook(t *testing.T) {
 					t.Errorf("Got %v instead of %v", err, test.expectedError)
 				}
 
-				var sequenceNumber int64
-				var msgID int64
+				var sequenceNumber types.SequenceNumber
+				var msgID types.MessageID
 				if chunk != nil {
 					sequenceNumber = chunk.SequenceNumber
 					msgID = chunk.MsgID
@@ -374,12 +376,12 @@ func TestFinalizeStream(t *testing.T) {
 		}
 	}
 
-	streamID := int64(1)
+	streamID := types.StreamID(1)
 	if err := tx.FinalizeStream(context.Background(), streamID); err != nil {
 		t.Fatalf("FinalizeStream: %v", err)
 	}
 
-	firstMsgSequenceNumbers := []int64{1, 2}
+	firstMsgSequenceNumbers := []types.SequenceNumber{1, 2}
 	for _, sequenceNumber := range firstMsgSequenceNumbers {
 		chunk, err := tx.GetChunk(context.Background(), sequenceNumber)
 		if err != nil {
@@ -393,7 +395,7 @@ func TestFinalizeStream(t *testing.T) {
 		}
 	}
 
-	lastChunkSequenceNumbers := []int64{3}
+	lastChunkSequenceNumbers := []types.SequenceNumber{3}
 	for _, sequenceNumber := range lastChunkSequenceNumbers {
 		chunk, err := tx.GetChunk(context.Background(), sequenceNumber)
 		if err != nil {
@@ -407,7 +409,7 @@ func TestFinalizeStream(t *testing.T) {
 		}
 	}
 
-	otherStreamSequenceNumbers := []int64{4, 5}
+	otherStreamSequenceNumbers := []types.SequenceNumber{4, 5}
 	for _, sequenceNumber := range otherStreamSequenceNumbers {
 		chunk, err := tx.GetChunk(context.Background(), sequenceNumber)
 		if err != nil {
@@ -440,7 +442,7 @@ func TestGetMessageLength(t *testing.T) {
 
 	tests := []struct {
 		name           string
-		msgID          int64
+		msgID          types.MessageID
 		expectedLength int64
 		expectedError  error
 	}{

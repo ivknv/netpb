@@ -5,13 +5,14 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 
+	"github.com/ivknv/netpb/pkg/types"
 	"github.com/zeebo/xxh3"
 )
 
 // Hashable chunk data
 type HashableChunk struct {
-	Sender       string
-	Receiver     string
+	Sender       types.Sender
+	Receiver     types.Receiver
 	Data         string
 	EndOfMessage bool
 }
@@ -31,8 +32,8 @@ func NewChunkHasher() *ChunkHasher {
 
 // Write adds more data (chunk) to the running hash.
 func (h *ChunkHasher) Write(chunk HashableChunk) {
-	h.writeString(chunk.Sender)
-	h.writeString(chunk.Receiver)
+	h.writeString(string(chunk.Sender))
+	h.writeString(string(chunk.Receiver))
 	h.writeString(chunk.Data)
 	h.writeBool(chunk.EndOfMessage)
 }

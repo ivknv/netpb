@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 
 	replayapi "github.com/ivknv/netpb/pkg/api/openapi/replay/client"
+	"github.com/ivknv/netpb/pkg/types"
 )
 
 // High-level client for running stream replays. Data can be sent or
@@ -21,12 +22,12 @@ import (
 type StreamReplayClient struct {
 	ctx            context.Context
 	httpclient     *replayapi.ClientWithResponses
-	sessionID      int64
-	streamReplayID int64
+	sessionID      types.ReplaySessionID
+	streamReplayID types.StreamReplayID
 	requireMatch   bool
 
-	agentRole  string
-	serverRole string
+	agentRole  types.AgentRole
+	serverRole types.ServerRole
 
 	sendResult atomic.Pointer[sendMessageResult]
 	recvResult *http.Response
@@ -54,8 +55,8 @@ type MessageInfo struct {
 func (client *StreamReplayClient) GetMessageInfo() (*MessageInfo, error) {
 	resp, err := client.httpclient.GetMessageInfoWithResponse(
 		client.ctx,
-		client.sessionID,
-		client.streamReplayID,
+		int64(client.sessionID),
+		int64(client.streamReplayID),
 	)
 	if err != nil {
 		return nil, fmt.Errorf(
@@ -137,8 +138,8 @@ func (client *StreamReplayClient) Write(buf []byte) (int, error) {
 
 			resp, err := client.httpclient.SendMessageWithBodyWithResponse(
 				client.ctx,
-				client.sessionID,
-				client.streamReplayID,
+				int64(client.sessionID),
+				int64(client.streamReplayID),
 				"application/octet-stream",
 				pipeReader,
 			)
@@ -196,8 +197,8 @@ func (client *StreamReplayClient) Read(buf []byte) (int, error) {
 	if client.recvResult == nil {
 		resp, err := client.httpclient.ReceiveMessage(
 			client.ctx,
-			client.sessionID,
-			client.streamReplayID,
+			int64(client.sessionID),
+			int64(client.streamReplayID),
 		)
 		if err != nil {
 			if err == io.ErrUnexpectedEOF {
@@ -297,10 +298,10 @@ func (client *StreamReplayClient) startStream(direction replayapi.MessageDirecti
 
 	resp, err := client.httpclient.ReplayStreamWithResponse(
 		client.ctx,
-		client.sessionID,
+		int64(client.sessionID),
 		&replayapi.ReplayStreamParams{
-			AgentRole:        client.agentRole,
-			ServerRole:       client.serverRole,
+			AgentRole:        string(client.agentRole),
+			ServerRole:       string(client.serverRole),
 			InitialDirection: direction,
 			RequireMatch:     &requireMatch,
 		},
@@ -318,7 +319,7 @@ func (client *StreamReplayClient) startStream(direction replayapi.MessageDirecti
 	}
 
 	if resp.JSON201 != nil {
-		client.streamReplayID = resp.JSON201.StreamReplayId
+		client.streamReplayID = types.StreamReplayID(resp.JSON201.StreamReplayId)
 		client.started = true
 		return nil
 	}
@@ -380,7 +381,7 @@ func (client *StreamReplayClient) checkSendResult() error {
 func (client *StreamReplayClient) getSessionError() error {
 	resp, err := client.httpclient.GetReplaySessionStatusWithResponse(
 		client.ctx,
-		client.sessionID,
+		int64(client.sessionID),
 	)
 	if err != nil {
 		return fmt.Errorf(

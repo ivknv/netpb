@@ -3,6 +3,8 @@ package common
 import (
 	"bytes"
 	"testing"
+
+	"github.com/ivknv/netpb/pkg/types"
 )
 
 func hashChunks(chunks []HashableChunk) []byte {
@@ -22,7 +24,7 @@ type streamSegment struct {
 
 // makeStream builds a sequential chunk sequence for a single message. Chunk
 // numbers are assigned incrementally starting from zero.
-func makeStream(sender, receiver string, segments []streamSegment) []HashableChunk {
+func makeStream(sender types.Sender, receiver types.Receiver, segments []streamSegment) []HashableChunk {
 	chunks := make([]HashableChunk, 0, len(segments))
 	for _, seg := range segments {
 		chunks = append(chunks, HashableChunk{

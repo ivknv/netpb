@@ -3,6 +3,7 @@ package replay
 import (
 	"sync/atomic"
 
+	"github.com/ivknv/netpb/pkg/types"
 	"github.com/ivknv/netpb/pkg/database"
 )
 
@@ -11,7 +12,7 @@ type streamReplayChunkSource struct {
 	chunkCh               chan database.Chunk
 	resetCh               chan struct{}
 	chunkChClosed         bool
-	streamReplayID        int64
+	streamReplayID        types.StreamReplayID
 }
 
 func newStreamReplayChunkSource() *streamReplayChunkSource {
@@ -21,12 +22,12 @@ func newStreamReplayChunkSource() *streamReplayChunkSource {
 	}
 }
 
-func (s *streamReplayChunkSource) setCurrentSequenceNumber(sequenceNumber int64) {
-	s.currentSequenceNumber.Store(sequenceNumber)
+func (s *streamReplayChunkSource) setCurrentSequenceNumber(sequenceNumber types.SequenceNumber) {
+	s.currentSequenceNumber.Store(int64(sequenceNumber))
 }
 
-func (s *streamReplayChunkSource) CurrentSequenceNumber() int64 {
-	return s.currentSequenceNumber.Load()
+func (s *streamReplayChunkSource) CurrentSequenceNumber() types.SequenceNumber {
+	return types.SequenceNumber(s.currentSequenceNumber.Load())
 }
 
 func (s *streamReplayChunkSource) ChunkChannel() chan database.Chunk {
@@ -44,10 +45,10 @@ func (s *streamReplayChunkSource) Close() {
 	}
 }
 
-func (s *streamReplayChunkSource) StreamReplayID() int64 {
+func (s *streamReplayChunkSource) StreamReplayID() types.StreamReplayID {
 	return s.streamReplayID
 }
 
-func (s *streamReplayChunkSource) setStreamReplayID(streamReplayID int64) {
+func (s *streamReplayChunkSource) setStreamReplayID(streamReplayID types.StreamReplayID) {
 	s.streamReplayID = streamReplayID
 }

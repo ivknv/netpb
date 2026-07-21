@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"runtime/debug"
 	"sync/atomic"
+
+	"github.com/ivknv/netpb/pkg/types"
 )
 
 type replayDispatcher struct {
@@ -23,7 +25,7 @@ type replayDispatcher struct {
 
 	// Channel used for confirming that the dispatched chunks have been fully
 	// processed
-	ackCh chan int64
+	ackCh chan types.SequenceNumber
 }
 
 func newReplayDispatcher(
@@ -40,15 +42,15 @@ func newReplayDispatcher(
 		logger:        logger,
 		router:        router,
 		queries:       queries,
-		ackCh:         make(chan int64),
+		ackCh:         make(chan types.SequenceNumber),
 		stallDeadline: stallDeadline,
 	}
 }
 
 // Get sequence number of the last chunk that was retrieved from the database.
 // This value gets updated every time the dispatch loop progresses.
-func (d *replayDispatcher) SequenceNumber() int64 {
-	return d.sequenceNumber.Load()
+func (d *replayDispatcher) SequenceNumber() types.SequenceNumber {
+	return types.SequenceNumber(d.sequenceNumber.Load())
 }
 
 func (d *replayDispatcher) StallDeadline() *StallDeadline {
@@ -56,14 +58,14 @@ func (d *replayDispatcher) StallDeadline() *StallDeadline {
 }
 
 // AckChunk acknowledges that a chunk has been processed
-func (d *replayDispatcher) AckChunk(sequenceNumber int64) error {
+func (d *replayDispatcher) AckChunk(sequenceNumber types.SequenceNumber) error {
 	if sequenceNumber < d.SequenceNumber() {
 		return nil
 	}
 
 	select {
 	case d.ackCh <- sequenceNumber:
-		if sequenceNumber >= d.chunkCount {
+		if int64(sequenceNumber) >= d.chunkCount {
 			d.setDone()
 		}
 
@@ -134,7 +136,7 @@ func (d *replayDispatcher) DispatchLoop() {
 				"Receiver", chunk.Receiver,
 			)
 
-			d.sequenceNumber.Store(chunk.SequenceNumber)
+			d.sequenceNumber.Store(int64(chunk.SequenceNumber))
 
 			// We reset the stall deadline every time there's progress in
 			// the replay session (every time there's chunk message). This

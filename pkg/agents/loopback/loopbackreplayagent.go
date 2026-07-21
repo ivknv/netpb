@@ -11,6 +11,7 @@ import (
 
 	"github.com/ivknv/netpb/pkg/client"
 	"github.com/ivknv/netpb/pkg/database"
+	"github.com/ivknv/netpb/pkg/types"
 )
 
 // A netpb replay agent implementation that uses an existing pre-recorded
@@ -27,10 +28,10 @@ type LoopbackReplayAgent struct {
 	wg    sync.WaitGroup
 
 	replayClient *client.ReplayClient
-	streams      map[int64]*streamReplayHandle
+	streams      map[types.StreamID]*streamReplayHandle
 
-	sessionID int64
-	roles     []string
+	sessionID types.ReplaySessionID
+	roles     []types.PeerName
 }
 
 // Creates a new [LoopbackReplayAgent] instance. The agent will assume the
@@ -44,14 +45,18 @@ type LoopbackReplayAgent struct {
 // After construction, the replay can be stepped through one chunk at a time
 // using [LoopbackReplayAgent.Step]. After the replay is done,
 // [LoopbackReplayAgent] must be finalized using [LoopbackReplayAgent.Close].
-func NewLoopbackReplayAgent(replayClient *client.ReplayClient, sessionID int64, roles []string) *LoopbackReplayAgent {
+func NewLoopbackReplayAgent(
+	replayClient *client.ReplayClient,
+	sessionID types.ReplaySessionID,
+	roles []types.PeerName,
+) *LoopbackReplayAgent {
 	sessionCtx, cancel := context.WithCancelCause(context.Background())
 
 	return &LoopbackReplayAgent{
 		sessionCtx:   sessionCtx,
 		cancel:       cancel,
 		replayClient: replayClient,
-		streams:      make(map[int64]*streamReplayHandle),
+		streams:      make(map[types.StreamID]*streamReplayHandle),
 		sessionID:    sessionID,
 		roles:        roles,
 	}
@@ -116,13 +121,13 @@ func (agent *LoopbackReplayAgent) Close() {
 }
 
 type streamReplayHandle struct {
-	id      int64
+	id      types.StreamID
 	agent   *LoopbackReplayAgent
 	inputCh chan database.Chunk
 	ackCh   chan struct{}
 }
 
-func (agent *LoopbackReplayAgent) getOrMakeStream(streamID int64) *streamReplayHandle {
+func (agent *LoopbackReplayAgent) getOrMakeStream(streamID types.StreamID) *streamReplayHandle {
 	agent.mutex.Lock()
 	defer agent.mutex.Unlock()
 
@@ -142,7 +147,7 @@ func (agent *LoopbackReplayAgent) getOrMakeStream(streamID int64) *streamReplayH
 	return stream
 }
 
-func (agent *LoopbackReplayAgent) deleteStream(streamID int64) {
+func (agent *LoopbackReplayAgent) deleteStream(streamID types.StreamID) {
 	agent.mutex.Lock()
 	defer agent.mutex.Unlock()
 
@@ -181,24 +186,24 @@ func (c *streamReplayHandle) mainloop() {
 			return
 		case chunk := <-c.inputCh:
 			direction := messageDirectionNone
-			var agentRole string
-			var serverRole string
+			var agentRole types.AgentRole
+			var serverRole types.ServerRole
 
-			if slices.Contains(c.agent.roles, chunk.Sender) {
+			if slices.Contains(c.agent.roles, types.PeerName(chunk.Sender)) {
 				direction |= messageDirectionSend
-				agentRole = chunk.Sender
-				serverRole = chunk.Receiver
+				agentRole = types.AgentRole(chunk.Sender)
+				serverRole = types.ServerRole(chunk.Receiver)
 			}
 
-			if slices.Contains(c.agent.roles, chunk.Receiver) {
+			if slices.Contains(c.agent.roles, types.PeerName(chunk.Receiver)) {
 				if direction != messageDirectionNone {
 					cancel(&chunk, ErrAmbiguousDirection)
 					return
 				}
 
 				direction |= messageDirectionRecv
-				agentRole = chunk.Receiver
-				serverRole = chunk.Sender
+				agentRole = types.AgentRole(chunk.Receiver)
+				serverRole = types.ServerRole(chunk.Sender)
 			}
 
 			if direction == messageDirectionNone {

@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 
 	recordapi "github.com/ivknv/netpb/pkg/api/openapi/record/client"
+	"github.com/ivknv/netpb/pkg/types"
 )
 
 // High-level client for recording invidividual messages within a stream.
@@ -21,10 +22,10 @@ type MessageRecorderClient struct {
 	result     atomic.Pointer[recordMessageResult]
 	wg         sync.WaitGroup
 	httpclient *recordapi.ClientWithResponses
-	sessionID  int64
-	streamID   int64
-	sender     string
-	receiver   string
+	sessionID  types.RecordSessionID
+	streamID   types.StreamID
+	sender     types.Sender
+	receiver   types.Receiver
 }
 
 func (client *MessageRecorderClient) startUpload(ctx context.Context) {
@@ -47,9 +48,9 @@ func (client *MessageRecorderClient) startUpload(ctx context.Context) {
 
 		resp, err := client.httpclient.RecordMessageWithBodyWithResponse(
 			ctx,
-			client.sessionID,
-			client.streamID,
-			&recordapi.RecordMessageParams{Sender: client.sender, Receiver: client.receiver},
+			int64(client.sessionID),
+			int64(client.streamID),
+			&recordapi.RecordMessageParams{Sender: string(client.sender), Receiver: string(client.receiver)},
 			"application/octet-stream",
 			pipeReader,
 		)

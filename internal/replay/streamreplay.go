@@ -8,6 +8,7 @@ import (
 
 	"github.com/ivknv/netpb/internal/common"
 	"github.com/ivknv/netpb/pkg/database"
+	"github.com/ivknv/netpb/pkg/types"
 )
 
 type StreamReplayDirection int32
@@ -53,9 +54,9 @@ type StreamReplay struct {
 	dispatcher *replayDispatcher
 	queries    *replayQueries
 
-	streamReplayID int64
-	clientRole     string
-	serverRole     string
+	streamReplayID types.StreamReplayID
+	agentRole      types.AgentRole
+	serverRole     types.ServerRole
 	chunkSize      int
 	logger         *slog.Logger
 	started        atomic.Bool
@@ -71,9 +72,9 @@ type StreamReplay struct {
 
 func newStreamReplay(
 	session *ReplaySession,
-	streamReplayID int64,
-	clientRole string,
-	serverRole string,
+	streamReplayID types.StreamReplayID,
+	agentRole types.AgentRole,
+	serverRole types.ServerRole,
 ) *StreamReplay {
 	logger := session.logger.With("streamReplayID", streamReplayID)
 
@@ -83,32 +84,24 @@ func newStreamReplay(
 		router:         session.router,
 		dispatcher:     session.dispatcher,
 		streamReplayID: streamReplayID,
-		clientRole:     clientRole,
+		agentRole:      agentRole,
 		serverRole:     serverRole,
 		chunkSize:      session.ChunkSize(),
 		logger:         logger,
 		hasher:         hasher,
 
 		sendSide: streamReplaySendSide{
-			clientRole:     clientRole,
-			serverRole:     serverRole,
-			chunkSize:      session.ChunkSize(),
-			logger:         logger.With("side", "send"),
-			streamReplayID: streamReplayID,
-			router:         session.router,
-			dispatcher:     session.dispatcher,
-			queries:        session.queries,
+			logger:     logger.With("side", "send"),
+			router:     session.router,
+			dispatcher: session.dispatcher,
+			queries:    session.queries,
 		},
 		recvSide: streamReplayRecvSide{
-			buf:            bytes.NewBuffer(make([]byte, 0)),
-			clientRole:     clientRole,
-			serverRole:     serverRole,
-			chunkSize:      session.ChunkSize(),
-			logger:         logger.With("side", "recv"),
-			streamReplayID: streamReplayID,
-			router:         session.router,
-			dispatcher:     session.dispatcher,
-			queries:        session.queries,
+			buf:        bytes.NewBuffer(make([]byte, 0)),
+			logger:     logger.With("side", "recv"),
+			router:     session.router,
+			dispatcher: session.dispatcher,
+			queries:    session.queries,
 		},
 	}
 
@@ -213,13 +206,13 @@ func (r *StreamReplay) BeginAny() error {
 
 	r.logger.Debug(
 		"Matching stream by initial roles",
-		"clientRole", r.clientRole,
+		"agentRole", r.agentRole,
 		"serverRole", r.serverRole,
 	)
 
 	sig := database.PeerSignature{
-		Peer2: r.serverRole,
-		Peer1: r.clientRole,
+		Peer2: types.PeerName(r.serverRole),
+		Peer1: types.PeerName(r.agentRole),
 	}
 
 	for {
@@ -238,7 +231,7 @@ func (r *StreamReplay) BeginAny() error {
 				"ChunkNumber", chunk.ChunkNumber,
 				"Sender", chunk.Sender,
 				"Receiver", chunk.Receiver,
-				"clientRole", r.clientRole,
+				"agentRole", r.agentRole,
 				"serverRole", r.serverRole,
 			)
 
@@ -246,7 +239,7 @@ func (r *StreamReplay) BeginAny() error {
 				sig.MinStreamID = chunk.StreamID + 1
 			}
 		} else {
-			if chunk.Sender == r.clientRole {
+			if chunk.Sender == types.Sender(r.agentRole) {
 				if err := r.sendSide.OnPostMatchPhase(chunk.MsgNumber, chunk.ChunkNumber); err != nil {
 					return err
 				}
@@ -347,7 +340,7 @@ func (r *StreamReplay) FinalizeWrite() error {
 
 // Get ID of the stream replay. This is a separate ID completely unrelated
 // to [StreamReplay.StreamID].
-func (r *StreamReplay) StreamReplayID() int64 {
+func (r *StreamReplay) StreamReplayID() types.StreamReplayID {
 	return r.streamReplayID
 }
 
@@ -357,13 +350,13 @@ func (r *StreamReplay) IsOver() bool {
 }
 
 // Get the server's role in this stream replay.
-func (r *StreamReplay) ServerRole() string {
+func (r *StreamReplay) ServerRole() types.ServerRole {
 	return r.serverRole
 }
 
 // Get the client's role in this stream replay.
-func (r *StreamReplay) ClientRole() string {
-	return r.clientRole
+func (r *StreamReplay) AgentRole() types.AgentRole {
+	return r.agentRole
 }
 
 // Close the stream replay. It should not be used in any way afterwards.
@@ -409,7 +402,7 @@ func (r *StreamReplay) requestNextChunk() (*database.Chunk, error) {
 		}
 	}
 
-	if chunk != nil && chunk.Receiver == r.clientRole {
+	if chunk != nil && chunk.Receiver == types.Receiver(r.agentRole) {
 		r.hasher.Write(common.HashableChunk{
 			Sender:       chunk.Sender,
 			Receiver:     chunk.Receiver,

@@ -18,13 +18,14 @@ import (
 	commonapi "github.com/ivknv/netpb/pkg/api/openapi/common"
 	replayapi "github.com/ivknv/netpb/pkg/api/openapi/replay/server"
 	"github.com/ivknv/netpb/pkg/database"
+	"github.com/ivknv/netpb/pkg/types"
 )
 
 type replayServer struct {
 	playbookDirectoryPath string
 	mutex                 sync.Mutex
-	replaySessions        map[int64]*replay.ReplaySession
-	lastSessionID         int64
+	replaySessions        map[types.ReplaySessionID]*replay.ReplaySession
+	lastSessionID         types.ReplaySessionID
 	logger                *slog.Logger
 }
 
@@ -33,7 +34,7 @@ var _ replayapi.StrictServerInterface = (*replayServer)(nil)
 func newReplayServer(playbookDirectoryPath string, logger *slog.Logger) *replayServer {
 	return &replayServer{
 		playbookDirectoryPath: playbookDirectoryPath,
-		replaySessions:        make(map[int64]*replay.ReplaySession),
+		replaySessions:        make(map[types.ReplaySessionID]*replay.ReplaySession),
 		logger:                logger,
 	}
 }
@@ -97,16 +98,16 @@ func (s *replayServer) StartReplaySession(
 		return nil, err
 	}
 
-	s.addSession(sessionID, session)
+	s.addSession(types.ReplaySessionID(sessionID), session)
 
-	return replayapi.StartReplaySession201JSONResponse{SessionId: sessionID}, nil
+	return replayapi.StartReplaySession201JSONResponse{SessionId: int64(sessionID)}, nil
 }
 
 func (s *replayServer) EndReplaySession(
 	ctx context.Context,
 	req replayapi.EndReplaySessionRequestObject,
 ) (replayapi.EndReplaySessionResponseObject, error) {
-	session := s.getSession(req.SessionId)
+	session := s.getSession(types.ReplaySessionID(req.SessionId))
 	if session == nil {
 		return replayapi.EndReplaySession404JSONResponse{
 			Code:    commonapi.SessionNotFound,
@@ -125,7 +126,7 @@ func (s *replayServer) EndReplaySession(
 		return nil, err
 	}
 
-	s.deleteSession(req.SessionId)
+	s.deleteSession(types.ReplaySessionID(req.SessionId))
 
 	return replayapi.EndReplaySession204Response{}, nil
 }
@@ -134,7 +135,7 @@ func (s *replayServer) CancelReplaySession(
 	ctx context.Context,
 	req replayapi.CancelReplaySessionRequestObject,
 ) (replayapi.CancelReplaySessionResponseObject, error) {
-	session := s.getSession(req.SessionId)
+	session := s.getSession(types.ReplaySessionID(req.SessionId))
 	if session == nil {
 		return replayapi.CancelReplaySession404JSONResponse{
 			Code:    commonapi.SessionNotFound,
@@ -146,7 +147,7 @@ func (s *replayServer) CancelReplaySession(
 		return nil, err
 	}
 
-	s.deleteSession(req.SessionId)
+	s.deleteSession(types.ReplaySessionID(req.SessionId))
 
 	return replayapi.CancelReplaySession204Response{}, nil
 }
@@ -155,7 +156,7 @@ func (s *replayServer) GetReplaySessionStatus(
 	ctx context.Context,
 	req replayapi.GetReplaySessionStatusRequestObject,
 ) (replayapi.GetReplaySessionStatusResponseObject, error) {
-	session := s.getSession(req.SessionId)
+	session := s.getSession(types.ReplaySessionID(req.SessionId))
 	if session == nil {
 		return replayapi.GetReplaySessionStatus404JSONResponse{
 			Code:    commonapi.SessionNotFound,
@@ -166,7 +167,7 @@ func (s *replayServer) GetReplaySessionStatus(
 	if session.IsDone() {
 		return replayapi.GetReplaySessionStatus200JSONResponse{
 			Status:         replayapi.Success,
-			SequenceNumber: session.SequenceNumber(),
+			SequenceNumber: int64(session.SequenceNumber()),
 			ChunkSize:      int64(session.ChunkSize()),
 			StallTimeoutMs: session.StallTimeout().Milliseconds(),
 		}, nil
@@ -176,7 +177,7 @@ func (s *replayServer) GetReplaySessionStatus(
 		return replayapi.GetReplaySessionStatus200JSONResponse{
 			Status:         replayapi.Failed,
 			Error:          &errorObj,
-			SequenceNumber: session.SequenceNumber(),
+			SequenceNumber: int64(session.SequenceNumber()),
 			ChunkSize:      int64(session.ChunkSize()),
 			StallTimeoutMs: session.StallTimeout().Milliseconds(),
 		}, nil
@@ -184,7 +185,7 @@ func (s *replayServer) GetReplaySessionStatus(
 
 	return replayapi.GetReplaySessionStatus200JSONResponse{
 		Status:         replayapi.InProgress,
-		SequenceNumber: session.SequenceNumber(),
+		SequenceNumber: int64(session.SequenceNumber()),
 		ChunkSize:      int64(session.ChunkSize()),
 		StallTimeoutMs: session.StallTimeout().Milliseconds(),
 	}, nil
@@ -194,7 +195,7 @@ func (s *replayServer) ReplayStream(
 	ctx context.Context,
 	req replayapi.ReplayStreamRequestObject,
 ) (replayapi.ReplayStreamResponseObject, error) {
-	session := s.getSession(req.SessionId)
+	session := s.getSession(types.ReplaySessionID(req.SessionId))
 	if session == nil {
 		return replayapi.ReplayStream404JSONResponse{
 			Code:    commonapi.SessionNotFound,
@@ -237,7 +238,10 @@ func (s *replayServer) ReplayStream(
 		return nil, err
 	}
 
-	streamReplay, err = session.BeginStream(req.Params.AgentRole, req.Params.ServerRole)
+	streamReplay, err = session.BeginStream(
+		types.AgentRole(req.Params.AgentRole),
+		types.ServerRole(req.Params.ServerRole),
+	)
 	if err != nil {
 		return handleError(err)
 	}
@@ -263,7 +267,7 @@ func (s *replayServer) ReplayStream(
 	}
 
 	return replayapi.ReplayStream201JSONResponse{
-		StreamReplayId: streamReplay.StreamReplayID(),
+		StreamReplayId: int64(streamReplay.StreamReplayID()),
 	}, nil
 }
 
@@ -271,7 +275,7 @@ func (s *replayServer) GetMessageInfo(
 	ctx context.Context,
 	req replayapi.GetMessageInfoRequestObject,
 ) (replayapi.GetMessageInfoResponseObject, error) {
-	session := s.getSession(req.SessionId)
+	session := s.getSession(types.ReplaySessionID(req.SessionId))
 	if session == nil {
 		return replayapi.GetMessageInfo404JSONResponse{
 			Code:    commonapi.SessionNotFound,
@@ -279,7 +283,7 @@ func (s *replayServer) GetMessageInfo(
 		}, nil
 	}
 
-	streamReplay := session.GetStreamReplay(req.StreamReplayId)
+	streamReplay := session.GetStreamReplay(types.StreamReplayID(req.StreamReplayId))
 	if streamReplay == nil {
 		return replayapi.GetMessageInfo404JSONResponse{
 			Code:    commonapi.StreamNotFound,
@@ -320,7 +324,7 @@ func (s *replayServer) SendMessage(
 	ctx context.Context,
 	req replayapi.SendMessageRequestObject,
 ) (replayapi.SendMessageResponseObject, error) {
-	session := s.getSession(req.SessionId)
+	session := s.getSession(types.ReplaySessionID(req.SessionId))
 	if session == nil {
 		return replayapi.SendMessage404JSONResponse{
 			Code:    commonapi.SessionNotFound,
@@ -346,7 +350,7 @@ func (s *replayServer) SendMessage(
 		return nil, err
 	}
 
-	streamReplay := session.GetStreamReplay(req.StreamReplayId)
+	streamReplay := session.GetStreamReplay(types.StreamReplayID(req.StreamReplayId))
 	if streamReplay == nil {
 		return handleError(replay.ErrNoMatchingStream)
 	}
@@ -398,7 +402,7 @@ func (s *replayServer) ReceiveMessage(
 	ctx context.Context,
 	req replayapi.ReceiveMessageRequestObject,
 ) (replayapi.ReceiveMessageResponseObject, error) {
-	session := s.getSession(req.SessionId)
+	session := s.getSession(types.ReplaySessionID(req.SessionId))
 	if session == nil {
 		return replayapi.ReceiveMessage404JSONResponse{
 			Code:    commonapi.SessionNotFound,
@@ -423,7 +427,7 @@ func (s *replayServer) ReceiveMessage(
 		return nil, err
 	}
 
-	streamReplay := session.GetStreamReplay(req.StreamReplayId)
+	streamReplay := session.GetStreamReplay(types.StreamReplayID(req.StreamReplayId))
 	if streamReplay == nil {
 		return handleError(replay.ErrNoMatchingStream)
 	}
@@ -441,14 +445,14 @@ func (s *replayServer) ReceiveMessage(
 	}, nil
 }
 
-func (s *replayServer) addSession(sessionID int64, session *replay.ReplaySession) {
+func (s *replayServer) addSession(sessionID types.ReplaySessionID, session *replay.ReplaySession) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
 	s.replaySessions[sessionID] = session
 }
 
-func (s *replayServer) reserveSessionID() int64 {
+func (s *replayServer) reserveSessionID() types.ReplaySessionID {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
@@ -457,7 +461,7 @@ func (s *replayServer) reserveSessionID() int64 {
 	return s.lastSessionID
 }
 
-func (s *replayServer) getSession(sessionID int64) *replay.ReplaySession {
+func (s *replayServer) getSession(sessionID types.ReplaySessionID) *replay.ReplaySession {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
@@ -468,7 +472,7 @@ func (s *replayServer) getSession(sessionID int64) *replay.ReplaySession {
 	return nil
 }
 
-func (s *replayServer) deleteSession(sessionID int64) {
+func (s *replayServer) deleteSession(sessionID types.ReplaySessionID) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 

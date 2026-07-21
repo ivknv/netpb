@@ -5,12 +5,13 @@ import (
 	"sync"
 
 	"github.com/ivknv/netpb/internal/common"
+	"github.com/ivknv/netpb/pkg/types"
 	"github.com/ivknv/netpb/pkg/database"
 )
 
 // Provides an interface to record messages as part of the stream.
 type Stream struct {
-	id        int64
+	id        types.StreamID
 	chunkSize int
 
 	session *RecordSession
@@ -23,13 +24,13 @@ type Stream struct {
 }
 
 // Returns the stream ID.
-func (s *Stream) ID() int64 {
+func (s *Stream) ID() types.StreamID {
 	return s.id
 }
 
 // Starts recording a new message. If there's an unfinished message, will fail with
 // [ErrUnfinishedMessage].
-func (s *Stream) StartNewMessage(sender string, receiver string) (*MessageWriter, error) {
+func (s *Stream) StartNewMessage(sender types.Sender, receiver types.Receiver) (*MessageWriter, error) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 

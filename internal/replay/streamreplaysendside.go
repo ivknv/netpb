@@ -6,6 +6,7 @@ import (
 	"log/slog"
 
 	"github.com/ivknv/netpb/internal/common"
+	"github.com/ivknv/netpb/pkg/types"
 	"github.com/ivknv/netpb/pkg/database"
 )
 
@@ -14,11 +15,7 @@ type streamReplaySendSide struct {
 	nextChunk   *database.Chunk
 	accumulator *common.ChunkAccumulator
 
-	clientRole     string
-	serverRole     string
-	chunkSize      int
 	logger         *slog.Logger
-	streamReplayID int64
 
 	dispatcher *replayDispatcher
 	queries    *replayQueries
@@ -28,19 +25,24 @@ type streamReplaySendSide struct {
 }
 
 func (s *streamReplaySendSide) IsActive() bool {
-	return s.sendMatcher != nil || s.accumulator.Len() > 0 || (s.nextChunk != nil && s.nextChunk.Sender == s.clientRole)
+	return s.sendMatcher != nil ||
+		s.accumulator.Len() > 0 ||
+		(s.nextChunk != nil && s.nextChunk.Sender == types.Sender(s.streamReplay.agentRole))
 }
 
 func (s *streamReplaySendSide) Begin() error {
 	matcher := s.queries.MakeStreamContentMatcher()
-	matcher.StartMessage(s.clientRole, s.serverRole)
+	matcher.StartMessage(
+		types.Sender(s.streamReplay.agentRole),
+		types.Receiver(s.streamReplay.serverRole),
+	)
 
 	s.sendMatcher = matcher
 
 	s.logger.Debug(
 		"Matching stream by initial outgoing message",
-		"clientRole", s.clientRole,
-		"serverRole", s.serverRole,
+		"agentRole", s.streamReplay.agentRole,
+		"serverRole", s.streamReplay.serverRole,
 	)
 
 	return nil
@@ -52,8 +54,8 @@ func (s *streamReplaySendSide) onChunkAccumulated(chunkData []byte, endOfMessage
 	}
 
 	s.streamReplay.hasher.Write(common.HashableChunk{
-		Sender:       s.clientRole,
-		Receiver:     s.serverRole,
+		Sender:       types.Sender(s.streamReplay.agentRole),
+		Receiver:     types.Receiver(s.streamReplay.serverRole),
 		Data:         string(chunkData),
 		EndOfMessage: endOfMessage,
 	})
@@ -101,7 +103,11 @@ func (s *streamReplaySendSide) claimLoop() error {
 	matcher := s.sendMatcher
 
 	for {
-		claimErr := s.router.ClaimStream(s.streamReplayID, matcher.Signature(), matcher.MatchingChunk())
+		claimErr := s.router.ClaimStream(
+			s.streamReplay.streamReplayID,
+			matcher.Signature(),
+			matcher.MatchingChunk(),
+		)
 		if claimErr == nil {
 			break
 		}
@@ -114,8 +120,8 @@ func (s *streamReplaySendSide) claimLoop() error {
 			"ChunkNumber", matcher.MatchingChunk().ChunkNumber,
 			"Sender", matcher.MatchingChunk().Sender,
 			"Receiver", matcher.MatchingChunk().Receiver,
-			"clientRole", s.clientRole,
-			"serverRole", s.serverRole,
+			"agentRole", s.streamReplay.agentRole,
+			"serverRole", s.streamReplay.serverRole,
 		)
 
 		if claimErr == errClaimConflict {
@@ -138,8 +144,8 @@ func (s *streamReplaySendSide) claimLoop() error {
 		"ChunkNumber", matcher.MatchingChunk().ChunkNumber,
 		"Sender", matcher.MatchingChunk().Sender,
 		"Receiver", matcher.MatchingChunk().Receiver,
-		"clientRole", s.clientRole,
-		"serverRole", s.serverRole,
+		"agentRole", s.streamReplay.agentRole,
+		"serverRole", s.streamReplay.serverRole,
 	)
 
 	s.sendMatcher = nil
@@ -157,7 +163,7 @@ func (s *streamReplaySendSide) checkSentChunk(chunkData []byte, endOfMessage boo
 		return nil
 	}
 
-	if s.nextChunk.Sender != s.clientRole {
+	if s.nextChunk.Sender != types.Sender(s.streamReplay.agentRole) {
 		// No more chunks are expected
 		if len(chunkData) != 0 {
 			return ErrStreamMismatch
@@ -200,7 +206,7 @@ func (s *streamReplaySendSide) switchStream() error {
 			return ErrNoMatchingStream
 		}
 
-		err = s.router.RerouteStream(signature, s.streamReplayID, chunk)
+		err = s.router.RerouteStream(signature, s.streamReplay.streamReplayID, chunk)
 		if err == errClaimStaleSequenceNumber {
 			continue
 		} else if err != nil {
@@ -304,7 +310,7 @@ func (s *streamReplaySendSide) skipToMatchingChunk(msgNumber int64, chunkNumber 
 	return nil
 }
 
-func (s *streamReplaySendSide) catchUpToChunk(sequenceNumber int64) error {
+func (s *streamReplaySendSide) catchUpToChunk(sequenceNumber types.SequenceNumber) error {
 	s.logger.Debug("Skipping to matching chunk", "sequenceNumber", sequenceNumber)
 
 	var chunk *database.Chunk
@@ -319,7 +325,7 @@ func (s *streamReplaySendSide) catchUpToChunk(sequenceNumber int64) error {
 				return
 			}
 
-			chunk, err = s.router.RecvChunk(s.streamReplayID)
+			chunk, err = s.router.RecvChunk(s.streamReplay.streamReplayID)
 		}()
 
 		if err != nil {
@@ -351,7 +357,7 @@ func (s *streamReplaySendSide) AcceptChunk(chunk *database.Chunk) {
 }
 
 func (s *streamReplaySendSide) AckChunk() error {
-	if s.nextChunk != nil && s.nextChunk.Sender == s.clientRole {
+	if s.nextChunk != nil && s.nextChunk.Sender == types.Sender(s.streamReplay.agentRole) {
 		s.logger.Debug("Sending ACK to ReplaySession", "sequenceNumber", s.nextChunk.SequenceNumber)
 
 		return s.dispatcher.AckChunk(s.nextChunk.SequenceNumber)

@@ -14,6 +14,7 @@ import (
 	"github.com/ivknv/netpb/pkg/agents/loopback"
 	"github.com/ivknv/netpb/pkg/client"
 	"github.com/ivknv/netpb/pkg/database"
+	"github.com/ivknv/netpb/pkg/types"
 )
 
 func TestReplayServer(t *testing.T) {
@@ -25,15 +26,15 @@ func TestReplayServer(t *testing.T) {
 		name          string
 		playbook      []database.Chunk
 		inputPlaybook []database.Chunk
-		agentRoles    []string
+		agentRoles    []types.PeerName
 		chunkSize     int
 	}{
-		{"Server mode 1", testPlaybook1, testPlaybook1, []string{"client"}, 8},
-		{"Client mode 1", testPlaybook1, testPlaybook1, []string{"server"}, 8},
-		{"Server mode 2 (stream switching)", testPlaybook2, testPlaybook3, []string{"client"}, 8},
-		{"Client mode 2", testPlaybook2, testPlaybook2, []string{"server"}, 8},
-		{"Server mode 3 (stream switching)", testPlaybook4, testPlaybook4, []string{"client"}, 8},
-		{"Client mode 3", testPlaybook4, testPlaybook4, []string{"client"}, 8},
+		{"Server mode 1", testPlaybook1, testPlaybook1, []types.PeerName{"client"}, 8},
+		{"Client mode 1", testPlaybook1, testPlaybook1, []types.PeerName{"server"}, 8},
+		{"Server mode 2 (stream switching)", testPlaybook2, testPlaybook3, []types.PeerName{"client"}, 8},
+		{"Client mode 2", testPlaybook2, testPlaybook2, []types.PeerName{"server"}, 8},
+		{"Server mode 3 (stream switching)", testPlaybook4, testPlaybook4, []types.PeerName{"client"}, 8},
+		{"Client mode 3", testPlaybook4, testPlaybook4, []types.PeerName{"client"}, 8},
 	}
 
 	for i, test := range tests {
@@ -66,7 +67,7 @@ func TestReplayServer(t *testing.T) {
 			agent := loopback.NewLoopbackReplayAgent(replayClient, sessionID, test.agentRoles)
 			defer agent.Close()
 
-			streams := make(map[int64][]database.Chunk)
+			streams := make(map[types.StreamID][]database.Chunk)
 			var recvChunks []database.Chunk
 
 			streamHandler := func(chunks []database.Chunk) {
@@ -81,7 +82,7 @@ func TestReplayServer(t *testing.T) {
 			for _, chunk := range test.inputPlaybook {
 				stream := streams[chunk.StreamID]
 
-				if (slices.Contains(test.agentRoles, chunk.Sender) && chunk.MsgNumber == 0) || stream != nil {
+				if (slices.Contains(test.agentRoles, types.PeerName(chunk.Sender)) && chunk.MsgNumber == 0) || stream != nil {
 					streams[chunk.StreamID] = append(stream, chunk)
 				} else {
 					recvChunks = append(recvChunks, chunk)

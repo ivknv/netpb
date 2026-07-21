@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ivknv/netpb/pkg/types"
 	"github.com/ivknv/netpb/pkg/database"
 )
 
@@ -154,7 +155,7 @@ func (s *ReplaySession) IsDone() bool {
 //   - any other context error
 //
 // On success, returns a new [StreamReplay] instance.
-func (s *ReplaySession) BeginStream(clientRole string, serverRole string) (*StreamReplay, error) {
+func (s *ReplaySession) BeginStream(agentRole types.AgentRole, serverRole types.ServerRole) (*StreamReplay, error) {
 	if s.IsDone() {
 		return nil, fmt.Errorf("%w: session is already done", ErrNoMatchingStream)
 	}
@@ -168,11 +169,11 @@ func (s *ReplaySession) BeginStream(clientRole string, serverRole string) (*Stre
 	s.logger.Debug(
 		"Starting a new stream replay",
 		"streamReplayID", streamReplayID,
-		"clientRole", clientRole,
+		"agentRole", agentRole,
 		"serverRole", serverRole,
 	)
 
-	streamReplay := newStreamReplay(s, streamReplayID, clientRole, serverRole)
+	streamReplay := newStreamReplay(s, streamReplayID, agentRole, serverRole)
 
 	return s.router.AddStreamReplay(streamReplay), nil
 }
@@ -180,13 +181,13 @@ func (s *ReplaySession) BeginStream(clientRole string, serverRole string) (*Stre
 // Retrieve a [StreamReplay] instance that was previously created with
 // [ReplaySession.BeginStream]. If there's no active instance with the
 // specified ID, returns nil.
-func (s *ReplaySession) GetStreamReplay(streamReplayID int64) *StreamReplay {
+func (s *ReplaySession) GetStreamReplay(streamReplayID types.StreamReplayID) *StreamReplay {
 	return s.router.GetStreamReplay(streamReplayID)
 }
 
 // Get sequence number of the last chunk that was retrieved from the database.
 // This value gets updated every time the dispatch loop progresses.
-func (s *ReplaySession) SequenceNumber() int64 {
+func (s *ReplaySession) SequenceNumber() types.SequenceNumber {
 	return s.dispatcher.SequenceNumber()
 }
 

@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	recordapi "github.com/ivknv/netpb/pkg/api/openapi/record/client"
+	"github.com/ivknv/netpb/pkg/types"
 )
 
 // High-level client for recording playbooks. It internally uses the HTTP API.
@@ -44,7 +45,7 @@ func NewRecordClient(baseURL string, httpClient *http.Client) *RecordClient {
 // an HTTP request.
 //
 // On success, returns ID of the started record session. On failure, returns [ErrSession].
-func (client *RecordClient) StartSession(ctx context.Context, config RecordSessionConfig) (int64, error) {
+func (client *RecordClient) StartSession(ctx context.Context, config RecordSessionConfig) (types.RecordSessionID, error) {
 	chunkSize := int64(config.ChunkSize)
 
 	resp, err := client.httpClient.StartRecordSessionWithResponse(ctx, &recordapi.StartRecordSessionParams{
@@ -57,7 +58,7 @@ func (client *RecordClient) StartSession(ctx context.Context, config RecordSessi
 	}
 
 	if resp.JSON201 != nil {
-		return resp.JSON201.SessionId, nil
+		return types.RecordSessionID(resp.JSON201.SessionId), nil
 	} else {
 		return 0, fmt.Errorf(
 			"StartRecordSession: %w: got unexpected status code %v",
@@ -73,8 +74,8 @@ func (client *RecordClient) StartSession(ctx context.Context, config RecordSessi
 // Possible error codes:
 //   - [ErrSessionNotFound] if the session is not active.
 //   - [ErrSession] on any other failure.
-func (client *RecordClient) SavePlaybook(ctx context.Context, sessionID int64) error {
-	resp, err := client.httpClient.SavePlaybookWithResponse(ctx, sessionID)
+func (client *RecordClient) SavePlaybook(ctx context.Context, sessionID types.RecordSessionID) error {
+	resp, err := client.httpClient.SavePlaybookWithResponse(ctx, int64(sessionID))
 	if err != nil {
 		return fmt.Errorf("RecordClient.Save: %w: %w", ErrSession, err)
 	}
@@ -104,8 +105,8 @@ func (client *RecordClient) SavePlaybook(ctx context.Context, sessionID int64) e
 // Possible error codes:
 //   - [ErrSessionNotFound] if the session is not active.
 //   - [ErrSession] on any other failure.
-func (client *RecordClient) CancelSession(ctx context.Context, sessionID int64) error {
-	resp, err := client.httpClient.CancelRecordSessionWithResponse(ctx, sessionID)
+func (client *RecordClient) CancelSession(ctx context.Context, sessionID types.RecordSessionID) error {
+	resp, err := client.httpClient.CancelRecordSessionWithResponse(ctx, int64(sessionID))
 	if err != nil {
 		return fmt.Errorf("RecordClient.Cancel: %w: %w", ErrSession, err)
 	}
@@ -133,17 +134,17 @@ func (client *RecordClient) CancelSession(ctx context.Context, sessionID int64) 
 // Possible error codes:
 //   - [ErrSessionNotFound] if the session is not active.
 //   - [ErrSession] on any other failure.
-func (client *RecordClient) StartNewStream(ctx context.Context, sessionID int64) (*StreamRecorderClient, error) {
-	resp, err := client.httpClient.StartStreamWithResponse(ctx, sessionID)
+func (client *RecordClient) StartNewStream(ctx context.Context, sessionID types.RecordSessionID) (*StreamRecorderClient, error) {
+	resp, err := client.httpClient.StartStreamWithResponse(ctx, int64(sessionID))
 	if err != nil {
 		return nil, fmt.Errorf("RecordClient.NewStream: %w: %w", ErrSession, err)
 	}
 
 	if resp.JSON201 != nil {
 		return &StreamRecorderClient{
-			httpclient:     client.httpClient,
-			sessionID:      sessionID,
-			streamID: resp.JSON201.StreamId,
+			httpclient: client.httpClient,
+			sessionID:  sessionID,
+			streamID:   types.StreamID(resp.JSON201.StreamId),
 		}, nil
 	}
 

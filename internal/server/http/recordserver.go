@@ -13,14 +13,15 @@ import (
 	"github.com/ivknv/netpb/internal/record"
 	commonapi "github.com/ivknv/netpb/pkg/api/openapi/common"
 	recordapi "github.com/ivknv/netpb/pkg/api/openapi/record/server"
+	"github.com/ivknv/netpb/pkg/types"
 )
 
 type recordServer struct {
 	playbookDirectoryPath string
 	mutex                 sync.Mutex
 
-	recordSessions map[int64]*record.RecordSession
-	lastSessionID  int64
+	recordSessions map[types.RecordSessionID]*record.RecordSession
+	lastSessionID  types.RecordSessionID
 }
 
 var _ recordapi.StrictServerInterface = (*recordServer)(nil)
@@ -32,7 +33,7 @@ const defaultChunkSize int = 32 * 1024
 func newRecordServer(playbookDirectoryPath string) *recordServer {
 	return &recordServer{
 		playbookDirectoryPath: playbookDirectoryPath,
-		recordSessions:        make(map[int64]*record.RecordSession),
+		recordSessions:        make(map[types.RecordSessionID]*record.RecordSession),
 	}
 }
 
@@ -83,14 +84,14 @@ func (s *recordServer) StartRecordSession(
 
 	sessionID := s.addSession(session)
 
-	return recordapi.StartRecordSession201JSONResponse{SessionId: sessionID}, nil
+	return recordapi.StartRecordSession201JSONResponse{SessionId: int64(sessionID)}, nil
 }
 
 func (s *recordServer) CancelRecordSession(
 	ctx context.Context,
 	req recordapi.CancelRecordSessionRequestObject,
 ) (recordapi.CancelRecordSessionResponseObject, error) {
-	session := s.getSession(req.SessionId)
+	session := s.getSession(types.RecordSessionID(req.SessionId))
 	if session == nil {
 		return recordapi.CancelRecordSession404JSONResponse{
 			Code:    commonapi.SessionNotFound,
@@ -106,7 +107,7 @@ func (s *recordServer) CancelRecordSession(
 		return nil, err
 	}
 
-	s.deleteSession(req.SessionId)
+	s.deleteSession(types.RecordSessionID(req.SessionId))
 
 	return recordapi.CancelRecordSession204Response{}, nil
 }
@@ -115,7 +116,7 @@ func (s *recordServer) SavePlaybook(
 	ctx context.Context,
 	req recordapi.SavePlaybookRequestObject,
 ) (recordapi.SavePlaybookResponseObject, error) {
-	session := s.getSession(req.SessionId)
+	session := s.getSession(types.RecordSessionID(req.SessionId))
 	if session == nil {
 		return recordapi.SavePlaybook404JSONResponse{
 			Code:    commonapi.SessionNotFound,
@@ -131,7 +132,7 @@ func (s *recordServer) SavePlaybook(
 		return nil, err
 	}
 
-	s.deleteSession(req.SessionId)
+	s.deleteSession(types.RecordSessionID(req.SessionId))
 
 	return recordapi.SavePlaybook204Response{}, nil
 }
@@ -140,7 +141,7 @@ func (s *recordServer) StartStream(
 	ctx context.Context,
 	req recordapi.StartStreamRequestObject,
 ) (recordapi.StartStreamResponseObject, error) {
-	session := s.getSession(req.SessionId)
+	session := s.getSession(types.RecordSessionID(req.SessionId))
 	if session == nil {
 		return recordapi.StartStream404JSONResponse{
 			Code:    commonapi.SessionNotFound,
@@ -150,14 +151,14 @@ func (s *recordServer) StartStream(
 
 	stream := session.StartNewStream()
 
-	return recordapi.StartStream201JSONResponse{StreamId: stream.ID()}, nil
+	return recordapi.StartStream201JSONResponse{StreamId: int64(stream.ID())}, nil
 }
 
 func (s *recordServer) FinalizeStream(
 	ctx context.Context,
 	req recordapi.FinalizeStreamRequestObject,
 ) (recordapi.FinalizeStreamResponseObject, error) {
-	session := s.getSession(req.SessionId)
+	session := s.getSession(types.RecordSessionID(req.SessionId))
 	if session == nil {
 		return recordapi.FinalizeStream404JSONResponse{
 			Code:    commonapi.SessionNotFound,
@@ -165,7 +166,7 @@ func (s *recordServer) FinalizeStream(
 		}, nil
 	}
 
-	stream := session.GetStream(req.StreamId)
+	stream := session.GetStream(types.StreamID(req.StreamId))
 	if stream == nil {
 		return recordapi.FinalizeStream404JSONResponse{
 			Code:    commonapi.StreamNotFound,
@@ -189,7 +190,7 @@ func (s *recordServer) RecordMessage(
 	ctx context.Context,
 	req recordapi.RecordMessageRequestObject,
 ) (recordapi.RecordMessageResponseObject, error) {
-	session := s.getSession(req.SessionId)
+	session := s.getSession(types.RecordSessionID(req.SessionId))
 	if session == nil {
 		return recordapi.RecordMessage404JSONResponse{
 			Code:    commonapi.SessionNotFound,
@@ -197,7 +198,7 @@ func (s *recordServer) RecordMessage(
 		}, nil
 	}
 
-	stream := session.GetStream(req.StreamId)
+	stream := session.GetStream(types.StreamID(req.StreamId))
 	if stream == nil {
 		return recordapi.RecordMessage404JSONResponse{
 			Code:    commonapi.StreamNotFound,
@@ -205,7 +206,10 @@ func (s *recordServer) RecordMessage(
 		}, nil
 	}
 
-	writer, err := stream.StartNewMessage(req.Params.Sender, req.Params.Receiver)
+	writer, err := stream.StartNewMessage(
+		types.Sender(req.Params.Sender),
+		types.Receiver(req.Params.Receiver),
+	)
 	if err != nil {
 		if record.IsRecordError(err) {
 			return recordapi.RecordMessage409JSONResponse(convertRecordError(err)), nil
@@ -236,7 +240,7 @@ func (s *recordServer) RecordMessage(
 	return recordapi.RecordMessage201Response{}, nil
 }
 
-func (s *recordServer) addSession(session *record.RecordSession) int64 {
+func (s *recordServer) addSession(session *record.RecordSession) types.RecordSessionID {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
@@ -246,7 +250,7 @@ func (s *recordServer) addSession(session *record.RecordSession) int64 {
 	return s.lastSessionID
 }
 
-func (s *recordServer) getSession(sessionID int64) *record.RecordSession {
+func (s *recordServer) getSession(sessionID types.RecordSessionID) *record.RecordSession {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
@@ -257,7 +261,7 @@ func (s *recordServer) getSession(sessionID int64) *record.RecordSession {
 	return nil
 }
 
-func (s *recordServer) deleteSession(sessionID int64) {
+func (s *recordServer) deleteSession(sessionID types.RecordSessionID) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 

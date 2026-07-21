@@ -6,6 +6,7 @@ import (
 	"log/slog"
 
 	"github.com/ivknv/netpb/pkg/database"
+	"github.com/ivknv/netpb/pkg/types"
 )
 
 type streamReplayRecvSide struct {
@@ -13,15 +14,11 @@ type streamReplayRecvSide struct {
 	currentChunk *database.Chunk
 
 	// Flag that is used to help determine the direction after
-	// [StreamReplay.BeginRecv] was called but no chunks were read from
-	// the channel yet.
+	// [StreamReplay.BeginRecv] was called but no chunks were read from the
+	// channel yet.
 	awaitingRecv bool
 
-	clientRole     string
-	serverRole     string
-	chunkSize      int
-	logger         *slog.Logger
-	streamReplayID int64
+	logger *slog.Logger
 
 	dispatcher *replayDispatcher
 	queries    *replayQueries
@@ -31,19 +28,21 @@ type streamReplayRecvSide struct {
 }
 
 func (r *streamReplayRecvSide) IsActive() bool {
-	return r.awaitingRecv || r.buf.Len() > 0 || (r.currentChunk != nil && r.currentChunk.Sender == r.serverRole)
+	return r.awaitingRecv ||
+		r.buf.Len() > 0 ||
+		(r.currentChunk != nil && r.currentChunk.Sender == types.Sender(r.streamReplay.serverRole))
 }
 
 func (r *streamReplayRecvSide) Begin() error {
 	r.logger.Debug(
 		"Matching stream by initial incoming message",
-		"clientRole", r.clientRole,
-		"serverRole", r.serverRole,
+		"agentRole", r.streamReplay.agentRole,
+		"serverRole", r.streamReplay.serverRole,
 	)
 
 	sig := database.DirectionSignature{
-		Sender:   r.serverRole,
-		Receiver: r.clientRole,
+		Sender:   types.Sender(r.streamReplay.serverRole),
+		Receiver: types.Receiver(r.streamReplay.agentRole),
 	}
 
 	for {
@@ -52,7 +51,7 @@ func (r *streamReplayRecvSide) Begin() error {
 			return err
 		}
 
-		claimErr := r.router.ClaimStream(r.streamReplayID, sig, chunk)
+		claimErr := r.router.ClaimStream(r.streamReplay.streamReplayID, sig, chunk)
 		if claimErr == nil {
 			break
 		}
@@ -65,8 +64,8 @@ func (r *streamReplayRecvSide) Begin() error {
 			"ChunkNumber", chunk.ChunkNumber,
 			"Sender", chunk.Sender,
 			"Receiver", chunk.Receiver,
-			"clientRole", r.clientRole,
-			"serverRole", r.serverRole,
+			"agentRole", r.streamReplay.agentRole,
+			"serverRole", r.streamReplay.serverRole,
 		)
 
 		if claimErr == errClaimConflict {
@@ -106,7 +105,7 @@ func (r *streamReplayRecvSide) Read(buf []byte) (int, error) {
 			return offset, err
 		}
 
-		if chunk == nil || chunk.Sender != r.serverRole {
+		if chunk == nil || chunk.Sender != types.Sender(r.streamReplay.serverRole) {
 			return offset, io.EOF
 		}
 	}
@@ -122,7 +121,7 @@ func (r *streamReplayRecvSide) AcceptChunk(chunk *database.Chunk) {
 	r.awaitingRecv = false
 	r.currentChunk = chunk
 
-	if chunk != nil && chunk.Receiver == r.clientRole {
+	if chunk != nil && chunk.Receiver == types.Receiver(r.streamReplay.agentRole) {
 		r.buf.Reset()
 		_, _ = r.buf.Write([]byte(chunk.Data))
 	}
@@ -131,7 +130,7 @@ func (r *streamReplayRecvSide) AcceptChunk(chunk *database.Chunk) {
 func (r *streamReplayRecvSide) AckChunk() error {
 	lastChunk := r.currentChunk
 
-	if lastChunk != nil && lastChunk.Receiver == r.clientRole {
+	if lastChunk != nil && lastChunk.Receiver == types.Receiver(r.streamReplay.agentRole) {
 		r.logger.Debug("Sending ACK to ReplaySession", "sequenceNumber", lastChunk.SequenceNumber)
 
 		return r.dispatcher.AckChunk(lastChunk.SequenceNumber)

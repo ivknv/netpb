@@ -7,6 +7,7 @@ import (
 	"time"
 
 	replayapi "github.com/ivknv/netpb/pkg/api/openapi/replay/client"
+	"github.com/ivknv/netpb/pkg/types"
 )
 
 // High-level client for running replay sessions.
@@ -50,7 +51,7 @@ func NewReplayClient(baseURL string, httpclient *http.Client) *ReplayClient {
 func (client *ReplayClient) StartSession(
 	ctx context.Context,
 	config ReplaySessionConfig,
-) (int64, error) {
+) (types.ReplaySessionID, error) {
 	stallTimeout := config.StallTimeout.Milliseconds()
 
 	resp, err := client.httpClient.StartReplaySessionWithResponse(ctx, &replayapi.StartReplaySessionParams{
@@ -62,7 +63,7 @@ func (client *ReplayClient) StartSession(
 	}
 
 	if resp.JSON201 != nil {
-		return resp.JSON201.SessionId, nil
+		return types.ReplaySessionID(resp.JSON201.SessionId), nil
 	} else {
 		return 0, fmt.Errorf(
 			"ReplayClient.StartSession: %w: got unexpected status code %v",
@@ -79,8 +80,8 @@ func (client *ReplayClient) StartSession(
 //   - [ErrSessionNotFound] if the session is not active.
 //   - [ErrSessionNotDone] if the session is not done yet.
 //   - [ErrSession] on any other failure.
-func (client *ReplayClient) EndSession(ctx context.Context, sessionID int64) error {
-	resp, err := client.httpClient.EndReplaySessionWithResponse(ctx, sessionID)
+func (client *ReplayClient) EndSession(ctx context.Context, sessionID types.ReplaySessionID) error {
+	resp, err := client.httpClient.EndReplaySessionWithResponse(ctx, int64(sessionID))
 	if err != nil {
 		return fmt.Errorf("ReplayClient.EndSession: %w: %w", ErrSession, err)
 	}
@@ -110,8 +111,8 @@ func (client *ReplayClient) EndSession(ctx context.Context, sessionID int64) err
 // Possible error codes:
 //   - [ErrSessionNotFound] if the session is not active.
 //   - [ErrSession] on any other failure.
-func (client *ReplayClient) CancelSession(ctx context.Context, sessionID int64) error {
-	resp, err := client.httpClient.CancelReplaySessionWithResponse(ctx, sessionID)
+func (client *ReplayClient) CancelSession(ctx context.Context, sessionID types.ReplaySessionID) error {
+	resp, err := client.httpClient.CancelReplaySessionWithResponse(ctx, int64(sessionID))
 	if err != nil {
 		return fmt.Errorf("ReplayClient.CancelSession: %w: %w", ErrSession, err)
 	}
@@ -142,9 +143,9 @@ func (client *ReplayClient) CancelSession(ctx context.Context, sessionID int64) 
 // Returns a [StreamReplayClient] instance.
 func (client *ReplayClient) ReplayStream(
 	ctx context.Context,
-	sessionID int64,
-	agentRole string,
-	serverRole string,
+	sessionID types.ReplaySessionID,
+	agentRole types.AgentRole,
+	serverRole types.ServerRole,
 ) *StreamReplayClient {
 	return &StreamReplayClient{
 		ctx:          ctx,

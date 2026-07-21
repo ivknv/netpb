@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/ivknv/netpb/pkg/types"
 	"github.com/ivknv/netpb/pkg/database"
 )
 
@@ -13,12 +14,12 @@ import (
 // on loop retries to a minimum.
 type streamClaimCache struct {
 	mutex sync.Mutex
-	entries map[signatureKey]int64
+	entries map[signatureKey]types.StreamID
 }
 
 // Make new [streamReplayCache] instance.
 func newStreamClaimCache() *streamClaimCache {
-	return &streamClaimCache{entries: make(map[signatureKey]int64)}
+	return &streamClaimCache{entries: make(map[signatureKey]types.StreamID)}
 }
 
 // Get the last claimed stream ID for the provided signature. The
@@ -27,7 +28,7 @@ func newStreamClaimCache() *streamClaimCache {
 //
 // If found in the cache, returns the last claimed stream ID.
 // If not found, returns 0.
-func (c *streamClaimCache) GetLastClaimedID(signature any) int64 {
+func (c *streamClaimCache) GetLastClaimedID(signature any) types.StreamID {
 	var key signatureKey
 
 	switch sig := signature.(type) {
@@ -50,7 +51,7 @@ func (c *streamClaimCache) GetLastClaimedID(signature any) int64 {
 // Set the last claimed stream ID for the provided signature.  The
 // signature must be one of [database.ContentSignature],
 // [database.DirectionSignature], or [database.PeerSignature].
-func (c *streamClaimCache) SetLastClaimedID(signature any, streamID int64) {
+func (c *streamClaimCache) SetLastClaimedID(signature any, streamID types.StreamID) {
 	var key signatureKey
 
 	switch sig := signature.(type) {
@@ -72,7 +73,7 @@ func (c *streamClaimCache) SetLastClaimedID(signature any, streamID int64) {
 
 // Same as [streamClaimCache.SetLastClaimedID], but will default to the
 // existing value if the newStreamID is smaller.
-func (c *streamClaimCache) IncreaseLastClaimedID(signature any, newStreamID int64) {
+func (c *streamClaimCache) IncreaseLastClaimedID(signature any, newStreamID types.StreamID) {
 	var key signatureKey
 
 	switch sig := signature.(type) {
@@ -118,15 +119,15 @@ func convertContentSigToKey(sendSig database.ContentSignature) signatureKey {
 func convertDirectionSigToKey(recvSig database.DirectionSignature) signatureKey {
 	return signatureKey{
 		Type:  signatureTypeRecv,
-		Peer1: recvSig.Sender,
-		Peer2: recvSig.Receiver,
+		Peer1: string(recvSig.Sender),
+		Peer2: string(recvSig.Receiver),
 	}
 }
 
 func convertPeerSigToKey(anySig database.PeerSignature) signatureKey {
 	return signatureKey{
 		Type:  signatureTypeAny,
-		Peer1: anySig.Peer1,
-		Peer2: anySig.Peer2,
+		Peer1: string(anySig.Peer1),
+		Peer2: string(anySig.Peer2),
 	}
 }
