@@ -6,8 +6,8 @@ import (
 	"log/slog"
 
 	"github.com/ivknv/netpb/internal/common"
-	"github.com/ivknv/netpb/pkg/types"
 	"github.com/ivknv/netpb/pkg/database"
+	"github.com/ivknv/netpb/pkg/types"
 )
 
 type streamReplaySendSide struct {
@@ -15,7 +15,7 @@ type streamReplaySendSide struct {
 	nextChunk   *database.Chunk
 	accumulator *common.ChunkAccumulator
 
-	logger         *slog.Logger
+	logger *slog.Logger
 
 	dispatcher *replayDispatcher
 	queries    *replayQueries
@@ -90,7 +90,7 @@ func (s *streamReplaySendSide) onChunkAccumulated(chunkData []byte, endOfMessage
 	}
 
 	if matcher.MatchingChunk() != nil {
-		err := s.OnPostMatchPhase(matcher.MatchingChunk().MsgNumber, matcher.MatchingChunk().ChunkNumber + 1)
+		err := s.OnPostMatchPhase(matcher.MatchingChunk().MsgNumber, matcher.MatchingChunk().ChunkNumber+1)
 		if err != nil {
 			return err
 		}
@@ -186,6 +186,10 @@ func (s *streamReplaySendSide) checkSentChunk(chunkData []byte, endOfMessage boo
 }
 
 func (s *streamReplaySendSide) Write(buf []byte) (int, error) {
+	if !s.IsActive() {
+		return 0, ErrStreamMismatch
+	}
+
 	return s.accumulator.Write(buf)
 }
 
