@@ -11,17 +11,18 @@ import (
 )
 
 type replayDispatcher struct {
-	router   *streamRouter
-	queries  *replayQueries
+	router        *streamRouter
+	queries       *replayQueries
 	stallDeadline *StallDeadline
 
 	done           atomic.Bool
 	sequenceNumber atomic.Int64
-	chunkCount int64
+	lastAck        atomic.Int64
+	chunkCount     int64
 
-	ctx      context.Context
-	cancel   context.CancelCauseFunc
-	logger   *slog.Logger
+	ctx    context.Context
+	cancel context.CancelCauseFunc
+	logger *slog.Logger
 
 	// Channel used for confirming that the dispatched chunks have been fully
 	// processed
@@ -59,8 +60,15 @@ func (d *replayDispatcher) StallDeadline() *StallDeadline {
 
 // AckChunk acknowledges that a chunk has been processed
 func (d *replayDispatcher) AckChunk(sequenceNumber types.SequenceNumber) error {
-	if sequenceNumber < d.SequenceNumber() {
-		return nil
+	for {
+		lastAck := d.lastAck.Load()
+		if sequenceNumber <= types.SequenceNumber(lastAck) {
+			return nil
+		}
+
+		if d.lastAck.CompareAndSwap(lastAck, int64(sequenceNumber)) {
+			break
+		}
 	}
 
 	select {
