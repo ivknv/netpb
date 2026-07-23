@@ -53,8 +53,8 @@ func (s *streamReplaySendSide) switchStream() error {
 	// stream switching
 	s.nextChunk = nil
 
-	return s.streamReplay.switchStream(func(minStreamID types.StreamID) (*database.Chunk, error) {
-		signature.MinStreamID = minStreamID
+	return s.streamReplay.switchStream(func(minSequenceNumber types.SequenceNumber) (*database.Chunk, error) {
+		signature.MinSequenceNumber = minSequenceNumber
 		return s.queries.MatchStreamByContent(signature)
 	})
 }

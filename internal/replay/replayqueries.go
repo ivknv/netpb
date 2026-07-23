@@ -50,7 +50,7 @@ func (q *replayQueries) MakeStreamContentMatcher() *StreamContentMatcher {
 }
 
 func (q *replayQueries) MatchStreamByContent(sig database.ContentSignature) (*database.Chunk, error) {
-	sig.MinSequenceNumber = q.MinSequenceNumber()
+	sig.MinSequenceNumber = max(sig.MinSequenceNumber, q.MinSequenceNumber())
 
 	result, err := q.playbook.UseTx(func(tx *database.PlaybookTx) (any, error) {
 		return tx.MatchByContent(q.ctx, sig)
@@ -86,7 +86,7 @@ func (q *replayQueries) MatchStreamByContent(sig database.ContentSignature) (*da
 }
 
 func (q *replayQueries) MatchByDirection(sig database.DirectionSignature) (*database.Chunk, error) {
-	sig.MinSequenceNumber = q.MinSequenceNumber()
+	sig.MinSequenceNumber = max(sig.MinSequenceNumber, q.MinSequenceNumber())
 
 	lastClaimedID := q.streamClaimCache.GetLastClaimedID(sig)
 	sig.MinStreamID = max(sig.MinStreamID, lastClaimedID+1)
@@ -131,7 +131,7 @@ func (q *replayQueries) MatchByDirection(sig database.DirectionSignature) (*data
 }
 
 func (q *replayQueries) MatchByDirectionWithHash(sig database.DirectionWithHashSignature) (*database.Chunk, error) {
-	sig.MinSequenceNumber = q.MinSequenceNumber()
+	sig.MinSequenceNumber = max(sig.MinSequenceNumber, q.MinSequenceNumber())
 
 	result, err := q.playbook.UseTx(func(tx *database.PlaybookTx) (any, error) {
 		return tx.MatchByDirectionWithHash(q.ctx, sig)
@@ -146,7 +146,6 @@ func (q *replayQueries) MatchByDirectionWithHash(sig database.DirectionWithHashS
 		q.logger.Debug(
 			"Found matching stream based on direction and previous chunk hash",
 			"MinSequenceNumber", sig.MinSequenceNumber,
-			"MinStreamID", sig.MinStreamID,
 			"Sender", sig.Sender,
 			"Receiver", sig.Receiver,
 			"SequenceNumber", chunk.SequenceNumber,
@@ -160,7 +159,6 @@ func (q *replayQueries) MatchByDirectionWithHash(sig database.DirectionWithHashS
 	q.logger.Debug(
 		"No matching stream was found based on direction and previous chunk hash",
 		"MinSequenceNumber", sig.MinSequenceNumber,
-		"MinStreamID", sig.MinStreamID,
 		"HashSoFar", sig.HashSoFar,
 		"Sender", sig.Sender,
 		"Receiver", sig.Receiver,
@@ -170,7 +168,7 @@ func (q *replayQueries) MatchByDirectionWithHash(sig database.DirectionWithHashS
 }
 
 func (q *replayQueries) MatchByPeerNames(sig database.PeerSignature) (*database.Chunk, error) {
-	sig.MinSequenceNumber = q.MinSequenceNumber()
+	sig.MinSequenceNumber = max(sig.MinSequenceNumber, q.MinSequenceNumber())
 
 	lastClaimedID := q.streamClaimCache.GetLastClaimedID(sig)
 	sig.MinStreamID = max(sig.MinStreamID, lastClaimedID+1)

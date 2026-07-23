@@ -477,15 +477,15 @@ func (r *StreamReplay) catchUpToChunk(sequenceNumber types.SequenceNumber) error
 	return nil
 }
 
-type streamSwitchMatchFunc func(minStreamID types.StreamID) (*database.Chunk, error)
+type streamSwitchMatchFunc func(minSequenceNumber types.SequenceNumber) (*database.Chunk, error)
 
 func (r *StreamReplay) switchStream(matchFunc streamSwitchMatchFunc) error {
 	r.logger.Debug("Switching streams")
 
-	var minStreamID types.StreamID
+	var minSequenceNumber types.SequenceNumber
 
 	for {
-		chunk, err := matchFunc(minStreamID)
+		chunk, err := matchFunc(minSequenceNumber)
 		if err != nil {
 			return err
 		} else if chunk == nil {
@@ -493,10 +493,8 @@ func (r *StreamReplay) switchStream(matchFunc streamSwitchMatchFunc) error {
 		}
 
 		err = r.router.RerouteStream(r.streamReplayID, chunk)
-		if err == errClaimStaleSequenceNumber {
-			continue
-		} else if err != nil {
-			minStreamID = chunk.StreamID + 1
+		if err != nil {
+			minSequenceNumber = chunk.SequenceNumber + 1
 			continue
 		}
 

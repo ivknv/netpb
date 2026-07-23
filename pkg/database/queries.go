@@ -413,13 +413,12 @@ func (q *identifyMsgByDirectionWithHashQuery) Prepare(ctx context.Context, db *s
 	FROM chunks AS c1
 	INNER JOIN chunks AS c2 ON c2.msgnum = c1.msgnum + 1
 	WHERE
-		c1.streamid >= ?2 AND
-		c1.hash = ?3      AND
-		c1.endofmsg=1     AND
+		c1.hash = ?2  AND
+		c1.endofmsg=1 AND
 
 		c2.seqnum >= ?1  AND
-		c2.sender = ?4   AND
-		c2.receiver = ?5 AND
+		c2.sender = ?3   AND
+		c2.receiver = ?4 AND
 		c2.chunknum = 0
 	ORDER BY c1.seqnum ASC, c2.seqnum ASC
 	LIMIT 1;
@@ -429,7 +428,6 @@ func (q *identifyMsgByDirectionWithHashQuery) Prepare(ctx context.Context, db *s
 func (q *identifyMsgByDirectionWithHashQuery) One(ctx context.Context, tx *sql.Tx, sig DirectionWithHashSignature) (*Chunk, error) {
 	rows, err := q.Stmt(ctx, tx).QueryContext(ctx,
 		sig.MinSequenceNumber,
-		sig.MinStreamID,
 		sig.HashSoFar,
 		sig.Sender,
 		sig.Receiver,

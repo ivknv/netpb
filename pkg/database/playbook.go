@@ -125,7 +125,6 @@ type DirectionSignature struct {
 // based on sender, receiver and the hash of a previous chunk.
 type DirectionWithHashSignature struct {
 	MinSequenceNumber types.SequenceNumber // Minimum sequence number to match
-	MinStreamID       types.StreamID       // Minimum stream ID to match
 	HashSoFar         string               // Hex-encoded rolling hash of the previous chunk to match
 	Sender            types.Sender         // Exact sender string to match
 	Receiver          types.Receiver       // Exact receiver string to match
