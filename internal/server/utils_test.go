@@ -208,4 +208,21 @@ var (
 		makeChunk(13, 1, 13, 6, 0, "server", "client", "<-7", true, true),
 		makeChunk(14, 2, 14, 6, 0, "server", "client", "<-70", true, true),
 	})
+
+	testPlaybook5 = computeChunkHashes([]database.Chunk{
+		makeChunk(1, 1, 1, 0, 0, "client", "server", "->1", true, false),
+		makeChunk(2, 2, 2, 0, 0, "client", "server", "->1", true, false),
+		makeChunk(3, 1, 3, 1, 0, "server", "client", "<-2", true, false),
+		makeChunk(4, 2, 4, 1, 0, "server", "client", "<-2", true, false),
+		makeChunk(5, 1, 5, 2, 0, "client", "server", "<-3", true, false),
+		makeChunk(6, 2, 6, 2, 0, "server", "client", "->3", true, false),
+		makeChunk(7, 1, 7, 3, 0, "server", "client", "<-4", true, false),
+		makeChunk(8, 2, 8, 3, 0, "server", "client", "<-4", true, false),
+		makeChunk(9, 1, 9, 4, 0, "client", "server", "->5", true, false),
+		makeChunk(10, 2, 10, 4, 0, "client", "server", "->50", true, false),
+		makeChunk(11, 1, 11, 5, 0, "client", "server", "->6", true, false),
+		makeChunk(12, 2, 12, 5, 0, "client", "server", "->60", true, false),
+		makeChunk(13, 1, 13, 6, 0, "server", "client", "<-7", true, true),
+		makeChunk(14, 2, 14, 6, 0, "server", "client", "<-70", true, true),
+	})
 )

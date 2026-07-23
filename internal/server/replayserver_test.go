@@ -31,10 +31,11 @@ func TestReplayServer(t *testing.T) {
 	}{
 		{"Server mode 1", testPlaybook1, testPlaybook1, []types.PeerName{"client"}, 8},
 		{"Client mode 1", testPlaybook1, testPlaybook1, []types.PeerName{"server"}, 8},
-		{"Server mode 2 (stream switching)", testPlaybook2, testPlaybook3, []types.PeerName{"client"}, 8},
+		{"Server mode 2 (stream switching triggered by send)", testPlaybook2, testPlaybook3, []types.PeerName{"client"}, 8},
 		{"Client mode 2", testPlaybook2, testPlaybook2, []types.PeerName{"server"}, 8},
-		{"Server mode 3 (stream switching)", testPlaybook4, testPlaybook4, []types.PeerName{"client"}, 8},
+		{"Server mode 3 (stream switching triggered by send)", testPlaybook4, testPlaybook4, []types.PeerName{"client"}, 8},
 		{"Client mode 3", testPlaybook4, testPlaybook4, []types.PeerName{"client"}, 8},
+		{"Client mode 4 (stream switching triggered by recv)", testPlaybook5, testPlaybook5, []types.PeerName{"client"}, 8},
 	}
 
 	for i, test := range tests {

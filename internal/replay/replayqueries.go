@@ -130,6 +130,45 @@ func (q *replayQueries) MatchByDirection(sig database.DirectionSignature) (*data
 	return nil, ErrNoMatchingStream
 }
 
+func (q *replayQueries) MatchByDirectionWithHash(sig database.DirectionWithHashSignature) (*database.Chunk, error) {
+	sig.MinSequenceNumber = q.MinSequenceNumber()
+
+	result, err := q.playbook.UseTx(func(tx *database.PlaybookTx) (any, error) {
+		return tx.MatchByDirectionWithHash(q.ctx, sig)
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	chunk := result.(*database.Chunk)
+
+	if chunk != nil {
+		q.logger.Debug(
+			"Found matching stream based on direction and previous chunk hash",
+			"MinSequenceNumber", sig.MinSequenceNumber,
+			"MinStreamID", sig.MinStreamID,
+			"Sender", sig.Sender,
+			"Receiver", sig.Receiver,
+			"SequenceNumber", chunk.SequenceNumber,
+			"StreamID", chunk.StreamID,
+			"MsgID", chunk.MsgID,
+			"HashSoFar", chunk.HashSoFar,
+		)
+		return chunk, nil
+	}
+
+	q.logger.Debug(
+		"No matching stream was found based on direction and previous chunk hash",
+		"MinSequenceNumber", sig.MinSequenceNumber,
+		"MinStreamID", sig.MinStreamID,
+		"HashSoFar", sig.HashSoFar,
+		"Sender", sig.Sender,
+		"Receiver", sig.Receiver,
+	)
+
+	return nil, ErrNoMatchingStream
+}
+
 func (q *replayQueries) MatchByPeerNames(sig database.PeerSignature) (*database.Chunk, error) {
 	sig.MinSequenceNumber = q.MinSequenceNumber()
 

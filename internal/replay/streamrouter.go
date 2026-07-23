@@ -147,7 +147,6 @@ func (r *streamRouter) ClaimStream(streamReplayID types.StreamReplayID, signatur
 }
 
 func (r *streamRouter) RerouteStream(
-	signature database.ContentSignature,
 	streamReplayID types.StreamReplayID,
 	chunk *database.Chunk,
 ) error {
@@ -206,8 +205,6 @@ func (r *streamRouter) RerouteStream(
 	if err != nil {
 		return err
 	}
-
-	r.streamClaimCache.IncreaseLastClaimedID(signature, chunk.StreamID)
 
 	// Wake up the streams so they stop waiting for the chunk and change the channel
 	if newChunkSource != nil {

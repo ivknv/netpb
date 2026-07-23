@@ -2,6 +2,7 @@ package replay
 
 import (
 	"bytes"
+	"context"
 	"log/slog"
 	"sync"
 	"sync/atomic"
@@ -83,6 +84,7 @@ func newStreamReplay(
 	streamReplay := StreamReplay{
 		router:         session.router,
 		dispatcher:     session.dispatcher,
+		queries:        session.queries,
 		streamReplayID: streamReplayID,
 		agentRole:      agentRole,
 		serverRole:     serverRole,
@@ -261,8 +263,10 @@ func (r *StreamReplay) BeginAny() error {
 // — it waits for the next chunk from the database, subject to the session's
 // stall timeout.
 //
-// Returns [ErrStall] if the session stalls while waiting for a chunk.
-// May also return context errors from the session.
+// Possible errors:
+//   - [ErrStreamMismatch] on unexpected stream direction;
+//   - [ErrStall] if the session stalls while waiting for a chunk.
+//   - May also return context errors from the session.
 func (r *StreamReplay) Read(buf []byte) (int, error) {
 	// Automatically close the [StreamReplay] instance if we detect it's over
 	defer r.autoClose()
@@ -309,6 +313,22 @@ func (r *StreamReplay) Write(buf []byte) (int, error) {
 	defer r.mutex.Unlock()
 
 	return r.sendSide.Write(buf)
+}
+
+// Signals the end of the current incoming message. It flushes any
+// remaining buffered data and verifies it against the recorded message.
+//
+// Must be called after the last [StreamReplay.Read] for the current
+// incoming message.
+// Possible errors: [ErrStreamMismatch] — unexpected stream direction.
+func (r *StreamReplay) FinalizeRead() error {
+	// Automatically close the [StreamReplay] instance if we detect it's over
+	defer r.autoClose()
+
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+
+	return r.recvSide.FinalizeRead()
 }
 
 // Signals the end of the current outgoing message. It flushes any
@@ -402,15 +422,6 @@ func (r *StreamReplay) requestNextChunk() (*database.Chunk, error) {
 		}
 	}
 
-	if chunk != nil && chunk.Receiver == types.Receiver(r.agentRole) {
-		r.hasher.Write(common.HashableChunk{
-			Sender:       chunk.Sender,
-			Receiver:     chunk.Receiver,
-			Data:         chunk.Data,
-			EndOfMessage: chunk.EndOfMessage,
-		})
-	}
-
 	r.acceptChunk(chunk)
 
 	return chunk, nil
@@ -428,4 +439,119 @@ func (r *StreamReplay) acceptChunk(chunk *database.Chunk) {
 	r.currentChunk.Store(chunk)
 	r.sendSide.AcceptChunk(chunk)
 	r.recvSide.AcceptChunk(chunk)
+}
+
+func (r *StreamReplay) catchUpToChunk(sequenceNumber types.SequenceNumber) error {
+	r.logger.Debug("Skipping to matching chunk", "sequenceNumber", sequenceNumber)
+
+	var chunk *database.Chunk
+	var err error
+	for {
+		func() {
+			r.dispatcher.StallDeadline().Stall()
+			defer r.dispatcher.StallDeadline().Unstall()
+
+			err = r.ackCurrentChunk()
+			if err != nil {
+				return
+			}
+
+			chunk, err = r.router.RecvChunk(r.streamReplayID)
+		}()
+
+		if err != nil {
+			return err
+		}
+
+		r.acceptChunk(chunk)
+
+		if chunk == nil {
+			break
+		}
+
+		if chunk.SequenceNumber >= sequenceNumber {
+			break
+		}
+	}
+
+	return nil
+}
+
+type streamSwitchMatchFunc func(minStreamID types.StreamID) (*database.Chunk, error)
+
+func (r *StreamReplay) switchStream(matchFunc streamSwitchMatchFunc) error {
+	r.logger.Debug("Switching streams")
+
+	var minStreamID types.StreamID
+
+	for {
+		chunk, err := matchFunc(minStreamID)
+		if err != nil {
+			return err
+		} else if chunk == nil {
+			return ErrNoMatchingStream
+		}
+
+		err = r.router.RerouteStream(r.streamReplayID, chunk)
+		if err == errClaimStaleSequenceNumber {
+			continue
+		} else if err != nil {
+			minStreamID = chunk.StreamID + 1
+			continue
+		}
+
+		r.logger.Debug(
+			"Stream switching succeeded",
+			"StreamID", chunk.StreamID,
+			"SequenceNumber", chunk.SequenceNumber,
+		)
+
+		if oldChunk := r.currentChunk.Load(); oldChunk != nil {
+			r.logger.Debug(
+				"Replaying the previous stream",
+				"StreamID",
+				oldChunk.StreamID,
+				"SequenceNumber",
+				oldChunk.SequenceNumber,
+			)
+
+			err := func() error {
+				ctx, cancel := context.WithCancel(r.router.ctx)
+				defer cancel()
+
+				chunks, err := r.queries.GetStreamChunks(ctx, oldChunk.StreamID)
+				if err != nil {
+					return err
+				}
+
+				for chunkOrError := range chunks {
+					if chunkOrError.Err != nil {
+						return chunkOrError.Err
+					}
+
+					if chunkOrError.Chunk.SequenceNumber <= oldChunk.SequenceNumber {
+						func() {
+							r.dispatcher.StallDeadline().Stall()
+							defer r.dispatcher.StallDeadline().Unstall()
+
+							r.router.SendChunk(*chunkOrError.Chunk)
+						}()
+					} else {
+						break
+					}
+				}
+
+				return nil
+			}()
+
+			if err != nil {
+				return err
+			}
+		}
+
+		r.catchUpToChunk(chunk.SequenceNumber)
+		break
+	}
+
+	return nil
 }

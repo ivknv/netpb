@@ -34,20 +34,21 @@ type Playbook struct {
 
 	db *sql.DB
 
-	addChunkQuery                  addChunkQuery
-	backfillMsgHashQuery           backfillMsgHashQuery
-	getMessageLengthQuery          getMessageLengthQuery
-	getMinMessageLengthQuery       getMinMessageLengthQuery
-	getAllChunksQuery              getAllChunksQuery
-	getStreamChunksQuery           getStreamChunksQuery
-	backfillMessageInfoQuery       backfillMessageInfoQuery
-	indexStreamMessagesQuery       indexStreamMessagesQuery
-	endStreamQuery                 endStreamQuery
-	identifyStreamByContentQuery   identifyStreamByContentQuery
-	identifyStreamByDirectionQuery identifyStreamByDirectionQuery
-	identifyStreamByPeersQuery     identifyStreamByPeersQuery
-	getChunkQuery                  getChunkQuery
-	getChunkCountQuery             getChunkCountQuery
+	addChunkQuery                       addChunkQuery
+	backfillMsgHashQuery                backfillMsgHashQuery
+	getMessageLengthQuery               getMessageLengthQuery
+	getMinMessageLengthQuery            getMinMessageLengthQuery
+	getAllChunksQuery                   getAllChunksQuery
+	getStreamChunksQuery                getStreamChunksQuery
+	backfillMessageInfoQuery            backfillMessageInfoQuery
+	indexStreamMessagesQuery            indexStreamMessagesQuery
+	endStreamQuery                      endStreamQuery
+	identifyStreamByContentQuery        identifyStreamByContentQuery
+	identifyStreamByDirectionQuery      identifyStreamByDirectionQuery
+	identifyMsgByDirectionWithHashQuery identifyMsgByDirectionWithHashQuery
+	identifyStreamByPeersQuery          identifyStreamByPeersQuery
+	getChunkQuery                       getChunkQuery
+	getChunkCountQuery                  getChunkCountQuery
 }
 
 // [PlaybookTx] is a database transaction. All read and write operations
@@ -116,6 +117,16 @@ type ContentSignature struct {
 type DirectionSignature struct {
 	MinSequenceNumber types.SequenceNumber // Minimum sequence number to match
 	MinStreamID       types.StreamID       // Minimum stream ID to match
+	Sender            types.Sender         // Exact sender string to match
+	Receiver          types.Receiver       // Exact receiver string to match
+}
+
+// [DirectionWithHashSignature] is a signature used to match the next message
+// based on sender, receiver and the hash of a previous chunk.
+type DirectionWithHashSignature struct {
+	MinSequenceNumber types.SequenceNumber // Minimum sequence number to match
+	MinStreamID       types.StreamID       // Minimum stream ID to match
+	HashSoFar         string               // Hex-encoded rolling hash of the previous chunk to match
 	Sender            types.Sender         // Exact sender string to match
 	Receiver          types.Receiver       // Exact receiver string to match
 }
@@ -281,6 +292,10 @@ func (d *Playbook) prepare(ctx context.Context) error {
 		return err
 	}
 
+	if err := d.identifyMsgByDirectionWithHashQuery.Prepare(ctx, d.db); err != nil {
+		return err
+	}
+
 	if err := d.identifyStreamByPeersQuery.Prepare(ctx, d.db); err != nil {
 		return err
 	}
@@ -374,6 +389,10 @@ func (d *Playbook) closeQueries() error {
 	}
 
 	if err := d.identifyStreamByDirectionQuery.Close(); err != nil {
+		return err
+	}
+
+	if err := d.identifyMsgByDirectionWithHashQuery.Close(); err != nil {
 		return err
 	}
 
@@ -674,6 +693,16 @@ func (tx *PlaybookTx) MatchByContent(ctx context.Context, signature ContentSigna
 // is found. Database errors may also be returned.
 func (tx *PlaybookTx) MatchByDirection(ctx context.Context, signature DirectionSignature) (*Chunk, error) {
 	return tx.pb.identifyStreamByDirectionQuery.One(ctx, tx.tx, signature)
+}
+
+// MatchByDirectionWithHash queries the database for the first message chunk
+// matching the given signature. Results are sorted by sequence number in
+// ascending order.
+//
+// Returns the matched chunk on success. Returns nil with no error if no match
+// is found. Database errors may also be returned.
+func (tx *PlaybookTx) MatchByDirectionWithHash(ctx context.Context, signature DirectionWithHashSignature) (*Chunk, error) {
+	return tx.pb.identifyMsgByDirectionWithHashQuery.One(ctx, tx.tx, signature)
 }
 
 // Queries the database for the first matching stream starting message based

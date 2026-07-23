@@ -355,10 +355,6 @@ func (s *replayServer) SendMessage(
 		return handleError(replay.ErrNoMatchingStream)
 	}
 
-	if streamReplay.Direction() != replay.StreamReplayDirectionSend {
-		return handleError(replay.ErrNoMatchingStream)
-	}
-
 	_, err := io.Copy(streamReplay, req.Body)
 	if err != nil {
 		return handleError(err)
@@ -390,12 +386,22 @@ func (r *receiveMessageResponse) VisitReceiveMessageResponse(w http.ResponseWrit
 	return err
 }
 
-type readerOnly struct {
-	reader io.Reader
+type messageReader struct {
+	reader *replay.StreamReplay
 }
 
-func (r *readerOnly) Read(buf []byte) (int, error) {
-	return r.reader.Read(buf)
+func (r *messageReader) Read(buf []byte) (int, error) {
+	n, err := r.reader.Read(buf)
+	if errors.Is(err, io.EOF) {
+		err = r.reader.FinalizeRead()
+		if err != nil {
+			return n, err
+		}
+
+		return n, io.EOF
+	}
+
+	return n, err
 }
 
 func (s *replayServer) ReceiveMessage(
@@ -432,13 +438,9 @@ func (s *replayServer) ReceiveMessage(
 		return handleError(replay.ErrNoMatchingStream)
 	}
 
-	if streamReplay.Direction() != replay.StreamReplayDirectionRecv {
-		return handleError(replay.ErrNoMatchingStream)
-	}
-
 	return &receiveMessageResponse{
 		ReceiveMessage200ApplicationoctetStreamResponse: replayapi.ReceiveMessage200ApplicationoctetStreamResponse{
-			Body: &readerOnly{reader: streamReplay},
+			Body: &messageReader{reader: streamReplay},
 		},
 		session:   session,
 		completed: &completed,

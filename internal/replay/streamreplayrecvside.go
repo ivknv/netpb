@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 
+	"github.com/ivknv/netpb/internal/common"
 	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
 )
@@ -16,7 +17,7 @@ type streamReplayRecvSide struct {
 	// Flag that is used to help determine the direction after
 	// [StreamReplay.BeginRecv] was called but no chunks were read from the
 	// channel yet.
-	awaitingRecv bool
+	awaitingRead bool
 
 	logger *slog.Logger
 
@@ -28,7 +29,7 @@ type streamReplayRecvSide struct {
 }
 
 func (r *streamReplayRecvSide) IsActive() bool {
-	return r.awaitingRecv ||
+	return r.awaitingRead ||
 		r.buf.Len() > 0 ||
 		(r.currentChunk != nil && r.currentChunk.Sender == types.Sender(r.streamReplay.serverRole))
 }
@@ -79,10 +80,33 @@ func (r *streamReplayRecvSide) Begin() error {
 }
 
 func (r *streamReplayRecvSide) OnPostMatchPhase() {
-	r.awaitingRecv = true
+	r.awaitingRead = true
+}
+
+func (r *streamReplayRecvSide) switchStream() error {
+	signature := database.DirectionWithHashSignature{
+		HashSoFar: r.streamReplay.hasher.HexSum(),
+		Sender:    types.Sender(r.streamReplay.serverRole),
+		Receiver:  types.Receiver(r.streamReplay.agentRole),
+	}
+
+	// If we don't reset currentChunk to nil it might get ACKed later during
+	// stream switching
+	r.currentChunk = nil
+
+	return r.streamReplay.switchStream(func(minStreamID types.StreamID) (*database.Chunk, error) {
+		signature.MinStreamID = minStreamID
+		return r.queries.MatchByDirectionWithHash(signature)
+	})
 }
 
 func (r *streamReplayRecvSide) Read(buf []byte) (int, error) {
+	if !r.IsActive() {
+		if err := r.switchStream(); err != nil {
+			return 0, err
+		}
+	}
+
 	offset := 0
 	for {
 		n, err := r.buf.Read(buf[offset:])
@@ -111,6 +135,15 @@ func (r *streamReplayRecvSide) Read(buf []byte) (int, error) {
 	}
 }
 
+func (r *streamReplayRecvSide) FinalizeRead() error {
+	if !r.IsActive() {
+		return ErrStreamMismatch
+	}
+
+	r.awaitingRead = false
+	return nil
+}
+
 func (r *streamReplayRecvSide) AcceptChunk(chunk *database.Chunk) {
 	if chunk != nil {
 		r.logger.Debug("Accepting chunk", "sequenceNumber", chunk.SequenceNumber)
@@ -118,12 +151,13 @@ func (r *streamReplayRecvSide) AcceptChunk(chunk *database.Chunk) {
 		r.logger.Debug("Accepting nil chunk")
 	}
 
-	r.awaitingRecv = false
 	r.currentChunk = chunk
 
 	if chunk != nil && chunk.Receiver == types.Receiver(r.streamReplay.agentRole) {
 		r.buf.Reset()
 		_, _ = r.buf.Write([]byte(chunk.Data))
+
+		r.awaitingRead = true
 	}
 }
 
@@ -131,6 +165,13 @@ func (r *streamReplayRecvSide) AckChunk() error {
 	lastChunk := r.currentChunk
 
 	if lastChunk != nil && lastChunk.Receiver == types.Receiver(r.streamReplay.agentRole) {
+		r.streamReplay.hasher.Write(common.HashableChunk{
+			Sender:       lastChunk.Sender,
+			Receiver:     lastChunk.Receiver,
+			Data:         lastChunk.Data,
+			EndOfMessage: lastChunk.EndOfMessage,
+		})
+
 		r.logger.Debug("Sending ACK to ReplaySession", "sequenceNumber", lastChunk.SequenceNumber)
 
 		return r.dispatcher.AckChunk(lastChunk.SequenceNumber)

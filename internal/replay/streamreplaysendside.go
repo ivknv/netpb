@@ -1,7 +1,6 @@
 package replay
 
 import (
-	"context"
 	"errors"
 	"log/slog"
 
@@ -26,7 +25,6 @@ type streamReplaySendSide struct {
 
 func (s *streamReplaySendSide) IsActive() bool {
 	return s.sendMatcher != nil ||
-		s.accumulator.Len() > 0 ||
 		(s.nextChunk != nil && s.nextChunk.Sender == types.Sender(s.streamReplay.agentRole))
 }
 
@@ -48,17 +46,30 @@ func (s *streamReplaySendSide) Begin() error {
 	return nil
 }
 
-func (s *streamReplaySendSide) onChunkAccumulated(chunkData []byte, endOfMessage bool) error {
-	if !s.IsActive() {
-		return ErrStreamMismatch
-	}
+func (s *streamReplaySendSide) switchStream() error {
+	signature := database.ContentSignature{HashSoFar: s.streamReplay.hasher.HexSum()}
 
+	// If we don't reset nextChunk to nil it might get ACKed later during
+	// stream switching
+	s.nextChunk = nil
+
+	return s.streamReplay.switchStream(func(minStreamID types.StreamID) (*database.Chunk, error) {
+		signature.MinStreamID = minStreamID
+		return s.queries.MatchStreamByContent(signature)
+	})
+}
+
+func (s *streamReplaySendSide) onChunkAccumulated(chunkData []byte, endOfMessage bool) error {
 	s.streamReplay.hasher.Write(common.HashableChunk{
 		Sender:       types.Sender(s.streamReplay.agentRole),
 		Receiver:     types.Receiver(s.streamReplay.serverRole),
 		Data:         string(chunkData),
 		EndOfMessage: endOfMessage,
 	})
+
+	if !s.IsActive() {
+		return s.switchStream()
+	}
 
 	if s.nextChunk != nil || s.sendMatcher == nil {
 		for {
@@ -186,95 +197,11 @@ func (s *streamReplaySendSide) checkSentChunk(chunkData []byte, endOfMessage boo
 }
 
 func (s *streamReplaySendSide) Write(buf []byte) (int, error) {
-	if !s.IsActive() {
-		return 0, ErrStreamMismatch
-	}
-
 	return s.accumulator.Write(buf)
 }
 
 func (s *streamReplaySendSide) OnPostMatchPhase(msgNumber int64, chunkNumber int64) error {
 	return s.skipToMatchingChunk(msgNumber, chunkNumber)
-}
-
-func (s *streamReplaySendSide) switchStream() error {
-	signature := database.ContentSignature{HashSoFar: s.streamReplay.hasher.HexSum()}
-
-	s.logger.Debug("Switching streams", "HashSoFar", signature.HashSoFar)
-
-	for {
-		chunk, err := s.queries.MatchStreamByContent(signature)
-		if err != nil {
-			return err
-		} else if chunk == nil {
-			return ErrNoMatchingStream
-		}
-
-		err = s.router.RerouteStream(signature, s.streamReplay.streamReplayID, chunk)
-		if err == errClaimStaleSequenceNumber {
-			continue
-		} else if err != nil {
-			signature.MinStreamID = chunk.StreamID + 1
-			continue
-		}
-
-		s.logger.Debug(
-			"Stream switching succeeded",
-			"StreamID", chunk.StreamID,
-			"SequenceNumber", chunk.SequenceNumber,
-		)
-
-		oldChunk := s.nextChunk
-		s.nextChunk = nil
-
-		if oldChunk != nil {
-			s.logger.Debug(
-				"Replaying the previous stream",
-				"StreamID",
-				oldChunk.StreamID,
-				"SequenceNumber",
-				oldChunk.SequenceNumber,
-			)
-
-			err := func() error {
-				ctx, cancel := context.WithCancel(s.router.ctx)
-				defer cancel()
-
-				chunks, err := s.queries.GetStreamChunks(ctx, oldChunk.StreamID)
-				if err != nil {
-					return err
-				}
-
-				for chunkOrError := range chunks {
-					if chunkOrError.Err != nil {
-						return chunkOrError.Err
-					}
-
-					if chunkOrError.Chunk.SequenceNumber <= oldChunk.SequenceNumber {
-						func() {
-							s.dispatcher.StallDeadline().Stall()
-							defer s.dispatcher.StallDeadline().Unstall()
-
-							s.router.SendChunk(*chunkOrError.Chunk)
-						}()
-					} else {
-						break
-					}
-				}
-
-				return nil
-			}()
-
-			if err != nil {
-				return err
-			}
-		}
-
-		s.catchUpToChunk(chunk.SequenceNumber)
-		break
-	}
-
-	return nil
 }
 
 func (s *streamReplaySendSide) FinalizeWrite() error {
@@ -307,42 +234,6 @@ func (s *streamReplaySendSide) skipToMatchingChunk(msgNumber int64, chunkNumber 
 		}
 
 		if chunk.MsgNumber == msgNumber && chunk.ChunkNumber >= chunkNumber {
-			break
-		}
-	}
-
-	return nil
-}
-
-func (s *streamReplaySendSide) catchUpToChunk(sequenceNumber types.SequenceNumber) error {
-	s.logger.Debug("Skipping to matching chunk", "sequenceNumber", sequenceNumber)
-
-	var chunk *database.Chunk
-	var err error
-	for {
-		func() {
-			s.dispatcher.StallDeadline().Stall()
-			defer s.dispatcher.StallDeadline().Unstall()
-
-			err = s.streamReplay.ackCurrentChunk()
-			if err != nil {
-				return
-			}
-
-			chunk, err = s.router.RecvChunk(s.streamReplay.streamReplayID)
-		}()
-
-		if err != nil {
-			return err
-		}
-
-		s.streamReplay.acceptChunk(chunk)
-
-		if chunk == nil {
-			break
-		}
-
-		if chunk.SequenceNumber >= sequenceNumber {
 			break
 		}
 	}

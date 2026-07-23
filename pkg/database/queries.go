@@ -405,6 +405,66 @@ func (q *identifyStreamByDirectionQuery) One(ctx context.Context, tx *sql.Tx, si
 	return &chunk, nil
 }
 
+type identifyMsgByDirectionWithHashQuery struct{ queryBase }
+
+func (q *identifyMsgByDirectionWithHashQuery) Prepare(ctx context.Context, db *sql.DB) error {
+	return q.queryBase.Prepare(ctx, db, `
+	SELECT c2.seqnum, c2.streamid, c2.msgid, c2.data, c2.hash, c2.endofmsg, c2.msgnum, c2.endofstream
+	FROM chunks AS c1
+	INNER JOIN chunks AS c2 ON c2.msgnum = c1.msgnum + 1
+	WHERE
+		c1.streamid >= ?2 AND
+		c1.hash = ?3      AND
+		c1.endofmsg=1     AND
+
+		c2.seqnum >= ?1  AND
+		c2.sender = ?4   AND
+		c2.receiver = ?5 AND
+		c2.chunknum = 0
+	ORDER BY c1.seqnum ASC, c2.seqnum ASC
+	LIMIT 1;
+	`)
+}
+
+func (q *identifyMsgByDirectionWithHashQuery) One(ctx context.Context, tx *sql.Tx, sig DirectionWithHashSignature) (*Chunk, error) {
+	rows, err := q.Stmt(ctx, tx).QueryContext(ctx,
+		sig.MinSequenceNumber,
+		sig.MinStreamID,
+		sig.HashSoFar,
+		sig.Sender,
+		sig.Receiver,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+
+		return nil, nil
+	}
+
+	chunk := Chunk{Sender: sig.Sender, Receiver: sig.Receiver}
+	err = rows.Scan(
+		&chunk.SequenceNumber,
+		&chunk.StreamID,
+		&chunk.MsgID,
+		&chunk.Data,
+		&chunk.HashSoFar,
+		&chunk.EndOfMessage,
+		&chunk.MsgNumber,
+		&chunk.EndOfStream,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	return &chunk, nil
+}
+
 type identifyStreamByPeersQuery struct{ queryBase }
 
 func (q *identifyStreamByPeersQuery) Prepare(ctx context.Context, db *sql.DB) error {
