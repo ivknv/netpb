@@ -14,11 +14,6 @@ type streamReplayRecvSide struct {
 	buf          *bytes.Buffer
 	currentChunk *database.Chunk
 
-	// Flag that is used to help determine the direction after
-	// [StreamReplay.BeginRecv] was called but no chunks were read from the
-	// channel yet.
-	awaitingRead bool
-
 	logger *slog.Logger
 
 	dispatcher *replayDispatcher
@@ -29,9 +24,7 @@ type streamReplayRecvSide struct {
 }
 
 func (r *streamReplayRecvSide) IsActive() bool {
-	return r.awaitingRead ||
-		r.buf.Len() > 0 ||
-		(r.currentChunk != nil && r.currentChunk.Sender == types.Sender(r.streamReplay.serverRole))
+	return r.streamReplay.Direction() == StreamReplayDirectionRecv
 }
 
 func (r *streamReplayRecvSide) Begin() error {
@@ -74,13 +67,7 @@ func (r *streamReplayRecvSide) Begin() error {
 		}
 	}
 
-	r.OnPostMatchPhase()
-
 	return nil
-}
-
-func (r *streamReplayRecvSide) OnPostMatchPhase() {
-	r.awaitingRead = true
 }
 
 func (r *streamReplayRecvSide) switchStream() error {
@@ -136,11 +123,6 @@ func (r *streamReplayRecvSide) Read(buf []byte) (int, error) {
 }
 
 func (r *streamReplayRecvSide) FinalizeRead() error {
-	if !r.IsActive() {
-		return ErrStreamMismatch
-	}
-
-	r.awaitingRead = false
 	return nil
 }
 
@@ -156,8 +138,6 @@ func (r *streamReplayRecvSide) AcceptChunk(chunk *database.Chunk) {
 	if chunk != nil && chunk.Receiver == types.Receiver(r.streamReplay.agentRole) {
 		r.buf.Reset()
 		_, _ = r.buf.Write([]byte(chunk.Data))
-
-		r.awaitingRead = true
 	}
 }
 

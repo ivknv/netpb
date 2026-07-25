@@ -24,8 +24,7 @@ type streamReplaySendSide struct {
 }
 
 func (s *streamReplaySendSide) IsActive() bool {
-	return s.sendMatcher != nil ||
-		(s.nextChunk != nil && s.nextChunk.Sender == types.Sender(s.streamReplay.agentRole))
+	return s.streamReplay.Direction() == StreamReplayDirectionSend
 }
 
 func (s *streamReplaySendSide) Begin() error {

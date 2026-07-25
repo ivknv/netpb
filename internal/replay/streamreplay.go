@@ -60,8 +60,9 @@ type StreamReplay struct {
 	serverRole     types.ServerRole
 	chunkSize      int
 	logger         *slog.Logger
-	started        atomic.Bool
 	currentChunk   atomic.Pointer[database.Chunk]
+	lastChunk      *database.Chunk
+	direction      atomic.Int32
 
 	mutex sync.Mutex
 
@@ -107,6 +108,8 @@ func newStreamReplay(
 		},
 	}
 
+	streamReplay.direction.Store(int32(StreamReplayDirectionEither))
+
 	streamReplay.sendSide.accumulator = common.NewChunkAccumulator(
 		streamReplay.chunkSize,
 		streamReplay.sendSide.onChunkAccumulated,
@@ -119,22 +122,7 @@ func newStreamReplay(
 
 // Get current stream replay's direction.
 func (r *StreamReplay) Direction() StreamReplayDirection {
-	if !r.started.Load() {
-		return StreamReplayDirectionEither
-	}
-
-	r.mutex.Lock()
-	defer r.mutex.Unlock()
-
-	if r.sendSide.IsActive() {
-		return StreamReplayDirectionSend
-	}
-
-	if r.recvSide.IsActive() {
-		return StreamReplayDirectionRecv
-	}
-
-	return StreamReplayDirectionNone
+	return StreamReplayDirection(r.direction.Load())
 }
 
 // Get current message length. If there is no current message, returns 0, nil.
@@ -158,7 +146,7 @@ func (r *StreamReplay) BeginSend() error {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 
-	r.started.Store(true)
+	r.direction.Store(int32(StreamReplayDirectionSend))
 
 	return r.sendSide.Begin()
 }
@@ -182,7 +170,7 @@ func (r *StreamReplay) BeginRecv() error {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 
-	r.started.Store(true)
+	r.direction.Store(int32(StreamReplayDirectionRecv))
 
 	return r.recvSide.Begin()
 }
@@ -203,8 +191,6 @@ func (r *StreamReplay) BeginAny() error {
 
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
-
-	r.started.Store(true)
 
 	r.logger.Debug(
 		"Matching stream by initial roles",
@@ -246,7 +232,7 @@ func (r *StreamReplay) BeginAny() error {
 					return err
 				}
 			} else {
-				r.recvSide.OnPostMatchPhase()
+				r.direction.Store(int32(StreamReplayDirectionRecv))
 			}
 			break
 		}
@@ -411,14 +397,13 @@ func (r *StreamReplay) requestNextChunk() (*database.Chunk, error) {
 	}
 
 	// Reject chunks if they were already processed in the past
-	currentChunk := r.currentChunk.Load()
-	if chunk != nil && currentChunk != nil {
-		if chunk.MsgNumber < currentChunk.MsgNumber {
-			return currentChunk, nil
+	if chunk != nil && r.lastChunk != nil {
+		if chunk.MsgNumber < r.lastChunk.MsgNumber {
+			return r.lastChunk, nil
 		}
 
-		if chunk.MsgNumber == currentChunk.MsgNumber && chunk.ChunkNumber <= currentChunk.ChunkNumber {
-			return currentChunk, nil
+		if chunk.MsgNumber == r.lastChunk.MsgNumber && chunk.ChunkNumber <= r.lastChunk.ChunkNumber {
+			return r.lastChunk, nil
 		}
 	}
 
@@ -432,10 +417,25 @@ func (r *StreamReplay) ackCurrentChunk() error {
 		return err
 	}
 
-	return r.recvSide.AckChunk()
+	if err := r.recvSide.AckChunk(); err != nil {
+		return err
+	}
+
+	r.currentChunk.Store(nil)
+
+	return nil
 }
 
 func (r *StreamReplay) acceptChunk(chunk *database.Chunk) {
+	if chunk == nil {
+		r.direction.Store(int32(StreamReplayDirectionNone))
+	} else if chunk.Sender == types.Sender(r.agentRole) {
+		r.direction.Store(int32(StreamReplayDirectionSend))
+	} else {
+		r.direction.Store(int32(StreamReplayDirectionRecv))
+	}
+
+	r.lastChunk = chunk
 	r.currentChunk.Store(chunk)
 	r.sendSide.AcceptChunk(chunk)
 	r.recvSide.AcceptChunk(chunk)
@@ -504,20 +504,20 @@ func (r *StreamReplay) switchStream(matchFunc streamSwitchMatchFunc) error {
 			"SequenceNumber", chunk.SequenceNumber,
 		)
 
-		if oldChunk := r.currentChunk.Load(); oldChunk != nil {
+		if r.lastChunk != nil {
 			r.logger.Debug(
 				"Replaying the previous stream",
 				"StreamID",
-				oldChunk.StreamID,
+				r.lastChunk.StreamID,
 				"SequenceNumber",
-				oldChunk.SequenceNumber,
+				r.lastChunk.SequenceNumber,
 			)
 
 			err := func() error {
 				ctx, cancel := context.WithCancel(r.router.ctx)
 				defer cancel()
 
-				chunks, err := r.queries.GetStreamChunks(ctx, oldChunk.StreamID)
+				chunks, err := r.queries.GetStreamChunks(ctx, r.lastChunk.StreamID)
 				if err != nil {
 					return err
 				}
@@ -527,7 +527,7 @@ func (r *StreamReplay) switchStream(matchFunc streamSwitchMatchFunc) error {
 						return chunkOrError.Err
 					}
 
-					if chunkOrError.Chunk.SequenceNumber <= oldChunk.SequenceNumber {
+					if chunkOrError.Chunk.SequenceNumber <= r.lastChunk.SequenceNumber {
 						func() {
 							r.dispatcher.StallDeadline().Stall()
 							defer r.dispatcher.StallDeadline().Unstall()
