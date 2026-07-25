@@ -240,13 +240,23 @@ func (c *streamReplayHandle) mainloop() {
 				}
 			case messageDirectionRecv:
 				buf := make([]byte, len(chunk.Data))
-				n, err := streamClient.Read(buf)
-				if err != nil && err != io.EOF {
-					cancel(&chunk, err)
-					return
+				offset := 0
+
+				for offset < len(buf) {
+					n, err := streamClient.Read(buf[offset:])
+					offset += n
+
+					if err != nil && err != io.EOF {
+						cancel(&chunk, err)
+						return
+					}
+
+					if err == io.EOF {
+						break
+					}
 				}
 
-				if !bytes.Equal(buf[:n], []byte(chunk.Data)) {
+				if !bytes.Equal(buf[:offset], []byte(chunk.Data)) {
 					cancel(&chunk, fmt.Errorf("%w: received chunk doesn't match", client.ErrMismatch))
 					return
 				}
