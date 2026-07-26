@@ -391,25 +391,31 @@ func (r *StreamReplay) requestNextChunk() (*database.Chunk, error) {
 		return nil, err
 	}
 
-	chunk, err := r.router.RecvChunk(r.streamReplayID)
-	if err != nil {
-		return nil, err
-	}
-
-	// Reject chunks if they were already processed in the past
-	if chunk != nil && r.lastChunk != nil {
-		if chunk.MsgNumber < r.lastChunk.MsgNumber {
-			return r.lastChunk, nil
+	for r.currentChunk.Load() == nil {
+		chunk, err := r.router.RecvChunk(r.streamReplayID)
+		if err != nil {
+			return nil, err
 		}
 
-		if chunk.MsgNumber == r.lastChunk.MsgNumber && chunk.ChunkNumber <= r.lastChunk.ChunkNumber {
-			return r.lastChunk, nil
+		// Reject chunks if they were already processed in the past
+		if chunk != nil && r.lastChunk != nil {
+			if chunk.MsgNumber < r.lastChunk.MsgNumber {
+				continue
+			}
+
+			if chunk.MsgNumber == r.lastChunk.MsgNumber && chunk.ChunkNumber <= r.lastChunk.ChunkNumber {
+				continue
+			}
+		}
+
+		r.acceptChunk(chunk)
+
+		if chunk == nil {
+			break
 		}
 	}
 
-	r.acceptChunk(chunk)
-
-	return chunk, nil
+	return r.currentChunk.Load(), nil
 }
 
 func (r *StreamReplay) ackCurrentChunk() error {
@@ -435,7 +441,10 @@ func (r *StreamReplay) acceptChunk(chunk *database.Chunk) {
 		r.direction.Store(int32(StreamReplayDirectionRecv))
 	}
 
-	r.lastChunk = chunk
+	if chunk != nil {
+		r.lastChunk = chunk
+	}
+
 	r.currentChunk.Store(chunk)
 	r.sendSide.AcceptChunk(chunk)
 	r.recvSide.AcceptChunk(chunk)
@@ -465,11 +474,7 @@ func (r *StreamReplay) catchUpToChunk(sequenceNumber types.SequenceNumber) error
 
 		r.acceptChunk(chunk)
 
-		if chunk == nil {
-			break
-		}
-
-		if chunk.SequenceNumber >= sequenceNumber {
+		if chunk == nil || chunk.SequenceNumber >= sequenceNumber {
 			break
 		}
 	}
