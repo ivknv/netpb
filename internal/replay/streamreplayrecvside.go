@@ -109,14 +109,11 @@ func (r *streamReplayRecvSide) Read(buf []byte) (int, error) {
 			return offset, nil
 		}
 
-		r.buf.Reset()
-
-		chunk, err := r.streamReplay.requestNextChunk()
-		if err != nil {
+		if _, err := r.streamReplay.requestNextChunk(); err != nil {
 			return offset, err
 		}
 
-		if chunk == nil || chunk.Sender != types.Sender(r.streamReplay.serverRole) {
+		if r.currentChunk == nil {
 			return offset, io.EOF
 		}
 	}
@@ -128,34 +125,35 @@ func (r *streamReplayRecvSide) FinalizeRead() error {
 
 func (r *streamReplayRecvSide) AcceptChunk(chunk *database.Chunk) {
 	if chunk != nil {
-		r.logger.Debug("Accepting chunk", "sequenceNumber", chunk.SequenceNumber)
+		if chunk.Receiver == types.Receiver(r.streamReplay.agentRole) {
+			r.logger.Debug("Accepting chunk", "sequenceNumber", chunk.SequenceNumber)
+
+			r.buf.Reset()
+			_, _ = r.buf.Write([]byte(chunk.Data))
+		} else {
+			chunk = nil
+		}
 	} else {
 		r.logger.Debug("Accepting nil chunk")
 	}
 
 	r.currentChunk = chunk
-
-	if chunk != nil && chunk.Receiver == types.Receiver(r.streamReplay.agentRole) {
-		r.buf.Reset()
-		_, _ = r.buf.Write([]byte(chunk.Data))
-	}
 }
 
 func (r *streamReplayRecvSide) AckChunk() error {
-	lastChunk := r.currentChunk
-
-	if lastChunk != nil && lastChunk.Receiver == types.Receiver(r.streamReplay.agentRole) {
-		r.streamReplay.hasher.Write(common.HashableChunk{
-			Sender:       lastChunk.Sender,
-			Receiver:     lastChunk.Receiver,
-			Data:         lastChunk.Data,
-			EndOfMessage: lastChunk.EndOfMessage,
-		})
-
-		r.logger.Debug("Sending ACK to ReplaySession", "sequenceNumber", lastChunk.SequenceNumber)
-
-		return r.dispatcher.AckChunk(lastChunk.SequenceNumber)
+	chunk := r.currentChunk
+	if chunk == nil {
+		return nil
 	}
 
-	return nil
+	r.streamReplay.hasher.Write(common.HashableChunk{
+		Sender:       chunk.Sender,
+		Receiver:     chunk.Receiver,
+		Data:         chunk.Data,
+		EndOfMessage: chunk.EndOfMessage,
+	})
+
+	r.logger.Debug("Sending ACK to ReplaySession", "sequenceNumber", chunk.SequenceNumber)
+
+	return r.dispatcher.AckChunk(chunk.SequenceNumber)
 }

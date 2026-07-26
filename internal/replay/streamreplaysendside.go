@@ -173,15 +173,6 @@ func (s *streamReplaySendSide) checkSentChunk(chunkData []byte, endOfMessage boo
 		return nil
 	}
 
-	if s.nextChunk.Sender != types.Sender(s.streamReplay.agentRole) {
-		// No more chunks are expected
-		if len(chunkData) != 0 {
-			return ErrStreamMismatch
-		}
-
-		return nil
-	}
-
 	if string(chunkData) != s.nextChunk.Data {
 		return ErrStreamMismatch
 	}
@@ -216,10 +207,8 @@ func (s *streamReplaySendSide) skipToMatchingChunk(msgNumber int64, chunkNumber 
 		"chunkNumber", chunkNumber,
 	)
 
-	var chunk *database.Chunk
-	var err error
 	for {
-		chunk, err = s.streamReplay.requestNextChunk()
+		chunk, err := s.streamReplay.requestNextChunk()
 		if err != nil {
 			return err
 		}
@@ -242,7 +231,11 @@ func (s *streamReplaySendSide) skipToMatchingChunk(msgNumber int64, chunkNumber 
 
 func (s *streamReplaySendSide) AcceptChunk(chunk *database.Chunk) {
 	if chunk != nil {
-		s.logger.Debug("Accepting chunk", "sequenceNumber", chunk.SequenceNumber)
+		if chunk.Sender == types.Sender(s.streamReplay.agentRole) {
+			s.logger.Debug("Accepting chunk", "sequenceNumber", chunk.SequenceNumber)
+		} else {
+			chunk = nil
+		}
 	} else {
 		s.logger.Debug("Accepting nil chunk")
 	}
@@ -251,11 +244,10 @@ func (s *streamReplaySendSide) AcceptChunk(chunk *database.Chunk) {
 }
 
 func (s *streamReplaySendSide) AckChunk() error {
-	if s.nextChunk != nil && s.nextChunk.Sender == types.Sender(s.streamReplay.agentRole) {
-		s.logger.Debug("Sending ACK to ReplaySession", "sequenceNumber", s.nextChunk.SequenceNumber)
-
-		return s.dispatcher.AckChunk(s.nextChunk.SequenceNumber)
+	if s.nextChunk == nil {
+		return nil
 	}
 
-	return nil
+	s.logger.Debug("Sending ACK to ReplaySession", "sequenceNumber", s.nextChunk.SequenceNumber)
+	return s.dispatcher.AckChunk(s.nextChunk.SequenceNumber)
 }
