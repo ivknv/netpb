@@ -35,7 +35,7 @@ const (
 // incoming messages (server to client). Callers begin each message with either
 // [StreamReplay.BeginSend] or [StreamReplay.BeginRecv], then use
 // [StreamReplay.Write] and [StreamReplay.Read] to exchange data.
-// [StreamReplay.FinalizeWrite] terminates the current outgoing message.
+// [StreamReplay.EndMessage] terminates the current message.
 //
 // On the first outgoing message, the stream is automatically identified by
 // matching incoming data against recorded chunks. Once identified, subsequent
@@ -228,7 +228,7 @@ func (r *StreamReplay) BeginAny() error {
 			}
 		} else {
 			if chunk.Sender == types.Sender(r.agentRole) {
-				if err := r.sendSide.OnPostMatchPhase(chunk.MsgNumber, chunk.ChunkNumber); err != nil {
+				if err := r.sendSide.skipToMatchingChunk(chunk.MsgNumber, chunk.ChunkNumber); err != nil {
 					return err
 				}
 			} else {
@@ -301,31 +301,11 @@ func (r *StreamReplay) Write(buf []byte) (int, error) {
 	return r.sendSide.Write(buf)
 }
 
-// Signals the end of the current incoming message. It flushes any
-// remaining buffered data and verifies it against the recorded message.
+// Signals the end of the current message. It flushes any remaining buffered
+// data and verifies it against the recorded message.
 //
-// Must be called after the last [StreamReplay.Read] for the current
-// incoming message.
-// Possible errors: [ErrStreamMismatch] — unexpected stream direction.
-func (r *StreamReplay) FinalizeRead() error {
-	// Automatically close the [StreamReplay] instance if we detect it's over
-	defer r.autoClose()
-
-	r.mutex.Lock()
-	defer r.mutex.Unlock()
-
-	return r.recvSide.FinalizeRead()
-}
-
-// Signals the end of the current outgoing message. It flushes any
-// remaining buffered data and verifies it against the recorded message.
-//
-// If the stream has not yet been identified (no prior successful
-// [StreamReplay.Write] identified a match), FinalizeWrite first
-// attempts to match the accumulated data.
-//
-// Must be called after the last [StreamReplay.Write] for the current
-// outgoing message.
+// Must be called after the last [StreamReplay.Write] or [StreamReplay.Read]
+// for the current message.
 //
 // Returns:
 //   - [ErrNoMatchingStream] — accumulated data does not match any recorded message.
@@ -334,14 +314,21 @@ func (r *StreamReplay) FinalizeRead() error {
 //   - [ErrStall] — the session stalled while advancing chunks.
 //
 // Database and context errors may also be returned.
-func (r *StreamReplay) FinalizeWrite() error {
+func (r *StreamReplay) EndMessage() error {
 	// Automatically close the [StreamReplay] instance if we detect it's over
 	defer r.autoClose()
 
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 
-	return r.sendSide.FinalizeWrite()
+	switch r.Direction() {
+	case StreamReplayDirectionSend:
+		return r.sendSide.FinalizeWrite()
+	case StreamReplayDirectionRecv:
+		return r.recvSide.FinalizeRead()
+	}
+
+	return nil
 }
 
 // Get ID of the stream replay. This is a separate ID completely unrelated
@@ -391,7 +378,7 @@ func (r *StreamReplay) requestNextChunk() (*database.Chunk, error) {
 		return nil, err
 	}
 
-	for r.currentChunk.Load() == nil {
+	for {
 		chunk, err := r.router.RecvChunk(r.streamReplayID)
 		if err != nil {
 			return nil, err
@@ -409,13 +396,8 @@ func (r *StreamReplay) requestNextChunk() (*database.Chunk, error) {
 		}
 
 		r.acceptChunk(chunk)
-
-		if chunk == nil {
-			break
-		}
+		return chunk, nil
 	}
-
-	return r.currentChunk.Load(), nil
 }
 
 func (r *StreamReplay) ackCurrentChunk() error {
@@ -427,7 +409,10 @@ func (r *StreamReplay) ackCurrentChunk() error {
 		return err
 	}
 
-	r.currentChunk.Store(nil)
+	if chunk := r.currentChunk.Load(); chunk != nil {
+		r.currentChunk.Store(nil)
+		r.direction.Store(int32(StreamReplayDirectionEither))
+	}
 
 	return nil
 }
@@ -453,21 +438,15 @@ func (r *StreamReplay) acceptChunk(chunk *database.Chunk) {
 func (r *StreamReplay) catchUpToChunk(sequenceNumber types.SequenceNumber) error {
 	r.logger.Debug("Skipping to matching chunk", "sequenceNumber", sequenceNumber)
 
-	var chunk *database.Chunk
-	var err error
+	r.dispatcher.StallDeadline().Stall()
+	defer r.dispatcher.StallDeadline().Unstall()
+
 	for {
-		func() {
-			r.dispatcher.StallDeadline().Stall()
-			defer r.dispatcher.StallDeadline().Unstall()
+		if err := r.ackCurrentChunk(); err != nil {
+			return err
+		}
 
-			err = r.ackCurrentChunk()
-			if err != nil {
-				return
-			}
-
-			chunk, err = r.router.RecvChunk(r.streamReplayID)
-		}()
-
+		chunk, err := r.router.RecvChunk(r.streamReplayID)
 		if err != nil {
 			return err
 		}

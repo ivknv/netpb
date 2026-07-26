@@ -24,7 +24,7 @@ type streamReplaySendSide struct {
 }
 
 func (s *streamReplaySendSide) IsActive() bool {
-	return s.streamReplay.Direction() == StreamReplayDirectionSend
+	return s.streamReplay.Direction() & StreamReplayDirectionSend == StreamReplayDirectionSend
 }
 
 func (s *streamReplaySendSide) Begin() error {
@@ -70,7 +70,7 @@ func (s *streamReplaySendSide) onChunkAccumulated(chunkData []byte, endOfMessage
 		return s.switchStream()
 	}
 
-	if s.nextChunk != nil || s.sendMatcher == nil {
+	if s.sendMatcher == nil {
 		for {
 			err := s.checkSentChunk(chunkData, endOfMessage)
 
@@ -100,7 +100,7 @@ func (s *streamReplaySendSide) onChunkAccumulated(chunkData []byte, endOfMessage
 	}
 
 	if matcher.MatchingChunk() != nil {
-		err := s.OnPostMatchPhase(matcher.MatchingChunk().MsgNumber, matcher.MatchingChunk().ChunkNumber+1)
+		err := s.skipToMatchingChunk(matcher.MatchingChunk().MsgNumber, matcher.MatchingChunk().ChunkNumber+1)
 		if err != nil {
 			return err
 		}
@@ -190,10 +190,6 @@ func (s *streamReplaySendSide) Write(buf []byte) (int, error) {
 	return s.accumulator.Write(buf)
 }
 
-func (s *streamReplaySendSide) OnPostMatchPhase(msgNumber int64, chunkNumber int64) error {
-	return s.skipToMatchingChunk(msgNumber, chunkNumber)
-}
-
 func (s *streamReplaySendSide) FinalizeWrite() error {
 	s.logger.Debug("FinalizeWrite()")
 
@@ -244,10 +240,13 @@ func (s *streamReplaySendSide) AcceptChunk(chunk *database.Chunk) {
 }
 
 func (s *streamReplaySendSide) AckChunk() error {
-	if s.nextChunk == nil {
+	chunk := s.nextChunk
+	if chunk == nil {
 		return nil
 	}
 
-	s.logger.Debug("Sending ACK to ReplaySession", "sequenceNumber", s.nextChunk.SequenceNumber)
-	return s.dispatcher.AckChunk(s.nextChunk.SequenceNumber)
+	s.logger.Debug("Sending ACK to ReplaySession", "sequenceNumber", chunk.SequenceNumber)
+	s.nextChunk = nil
+
+	return s.dispatcher.AckChunk(chunk.SequenceNumber)
 }

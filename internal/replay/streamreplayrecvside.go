@@ -24,7 +24,7 @@ type streamReplayRecvSide struct {
 }
 
 func (r *streamReplayRecvSide) IsActive() bool {
-	return r.streamReplay.Direction() == StreamReplayDirectionRecv
+	return r.streamReplay.Direction() & StreamReplayDirectionRecv == StreamReplayDirectionRecv
 }
 
 func (r *streamReplayRecvSide) Begin() error {
@@ -88,39 +88,39 @@ func (r *streamReplayRecvSide) switchStream() error {
 }
 
 func (r *streamReplayRecvSide) Read(buf []byte) (int, error) {
+	if len(buf) == 0 {
+		return 0, nil
+	}
+
 	if !r.IsActive() {
 		if err := r.switchStream(); err != nil {
 			return 0, err
 		}
 	}
 
-	offset := 0
 	for {
-		n, err := r.buf.Read(buf[offset:])
-
-		offset += n
-		if err != io.EOF {
-			return offset, err
-		} else if !r.IsActive() {
-			return offset, io.EOF
+		n, err := r.buf.Read(buf)
+		if err != io.EOF || n > 0 {
+			return n, err
 		}
 
-		if offset >= len(buf) {
-			return offset, nil
+		if r.currentChunk != nil && r.currentChunk.EndOfMessage {
+			return n, io.EOF
 		}
 
 		if _, err := r.streamReplay.requestNextChunk(); err != nil {
-			return offset, err
+			return n, err
 		}
 
 		if r.currentChunk == nil {
-			return offset, io.EOF
+			return n, io.EOF
 		}
 	}
 }
 
 func (r *streamReplayRecvSide) FinalizeRead() error {
-	return nil
+	_, err := r.streamReplay.requestNextChunk()
+	return err
 }
 
 func (r *streamReplayRecvSide) AcceptChunk(chunk *database.Chunk) {
@@ -154,6 +154,7 @@ func (r *streamReplayRecvSide) AckChunk() error {
 	})
 
 	r.logger.Debug("Sending ACK to ReplaySession", "sequenceNumber", chunk.SequenceNumber)
+	r.currentChunk = nil
 
 	return r.dispatcher.AckChunk(chunk.SequenceNumber)
 }
