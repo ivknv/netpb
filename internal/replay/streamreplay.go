@@ -301,11 +301,27 @@ func (r *StreamReplay) Write(buf []byte) (int, error) {
 	return r.sendSide.Write(buf)
 }
 
-// Signals the end of the current message. It flushes any remaining buffered
-// data and verifies it against the recorded message.
+// Signals that the incoming message has been fully consumed.
 //
-// Must be called after the last [StreamReplay.Write] or [StreamReplay.Read]
-// for the current message.
+// Must be called after the last [StreamReplay.Read] for the current message.
+//
+// Returns:
+//   - [ErrStreamMismatch] — buffered data does not match the recorded message,
+func (r *StreamReplay) FinalizeRead() error {
+	// Automatically close the [StreamReplay] instance if we detect it's over
+	defer r.autoClose()
+
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+
+	return r.recvSide.FinalizeRead()
+}
+
+// Signals the end of the current outgoing message. It flushes any remaining
+// buffered data and verifies it against the recorded message.
+//
+// Must be called after the last [StreamReplay.Write] for the current
+// message.
 //
 // Returns:
 //   - [ErrNoMatchingStream] — accumulated data does not match any recorded message.
@@ -314,21 +330,14 @@ func (r *StreamReplay) Write(buf []byte) (int, error) {
 //   - [ErrStall] — the session stalled while advancing chunks.
 //
 // Database and context errors may also be returned.
-func (r *StreamReplay) EndMessage() error {
+func (r *StreamReplay) FinalizeWrite() error {
 	// Automatically close the [StreamReplay] instance if we detect it's over
 	defer r.autoClose()
 
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 
-	switch r.Direction() {
-	case StreamReplayDirectionSend:
-		return r.sendSide.FinalizeWrite()
-	case StreamReplayDirectionRecv:
-		return r.recvSide.FinalizeRead()
-	}
-
-	return nil
+	return r.sendSide.FinalizeWrite()
 }
 
 // Get ID of the stream replay. This is a separate ID completely unrelated

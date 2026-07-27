@@ -66,22 +66,31 @@ func (s *streamReplaySendSide) onChunkAccumulated(chunkData []byte, endOfMessage
 		EndOfMessage: endOfMessage,
 	})
 
-	if !s.IsActive() {
-		return s.switchStream()
-	}
-
 	if s.sendMatcher == nil {
 		for {
+			if s.nextChunk == nil && s.IsActive() {
+				if _, err := s.streamReplay.requestNextChunk(); err != nil {
+					return err
+				}
+			}
+
 			err := s.checkSentChunk(chunkData, endOfMessage)
 
 			if errors.Is(err, ErrStreamMismatch) {
 				if err := s.switchStream(); err != nil {
 					return err
 				}
+			} else if err == nil {
+				return s.streamReplay.ackCurrentChunk()
 			} else {
 				return err
 			}
 		}
+	}
+
+	if !s.IsActive() {
+		// TODO: switchStream() like in recv side
+		return ErrNoMatchingStream
 	}
 
 	matcher := s.sendMatcher
@@ -181,17 +190,17 @@ func (s *streamReplaySendSide) checkSentChunk(chunkData []byte, endOfMessage boo
 		return ErrStreamMismatch
 	}
 
-	// Get the next chunk. We are always one chunk ahead of the input
-	_, err := s.streamReplay.requestNextChunk()
-	return err
+	return nil
 }
 
 func (s *streamReplaySendSide) Write(buf []byte) (int, error) {
+	// TODO: switchStream() like in recv side when !IsActive()
 	return s.accumulator.Write(buf)
 }
 
 func (s *streamReplaySendSide) FinalizeWrite() error {
 	s.logger.Debug("FinalizeWrite()")
+	// TODO: switchStream() like in recv side when !IsActive()
 
 	return s.accumulator.Finalize()
 }

@@ -92,20 +92,20 @@ func (r *streamReplayRecvSide) Read(buf []byte) (int, error) {
 		return 0, nil
 	}
 
-	if !r.IsActive() {
-		if err := r.switchStream(); err != nil {
-			return 0, err
-		}
-	}
-
 	for {
 		n, err := r.buf.Read(buf)
 		if err != io.EOF || n > 0 {
 			return n, err
 		}
 
-		if r.currentChunk != nil && r.currentChunk.EndOfMessage {
-			return n, io.EOF
+		if chunk := r.currentChunk; chunk != nil {
+			if err := r.streamReplay.ackCurrentChunk(); err != nil {
+				return n, err
+			}
+
+			if chunk.EndOfMessage {
+				return n, io.EOF
+			}
 		}
 
 		if _, err := r.streamReplay.requestNextChunk(); err != nil {
@@ -113,23 +113,29 @@ func (r *streamReplayRecvSide) Read(buf []byte) (int, error) {
 		}
 
 		if r.currentChunk == nil {
-			return n, io.EOF
+			if err := r.switchStream(); err != nil {
+				return n, err
+			}
 		}
 	}
 }
 
 func (r *streamReplayRecvSide) FinalizeRead() error {
-	_, err := r.streamReplay.requestNextChunk()
-	return err
+	if r.buf.Len() != 0 {
+		return ErrStreamMismatch
+	}
+
+	return nil
 }
 
 func (r *streamReplayRecvSide) AcceptChunk(chunk *database.Chunk) {
+	r.buf.Reset()
+
 	if chunk != nil {
 		if chunk.Receiver == types.Receiver(r.streamReplay.agentRole) {
 			r.logger.Debug("Accepting chunk", "sequenceNumber", chunk.SequenceNumber)
 
-			r.buf.Reset()
-			_, _ = r.buf.Write([]byte(chunk.Data))
+			_, _ = r.buf.WriteString(chunk.Data)
 		} else {
 			chunk = nil
 		}

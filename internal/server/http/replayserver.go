@@ -360,7 +360,7 @@ func (s *replayServer) SendMessage(
 		return handleError(err)
 	}
 
-	if err := streamReplay.EndMessage(); err != nil {
+	if err := streamReplay.FinalizeWrite(); err != nil {
 		return handleError(err)
 	}
 
@@ -393,8 +393,7 @@ type messageReader struct {
 func (r *messageReader) Read(buf []byte) (int, error) {
 	n, err := r.reader.Read(buf)
 	if errors.Is(err, io.EOF) {
-		err = r.reader.EndMessage()
-		if err != nil {
+		if err = r.reader.FinalizeRead(); err != nil {
 			return n, err
 		}
 
