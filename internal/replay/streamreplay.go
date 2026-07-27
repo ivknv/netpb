@@ -482,7 +482,7 @@ func (r *StreamReplay) switchStream(matchFunc streamSwitchMatchFunc) error {
 		if err != nil {
 			return err
 		} else if chunk == nil {
-			return ErrNoMatchingStream
+			return ErrStreamMismatch
 		}
 
 		err = r.router.RerouteStream(r.streamReplayID, chunk)
