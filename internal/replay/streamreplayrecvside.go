@@ -70,23 +70,6 @@ func (r *streamReplayRecvSide) Begin() error {
 	return nil
 }
 
-func (r *streamReplayRecvSide) switchStream() error {
-	signature := database.DirectionWithHashSignature{
-		HashSoFar: r.streamReplay.hasher.HexSum(),
-		Sender:    types.Sender(r.streamReplay.serverRole),
-		Receiver:  types.Receiver(r.streamReplay.agentRole),
-	}
-
-	// If we don't reset currentChunk to nil it might get ACKed later during
-	// stream switching
-	r.currentChunk = nil
-
-	return r.streamReplay.switchStream(func(minSequenceNumber types.SequenceNumber) (*database.Chunk, error) {
-		signature.MinSequenceNumber = minSequenceNumber
-		return r.queries.MatchByDirectionWithHash(signature)
-	})
-}
-
 func (r *streamReplayRecvSide) Read(buf []byte) (int, error) {
 	if len(buf) == 0 {
 		return 0, nil
@@ -113,7 +96,11 @@ func (r *streamReplayRecvSide) Read(buf []byte) (int, error) {
 		}
 
 		if r.currentChunk == nil {
-			if err := r.switchStream(); err != nil {
+			err := r.streamReplay.switchStreamByDirection(
+				types.Sender(r.streamReplay.serverRole),
+				types.Receiver(r.streamReplay.agentRole),
+			)
+			if err != nil {
 				return n, err
 			}
 		}

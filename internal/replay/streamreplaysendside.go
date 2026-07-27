@@ -11,7 +11,7 @@ import (
 
 type streamReplaySendSide struct {
 	sendMatcher *StreamContentMatcher
-	nextChunk   *database.Chunk
+	currentChunk   *database.Chunk
 	accumulator *common.ChunkAccumulator
 
 	logger *slog.Logger
@@ -45,19 +45,6 @@ func (s *streamReplaySendSide) Begin() error {
 	return nil
 }
 
-func (s *streamReplaySendSide) switchStream() error {
-	signature := database.ContentSignature{HashSoFar: s.streamReplay.hasher.HexSum()}
-
-	// If we don't reset nextChunk to nil it might get ACKed later during
-	// stream switching
-	s.nextChunk = nil
-
-	return s.streamReplay.switchStream(func(minSequenceNumber types.SequenceNumber) (*database.Chunk, error) {
-		signature.MinSequenceNumber = minSequenceNumber
-		return s.queries.MatchStreamByContent(signature)
-	})
-}
-
 func (s *streamReplaySendSide) onChunkAccumulated(chunkData []byte, endOfMessage bool) error {
 	s.streamReplay.hasher.Write(common.HashableChunk{
 		Sender:       types.Sender(s.streamReplay.agentRole),
@@ -68,7 +55,7 @@ func (s *streamReplaySendSide) onChunkAccumulated(chunkData []byte, endOfMessage
 
 	if s.sendMatcher == nil {
 		for {
-			if s.nextChunk == nil && s.IsActive() {
+			if s.currentChunk == nil && s.IsActive() {
 				if _, err := s.streamReplay.requestNextChunk(); err != nil {
 					return err
 				}
@@ -77,7 +64,7 @@ func (s *streamReplaySendSide) onChunkAccumulated(chunkData []byte, endOfMessage
 			err := s.checkSentChunk(chunkData, endOfMessage)
 
 			if errors.Is(err, ErrStreamMismatch) {
-				if err := s.switchStream(); err != nil {
+				if err := s.streamReplay.switchStreamByContent(); err != nil {
 					return err
 				}
 			} else if err == nil {
@@ -86,11 +73,6 @@ func (s *streamReplaySendSide) onChunkAccumulated(chunkData []byte, endOfMessage
 				return err
 			}
 		}
-	}
-
-	if !s.IsActive() {
-		// TODO: switchStream() like in recv side
-		return ErrNoMatchingStream
 	}
 
 	matcher := s.sendMatcher
@@ -173,7 +155,7 @@ func (s *streamReplaySendSide) claimLoop() error {
 }
 
 func (s *streamReplaySendSide) checkSentChunk(chunkData []byte, endOfMessage bool) error {
-	if s.nextChunk == nil {
+	if s.currentChunk == nil {
 		// No more chunks are expected
 		if len(chunkData) != 0 {
 			return ErrStreamMismatch
@@ -182,11 +164,11 @@ func (s *streamReplaySendSide) checkSentChunk(chunkData []byte, endOfMessage boo
 		return nil
 	}
 
-	if string(chunkData) != s.nextChunk.Data {
+	if string(chunkData) != s.currentChunk.Data {
 		return ErrStreamMismatch
 	}
 
-	if s.nextChunk.EndOfMessage != endOfMessage {
+	if s.currentChunk.EndOfMessage != endOfMessage {
 		return ErrStreamMismatch
 	}
 
@@ -194,13 +176,31 @@ func (s *streamReplaySendSide) checkSentChunk(chunkData []byte, endOfMessage boo
 }
 
 func (s *streamReplaySendSide) Write(buf []byte) (int, error) {
-	// TODO: switchStream() like in recv side when !IsActive()
+	if !s.IsActive() {
+		err := s.streamReplay.switchStreamByDirection(
+			types.Sender(s.streamReplay.agentRole),
+			types.Receiver(s.streamReplay.serverRole),
+		)
+		if err != nil {
+			return 0, err
+		}
+	}
+
 	return s.accumulator.Write(buf)
 }
 
 func (s *streamReplaySendSide) FinalizeWrite() error {
 	s.logger.Debug("FinalizeWrite()")
-	// TODO: switchStream() like in recv side when !IsActive()
+
+	if !s.IsActive() {
+		err := s.streamReplay.switchStreamByDirection(
+			types.Sender(s.streamReplay.agentRole),
+			types.Receiver(s.streamReplay.serverRole),
+		)
+		if err != nil {
+			return err
+		}
+	}
 
 	return s.accumulator.Finalize()
 }
@@ -245,17 +245,17 @@ func (s *streamReplaySendSide) AcceptChunk(chunk *database.Chunk) {
 		s.logger.Debug("Accepting nil chunk")
 	}
 
-	s.nextChunk = chunk
+	s.currentChunk = chunk
 }
 
 func (s *streamReplaySendSide) AckChunk() error {
-	chunk := s.nextChunk
+	chunk := s.currentChunk
 	if chunk == nil {
 		return nil
 	}
 
 	s.logger.Debug("Sending ACK to ReplaySession", "sequenceNumber", chunk.SequenceNumber)
-	s.nextChunk = nil
+	s.currentChunk = nil
 
 	return s.dispatcher.AckChunk(chunk.SequenceNumber)
 }

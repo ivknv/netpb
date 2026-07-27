@@ -546,3 +546,35 @@ func (r *StreamReplay) switchStream(matchFunc streamSwitchMatchFunc) error {
 
 	return nil
 }
+
+func (r *StreamReplay) switchStreamByDirection(sender types.Sender, receiver types.Receiver) error {
+	signature := database.DirectionWithHashSignature{
+		HashSoFar: r.hasher.HexSum(),
+		Sender:    sender,
+		Receiver:  receiver,
+	}
+
+	// If we don't reset currentChunk for both sides to nil, otherwise it might
+	// get ACKed later during stream switching
+	r.sendSide.currentChunk = nil
+	r.recvSide.currentChunk = nil
+
+	return r.switchStream(func(minSequenceNumber types.SequenceNumber) (*database.Chunk, error) {
+		signature.MinSequenceNumber = minSequenceNumber
+		return r.queries.MatchByDirectionWithHash(signature)
+	})
+}
+
+func (r *StreamReplay) switchStreamByContent() error {
+	signature := database.ContentSignature{HashSoFar: r.hasher.HexSum()}
+
+	// If we don't reset currentChunk for both sides to nil, otherwise it might
+	// get ACKed later during stream switching
+	r.sendSide.currentChunk = nil
+	r.recvSide.currentChunk = nil
+
+	return r.switchStream(func(minSequenceNumber types.SequenceNumber) (*database.Chunk, error) {
+		signature.MinSequenceNumber = minSequenceNumber
+		return r.queries.MatchStreamByContent(signature)
+	})
+}
