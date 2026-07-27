@@ -260,6 +260,13 @@ func (c *streamReplayHandle) mainloop() {
 					cancel(&chunk, fmt.Errorf("%w: received chunk doesn't match", client.ErrMismatch))
 					return
 				}
+
+				if chunk.EndOfMessage {
+					if err := streamClient.FinalizeRead(); err != nil {
+						cancel(&chunk, err)
+						return
+					}
+				}
 			}
 
 			isDone := chunk.EndOfStream

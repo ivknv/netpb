@@ -259,6 +259,32 @@ func (client *StreamReplayClient) Read(buf []byte) (int, error) {
 	return n, err
 }
 
+// FinalizeRead closes the current incoming message's request body. This method
+// can be used to cleanly wait for the server to finish handling the request
+// after fully reading the message.
+//
+// If the message data was not fully read, returns [io.ErrUnexpectedEOF].
+func (client *StreamReplayClient) FinalizeRead() error {
+	if client.recvResult != nil {
+		defer func() {
+			_ = client.recvResult.Body.Close()
+			client.recvResult = nil
+		}()
+
+		// Make sure to wait until the server finishes writing the response.
+		// At this point we expect an EOF with no data. Without doing this we
+		// may get some nasty race conditions.
+		n, err := io.Copy(io.Discard, client.recvResult.Body)
+		if err != io.EOF && err != nil {
+			return err
+		} else if n > 0 {
+			return io.ErrUnexpectedEOF
+		}
+	}
+
+	return nil
+}
+
 // Close the stream. If the call fails, [ErrSession] is returned.
 func (client *StreamReplayClient) Close() error {
 	var firstErr error

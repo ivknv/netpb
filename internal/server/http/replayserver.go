@@ -376,7 +376,41 @@ type receiveMessageResponse struct {
 }
 
 func (r *receiveMessageResponse) VisitReceiveMessageResponse(w http.ResponseWriter) error {
-	err := r.ReceiveMessage200ApplicationoctetStreamResponse.VisitReceiveMessageResponse(w)
+	rc := http.NewResponseController(w)
+
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.WriteHeader(200)
+
+	streamReplay := r.Body.(*replay.StreamReplay)
+
+	buf := make([]byte, r.session.ChunkSize())
+	var err error
+	for {
+		var n int
+		n, err = streamReplay.Read(buf)
+		if err != nil && err != io.EOF {
+			break
+		}
+
+		eof := err == io.EOF
+		if eof {
+			if err := streamReplay.FinalizeRead(); err != nil {
+				break
+			}
+		}
+
+		_, err = w.Write(buf[:n])
+		if err != nil {
+			break
+		}
+
+		_ = rc.Flush()
+
+		if eof {
+			break
+		}
+	}
+
 	if err != nil {
 		r.session.Cancel(err)
 	} else {
@@ -384,23 +418,6 @@ func (r *receiveMessageResponse) VisitReceiveMessageResponse(w http.ResponseWrit
 	}
 
 	return err
-}
-
-type messageReader struct {
-	reader *replay.StreamReplay
-}
-
-func (r *messageReader) Read(buf []byte) (int, error) {
-	n, err := r.reader.Read(buf)
-	if errors.Is(err, io.EOF) {
-		if err = r.reader.FinalizeRead(); err != nil {
-			return n, err
-		}
-
-		return n, io.EOF
-	}
-
-	return n, err
 }
 
 func (s *replayServer) ReceiveMessage(
@@ -439,7 +456,7 @@ func (s *replayServer) ReceiveMessage(
 
 	return &receiveMessageResponse{
 		ReceiveMessage200ApplicationoctetStreamResponse: replayapi.ReceiveMessage200ApplicationoctetStreamResponse{
-			Body: &messageReader{reader: streamReplay},
+			Body: streamReplay,
 		},
 		session:   session,
 		completed: &completed,

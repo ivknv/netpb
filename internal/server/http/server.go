@@ -113,6 +113,10 @@ func (w *statusRecorder) Write(buf []byte) (int, error) {
 	return w.ResponseWriter.Write(buf)
 }
 
+func (w *statusRecorder) Flush() {
+	w.ResponseWriter.(http.Flusher).Flush()
+}
+
 func loggingMiddleware(next http.Handler, logger *slog.Logger) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		startTime := time.Now()
