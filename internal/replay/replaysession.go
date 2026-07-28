@@ -114,8 +114,9 @@ func (s *ReplaySession) Context() context.Context {
 	return s.ctx
 }
 
-// Cancel replay session's context with cause.
+// Cancel cancels replay session's context with cause.
 func (s *ReplaySession) Cancel(cause error) {
+	s.logger.Info("Cancelling context", "cause", cause)
 	s.cancel(cause)
 }
 

@@ -1,7 +1,9 @@
 package http
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -142,6 +144,8 @@ func (s *replayServer) CancelReplaySession(
 			Message: "No active replay session found with the requested ID",
 		}, nil
 	}
+
+	session.Cancel(fmt.Errorf("%w: replay session explicitly cancelled through REST API", replay.ErrCanceled))
 
 	if err := session.Close(); err != nil {
 		return nil, err
@@ -336,7 +340,7 @@ func (s *replayServer) SendMessage(
 	completed := atomic.Bool{}
 	context.AfterFunc(ctx, func() {
 		if !completed.Load() {
-			session.Cancel(context.Cause(ctx))
+			session.Cancel(fmt.Errorf("%w: %w", replay.ErrCanceled, context.Cause(ctx)))
 		}
 	})
 
@@ -377,47 +381,76 @@ type receiveMessageResponse struct {
 
 func (r *receiveMessageResponse) VisitReceiveMessageResponse(w http.ResponseWriter) error {
 	rc := http.NewResponseController(w)
-
-	w.Header().Set("Content-Type", "application/octet-stream")
-	w.WriteHeader(200)
-
 	streamReplay := r.Body.(*replay.StreamReplay)
 
+	wroteHeader := false
 	buf := make([]byte, r.session.ChunkSize())
-	var err error
-	for {
-		var n int
-		n, err = streamReplay.Read(buf)
+
+	iteration := func() error {
+		n, err := streamReplay.Read(buf)
 		if err != nil && err != io.EOF {
-			break
+			return err
 		}
 
 		eof := err == io.EOF
 		if eof {
 			if err := streamReplay.FinalizeRead(); err != nil {
-				break
+				return err
 			}
 		}
 
-		_, err = w.Write(buf[:n])
-		if err != nil {
-			break
+		if n > 0 || eof {
+			if !wroteHeader {
+				w.Header().Set("Content-Type", "application/octet-stream")
+				w.WriteHeader(200)
+				wroteHeader = true
+			}
+
+			_, err = w.Write(buf[:n])
+			if err != nil {
+				return err
+			}
+
+			_ = rc.Flush()
+
+			if eof {
+				return io.EOF
+			}
 		}
 
-		_ = rc.Flush()
-
-		if eof {
-			break
-		}
+		return nil
 	}
 
-	if err != nil {
+	for {
+		err := iteration()
+		if err == nil {
+			continue
+		} else if err == io.EOF {
+			r.completed.Store(true)
+			return nil
+		}
+
 		r.session.Cancel(err)
-	} else {
-		r.completed.Store(true)
-	}
+		if !wroteHeader {
+			if replay.IsReplayError(err) {
+				var jsonBuf bytes.Buffer
+				if err := json.NewEncoder(&jsonBuf).Encode(convertReplayError(err)); err != nil {
+					return err
+				}
 
-	return err
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(409)
+				_, err := jsonBuf.WriteTo(w)
+				return err
+			} else {
+				return err
+			}
+		}
+
+		// Forcefully close the connection/stream because we already wrote the
+		// 200 status code and cannot communicate the error any other way.
+		panic(http.ErrAbortHandler)
+	}
 }
 
 func (s *replayServer) ReceiveMessage(
@@ -435,7 +468,7 @@ func (s *replayServer) ReceiveMessage(
 	completed := atomic.Bool{}
 	context.AfterFunc(ctx, func() {
 		if !completed.Load() {
-			session.Cancel(context.Cause(ctx))
+			session.Cancel(fmt.Errorf("%w: %w", replay.ErrCanceled, context.Cause(ctx)))
 		}
 	})
 
@@ -506,6 +539,8 @@ func convertReplayError(err error) commonapi.Error {
 		code = commonapi.NoMatchingMessage
 	case errors.Is(err, replay.ErrStall):
 		code = commonapi.ReplaySessionStalled
+	case errors.Is(err, replay.ErrCanceled):
+		code = commonapi.ReplayCanceled
 	default:
 		code = commonapi.ReplayFailed
 	}

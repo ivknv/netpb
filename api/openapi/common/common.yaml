@@ -71,6 +71,7 @@ components:
             - MessageMismatch
             - NoMatchingMessage
             - ReplaySessionStalled
+            - ReplayCanceled
             - ReplayFailed
             - CannotOpenPlaybook
             - StreamNotFound

@@ -14,6 +14,7 @@ const (
 	MessageNotFound         ErrorCode = "MessageNotFound"
 	NoMatchingMessage       ErrorCode = "NoMatchingMessage"
 	RecordingFailed         ErrorCode = "RecordingFailed"
+	ReplayCanceled          ErrorCode = "ReplayCanceled"
 	ReplayFailed            ErrorCode = "ReplayFailed"
 	ReplaySessionStalled    ErrorCode = "ReplaySessionStalled"
 	SessionNotDone          ErrorCode = "SessionNotDone"
@@ -43,6 +44,8 @@ func (e ErrorCode) Valid() bool {
 	case NoMatchingMessage:
 		return true
 	case RecordingFailed:
+		return true
+	case ReplayCanceled:
 		return true
 	case ReplayFailed:
 		return true
