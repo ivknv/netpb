@@ -149,9 +149,9 @@ func (s *recordServer) StartConversation(
 		}, nil
 	}
 
-	stream := session.StartNewConversation()
+	conversation := session.StartNewConversation()
 
-	return recordapi.StartConversation201JSONResponse{ConversationId: int64(stream.ID())}, nil
+	return recordapi.StartConversation201JSONResponse{ConversationId: int64(conversation.ID())}, nil
 }
 
 func (s *recordServer) FinalizeConversation(
@@ -355,6 +355,8 @@ func convertRecordError(err error) commonapi.Error {
 	case errors.Is(err, record.ErrUnfinishedMessage):
 		code = commonapi.UnfinishedMessageError
 	case errors.Is(err, record.ErrUnfinishedConversations):
+		code = commonapi.UnfinishedConversationsError
+	case errors.Is(err, record.ErrUnfinishedStreams):
 		code = commonapi.UnfinishedStreamsError
 	case errors.Is(err, record.ErrMessageIsFinalized):
 		code = commonapi.MessageIsFinalizedError
