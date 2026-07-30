@@ -11,7 +11,6 @@ type streamReplayChunkSource struct {
 	currentSequenceNumber atomic.Int64
 	chunkCh               chan database.Chunk
 	resetCh               chan struct{}
-	chunkChClosed         bool
 	streamReplayID        types.StreamReplayID
 }
 
@@ -36,13 +35,6 @@ func (s *streamReplayChunkSource) ChunkChannel() chan database.Chunk {
 
 func (s *streamReplayChunkSource) ResetChannel() chan struct{} {
 	return s.resetCh
-}
-
-func (s *streamReplayChunkSource) Close() {
-	if !s.chunkChClosed {
-		close(s.chunkCh)
-		s.chunkChClosed = true
-	}
 }
 
 func (s *streamReplayChunkSource) StreamReplayID() types.StreamReplayID {

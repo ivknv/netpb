@@ -313,8 +313,7 @@ func (r *streamRouter) CleanupChunkSources() {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 
-	for streamID, chunkStream := range r.chunkSources {
-		chunkStream.Close()
+	for streamID := range r.chunkSources {
 		delete(r.chunkSources, streamID)
 	}
 }
@@ -344,11 +343,10 @@ func (r *streamRouter) CleanupStreamReplays() {
 	}
 }
 
-func (r *streamRouter) CloseAndDeleteChunkSource(streamID types.StreamID) {
+func (r *streamRouter) DeleteChunkSource(streamID types.StreamID) {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 
-	r.chunkSources[streamID].Close()
 	delete(r.chunkSources, streamID)
 	delete(r.claimRedirects, streamID)
 

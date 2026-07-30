@@ -387,6 +387,11 @@ func (r *StreamReplay) requestNextChunk() (*database.Chunk, error) {
 		return nil, err
 	}
 
+	if r.lastChunk != nil && r.lastChunk.EndOfStream {
+		r.acceptChunk(nil)
+		return nil, nil
+	}
+
 	for {
 		chunk, err := r.router.RecvChunk(r.streamReplayID)
 		if err != nil {

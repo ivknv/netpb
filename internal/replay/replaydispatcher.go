@@ -180,7 +180,7 @@ func (d *replayDispatcher) DispatchLoop() {
 			}
 
 			if chunk.EndOfStream {
-				d.router.CloseAndDeleteChunkSource(chunk.StreamID)
+				d.router.DeleteChunkSource(chunk.StreamID)
 			}
 		}
 	}
