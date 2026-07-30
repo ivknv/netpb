@@ -178,7 +178,7 @@ func (r *streamRouter) RerouteStream(
 		oldChunkSource := r.getChunkSourceUnsafe(oldStreamID)
 		newChunkSource := r.getOrCreateChunkSourceUnsafe(chunk.StreamID)
 
-		if newChunkSource != nil && newChunkSource.CurrentSequenceNumber() > chunk.SequenceNumber {
+		if newChunkSource != nil && newChunkSource.currentSequenceNumber > chunk.SequenceNumber {
 			// The new stream has already moved further than required, cannot swap
 			return errClaimConflict
 		}
@@ -239,7 +239,7 @@ func (r *streamRouter) SendChunk(chunk database.Chunk) error {
 		defer r.mutex.Unlock()
 
 		chunkSource = r.getOrCreateChunkSourceUnsafe(chunk.StreamID)
-		chunkSource.setCurrentSequenceNumber(chunk.SequenceNumber)
+		chunkSource.currentSequenceNumber = max(chunkSource.currentSequenceNumber, chunk.SequenceNumber)
 	}()
 
 	select {
