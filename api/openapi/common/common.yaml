@@ -13,6 +13,20 @@ components:
       minimum: 1
       example: 3
 
+    ConversationID:
+      description: Conversation ID
+      type: integer
+      format: int64
+      minimum: 1
+      example: 7
+
+    Slot:
+      description: Stream's slot number within a conversation
+      type: integer
+      format: int64
+      minimum: 0
+      example: 0
+
     StreamID:
       description: Stream ID
       type: integer
@@ -74,6 +88,7 @@ components:
             - ReplayCanceled
             - ReplayFailed
             - CannotOpenPlaybook
+            - ConversationNotFound
             - StreamNotFound
             - MessageNotFound
             - ConflictError

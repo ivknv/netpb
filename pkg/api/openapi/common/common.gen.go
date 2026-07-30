@@ -8,6 +8,7 @@ const (
 	BadRequest              ErrorCode = "BadRequest"
 	CannotOpenPlaybook      ErrorCode = "CannotOpenPlaybook"
 	ConflictError           ErrorCode = "ConflictError"
+	ConversationNotFound    ErrorCode = "ConversationNotFound"
 	InvalidPlaybookFilename ErrorCode = "InvalidPlaybookFilename"
 	MessageIsFinalizedError ErrorCode = "MessageIsFinalizedError"
 	MessageMismatch         ErrorCode = "MessageMismatch"
@@ -32,6 +33,8 @@ func (e ErrorCode) Valid() bool {
 	case CannotOpenPlaybook:
 		return true
 	case ConflictError:
+		return true
+	case ConversationNotFound:
 		return true
 	case InvalidPlaybookFilename:
 		return true
@@ -66,6 +69,9 @@ func (e ErrorCode) Valid() bool {
 	}
 }
 
+// ConversationID Conversation ID
+type ConversationID = int64
+
 // Error Object that contains an error code and description
 type Error struct {
 	Code    ErrorCode `json:"code"`
@@ -85,6 +91,9 @@ type PeerName = string
 
 // SessionID Session ID
 type SessionID = int64
+
+// Slot Stream's slot number within a conversation
+type Slot = int64
 
 // StreamID Stream ID
 type StreamID = int64

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
+	commonapi "github.com/ivknv/netpb/pkg/api/openapi/common"
 	recordapi "github.com/ivknv/netpb/pkg/api/openapi/record/client"
 	"github.com/ivknv/netpb/pkg/types"
 )
@@ -12,9 +13,10 @@ import (
 // High-level client keeps track of the stream state during a record
 // session.
 type StreamRecorderClient struct {
-	httpclient *recordapi.ClientWithResponses
-	sessionID  types.RecordSessionID
-	streamID   types.StreamID
+	httpClient     *recordapi.ClientWithResponses
+	sessionID      commonapi.SessionID
+	conversationID commonapi.ConversationID
+	slot           commonapi.Slot
 }
 
 // Begin recording a new message within the current stream. ctx is the
@@ -29,11 +31,12 @@ func (client *StreamRecorderClient) RecordMessage(
 	receiver types.Receiver,
 ) *MessageRecorderClient {
 	msgRecorderClient := MessageRecorderClient{
-		httpclient: client.httpclient,
-		sender:     sender,
-		receiver:   receiver,
-		sessionID:  client.sessionID,
-		streamID:   client.streamID,
+		httpclient:     client.httpClient,
+		sender:         sender,
+		receiver:       receiver,
+		sessionID:      client.sessionID,
+		conversationID: client.conversationID,
+		slot:           client.slot,
 	}
 
 	msgRecorderClient.startUpload(ctx)
@@ -48,10 +51,11 @@ func (client *StreamRecorderClient) RecordMessage(
 //   - [ErrSessionNotFound] if the session is not active.
 //   - [ErrSession] on any other failure.
 func (client *StreamRecorderClient) Finalize(ctx context.Context) error {
-	resp, err := client.httpclient.FinalizeStreamWithResponse(
+	resp, err := client.httpClient.FinalizeStreamWithResponse(
 		ctx,
-		int64(client.sessionID),
-		int64(client.streamID),
+		client.sessionID,
+		client.conversationID,
+		client.slot,
 	)
 	if err != nil {
 		return fmt.Errorf("StreamRecorderClient.Finalize: %w: %w", ErrSession, err)

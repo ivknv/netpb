@@ -44,6 +44,7 @@ func TestPlaybook(t *testing.T) {
 		expectedChunk := Chunk{
 			SequenceNumber: 1,
 			StreamID:       1,
+			Slot:           3,
 			MsgID:          1,
 			ChunkNumber:    0,
 			Sender:         "client",
@@ -101,6 +102,7 @@ func TestPlaybook(t *testing.T) {
 			{
 				SequenceNumber: 1,
 				StreamID:       1,
+				Slot:           0,
 				MsgID:          1,
 				ChunkNumber:    0,
 				Sender:         "client",
@@ -114,6 +116,7 @@ func TestPlaybook(t *testing.T) {
 			{
 				SequenceNumber: 2,
 				StreamID:       1,
+				Slot:           0,
 				MsgID:          1,
 				ChunkNumber:    1,
 				Sender:         "client",
@@ -127,6 +130,7 @@ func TestPlaybook(t *testing.T) {
 			{
 				SequenceNumber: 3,
 				StreamID:       2,
+				Slot:           0,
 				MsgID:          2,
 				ChunkNumber:    0,
 				Sender:         "client",
@@ -140,6 +144,7 @@ func TestPlaybook(t *testing.T) {
 			{
 				SequenceNumber: 4,
 				StreamID:       1,
+				Slot:           0,
 				MsgID:          3,
 				ChunkNumber:    0,
 				Sender:         "server",
@@ -153,6 +158,7 @@ func TestPlaybook(t *testing.T) {
 			{
 				SequenceNumber: 5,
 				StreamID:       2,
+				Slot:           0,
 				MsgID:          2,
 				ChunkNumber:    1,
 				Sender:         "client",
@@ -166,6 +172,7 @@ func TestPlaybook(t *testing.T) {
 			{
 				SequenceNumber: 6,
 				StreamID:       2,
+				Slot:           0,
 				MsgID:          4,
 				ChunkNumber:    0,
 				Sender:         "server",
@@ -179,6 +186,7 @@ func TestPlaybook(t *testing.T) {
 			{
 				SequenceNumber: 7,
 				StreamID:       3,
+				Slot:           0,
 				MsgID:          5,
 				ChunkNumber:    0,
 				Sender:         "client",
@@ -192,6 +200,7 @@ func TestPlaybook(t *testing.T) {
 			{
 				SequenceNumber: 8,
 				StreamID:       3,
+				Slot:           0,
 				MsgID:          5,
 				ChunkNumber:    1,
 				Sender:         "client",
@@ -364,11 +373,11 @@ func TestPlaybook(t *testing.T) {
 func TestFinalizeStream(t *testing.T) {
 	_, tx := mustOpenDB(t)
 	chunks := []Chunk{
-		{SequenceNumber: 1, StreamID: 1, MsgID: 1, ChunkNumber: 0, Sender: "a", Receiver: "b", Data: "1234", HashSoFar: "00000000000000000000000000000000", EndOfMessage: false},
-		{SequenceNumber: 2, StreamID: 1, MsgID: 1, ChunkNumber: 1, Sender: "a", Receiver: "b", Data: "5678", HashSoFar: "00000000000000000000000000000001", EndOfMessage: true},
-		{SequenceNumber: 3, StreamID: 1, MsgID: 2, ChunkNumber: 0, Sender: "b", Receiver: "a", Data: "90ab", HashSoFar: "00000000000000000000000000000002", EndOfMessage: true},
-		{SequenceNumber: 4, StreamID: 2, MsgID: 3, ChunkNumber: 0, Sender: "a", Receiver: "b", Data: "cdef", HashSoFar: "00000000000000000000000000000003", EndOfMessage: true},
-		{SequenceNumber: 5, StreamID: 2, MsgID: 4, ChunkNumber: 0, Sender: "a", Receiver: "b", Data: "cdef", HashSoFar: "00000000000000000000000000000003", EndOfMessage: true},
+		{SequenceNumber: 1, StreamID: 1, Slot: 0, MsgID: 1, ChunkNumber: 0, Sender: "a", Receiver: "b", Data: "1234", HashSoFar: "00000000000000000000000000000000", EndOfMessage: false},
+		{SequenceNumber: 2, StreamID: 1, Slot: 0, MsgID: 1, ChunkNumber: 1, Sender: "a", Receiver: "b", Data: "5678", HashSoFar: "00000000000000000000000000000001", EndOfMessage: true},
+		{SequenceNumber: 3, StreamID: 1, Slot: 0, MsgID: 2, ChunkNumber: 0, Sender: "b", Receiver: "a", Data: "90ab", HashSoFar: "00000000000000000000000000000002", EndOfMessage: true},
+		{SequenceNumber: 4, StreamID: 2, Slot: 0, MsgID: 3, ChunkNumber: 0, Sender: "a", Receiver: "b", Data: "cdef", HashSoFar: "00000000000000000000000000000003", EndOfMessage: true},
+		{SequenceNumber: 5, StreamID: 2, Slot: 0, MsgID: 4, ChunkNumber: 0, Sender: "a", Receiver: "b", Data: "cdef", HashSoFar: "00000000000000000000000000000003", EndOfMessage: true},
 	}
 	for _, c := range chunks {
 		if err := tx.AddChunk(context.Background(), c); err != nil {
@@ -429,10 +438,10 @@ func TestFinalizeStream(t *testing.T) {
 func TestGetMessageLength(t *testing.T) {
 	_, tx := mustOpenDB(t)
 	chunks := []Chunk{
-		{SequenceNumber: 1, StreamID: 1, MsgID: 1, ChunkNumber: 0, Sender: "a", Receiver: "b", Data: "1234", HashSoFar: "00000000000000000000000000000000", EndOfMessage: false},
-		{SequenceNumber: 2, StreamID: 1, MsgID: 1, ChunkNumber: 1, Sender: "a", Receiver: "b", Data: "5678", HashSoFar: "00000000000000000000000000000001", EndOfMessage: true},
-		{SequenceNumber: 3, StreamID: 1, MsgID: 2, ChunkNumber: 0, Sender: "b", Receiver: "a", Data: "90ab", HashSoFar: "00000000000000000000000000000002", EndOfMessage: true},
-		{SequenceNumber: 4, StreamID: 2, MsgID: 3, ChunkNumber: 0, Sender: "a", Receiver: "b", Data: "xy", HashSoFar: "00000000000000000000000000000003", EndOfMessage: true},
+		{SequenceNumber: 1, StreamID: 1, Slot: 0, MsgID: 1, ChunkNumber: 0, Sender: "a", Receiver: "b", Data: "1234", HashSoFar: "00000000000000000000000000000000", EndOfMessage: false},
+		{SequenceNumber: 2, StreamID: 1, Slot: 0, MsgID: 1, ChunkNumber: 1, Sender: "a", Receiver: "b", Data: "5678", HashSoFar: "00000000000000000000000000000001", EndOfMessage: true},
+		{SequenceNumber: 3, StreamID: 1, Slot: 0, MsgID: 2, ChunkNumber: 0, Sender: "b", Receiver: "a", Data: "90ab", HashSoFar: "00000000000000000000000000000002", EndOfMessage: true},
+		{SequenceNumber: 4, StreamID: 2, Slot: 0, MsgID: 3, ChunkNumber: 0, Sender: "a", Receiver: "b", Data: "xy", HashSoFar: "00000000000000000000000000000003", EndOfMessage: true},
 	}
 	for _, c := range chunks {
 		if err := tx.AddChunk(context.Background(), c); err != nil {
@@ -468,11 +477,11 @@ func TestGetMessageLength(t *testing.T) {
 func TestGetMinMessageLength(t *testing.T) {
 	_, tx := mustOpenDB(t)
 	chunks := []Chunk{
-		{SequenceNumber: 1, StreamID: 1, MsgID: 1, ChunkNumber: 0, Sender: "a", Receiver: "b", Data: "1234", HashSoFar: "00000000000000000000000000000000", EndOfMessage: false},
-		{SequenceNumber: 2, StreamID: 1, MsgID: 1, ChunkNumber: 1, Sender: "a", Receiver: "b", Data: "5678", HashSoFar: "00000000000000000000000000000001", EndOfMessage: true},
-		{SequenceNumber: 3, StreamID: 2, MsgID: 2, ChunkNumber: 0, Sender: "a", Receiver: "b", Data: "abcd", HashSoFar: "00000000000000000000000000000002", EndOfMessage: true},
-		{SequenceNumber: 4, StreamID: 3, MsgID: 3, ChunkNumber: 0, Sender: "a", Receiver: "b", Data: "xy", HashSoFar: "00000000000000000000000000000003", EndOfMessage: true},
-		{SequenceNumber: 5, StreamID: 4, MsgID: 4, ChunkNumber: 0, Sender: "b", Receiver: "a", Data: "zz", HashSoFar: "00000000000000000000000000000004", EndOfMessage: true},
+		{SequenceNumber: 1, StreamID: 1, Slot: 0, MsgID: 1, ChunkNumber: 0, Sender: "a", Receiver: "b", Data: "1234", HashSoFar: "00000000000000000000000000000000", EndOfMessage: false},
+		{SequenceNumber: 2, StreamID: 1, Slot: 0, MsgID: 1, ChunkNumber: 1, Sender: "a", Receiver: "b", Data: "5678", HashSoFar: "00000000000000000000000000000001", EndOfMessage: true},
+		{SequenceNumber: 3, StreamID: 2, Slot: 0, MsgID: 2, ChunkNumber: 0, Sender: "a", Receiver: "b", Data: "abcd", HashSoFar: "00000000000000000000000000000002", EndOfMessage: true},
+		{SequenceNumber: 4, StreamID: 3, Slot: 0, MsgID: 3, ChunkNumber: 0, Sender: "a", Receiver: "b", Data: "xy", HashSoFar: "00000000000000000000000000000003", EndOfMessage: true},
+		{SequenceNumber: 5, StreamID: 4, Slot: 0, MsgID: 4, ChunkNumber: 0, Sender: "b", Receiver: "a", Data: "zz", HashSoFar: "00000000000000000000000000000004", EndOfMessage: true},
 	}
 	for _, c := range chunks {
 		if err := tx.AddChunk(context.Background(), c); err != nil {

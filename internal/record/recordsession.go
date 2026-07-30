@@ -6,9 +6,8 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/ivknv/netpb/internal/common"
-	"github.com/ivknv/netpb/pkg/types"
 	"github.com/ivknv/netpb/pkg/database"
+	"github.com/ivknv/netpb/pkg/types"
 )
 
 // [RecordSession] manages a single recording session. All recorded data is
@@ -26,10 +25,10 @@ type RecordSession struct {
 	tx                 *database.PlaybookTx
 	lastSequenceNumber types.SequenceNumber
 	lastMsgID          atomic.Int64
-	lastStreamID       atomic.Int64
+	lastConversationID atomic.Int64
 	chunkSize          int
 
-	streams map[types.StreamID]*Stream
+	conversations map[types.ConversationID]*RecordedConversation
 }
 
 // OpenRecordSession creates a new recording session backed by a SQLite
@@ -61,40 +60,40 @@ func OpenRecordSession(ctx context.Context, dbPath string, chunkSize int) (*Reco
 	}
 
 	return &RecordSession{
-		ctx:       ctx,
-		playbook:  db,
-		tx:        tx,
-		chunkSize: chunkSize,
-		streams:   make(map[types.StreamID]*Stream),
+		ctx:           ctx,
+		playbook:      db,
+		tx:            tx,
+		chunkSize:     chunkSize,
+		conversations: make(map[types.ConversationID]*RecordedConversation),
 	}, nil
 }
 
-// Start recording a new stream. Returns a [Stream] instance, which allows
-// recording individual messages.
-func (s *RecordSession) StartNewStream() *Stream {
-	streamID := s.allocateNewStreamID()
-	stream := Stream{
-		id:        streamID,
+// Start recording a new conversation. Returns a [RecordedConversation]
+// instance, which allows recording conversation's streams.
+func (s *RecordSession) StartNewConversation() *RecordedConversation {
+	conversationID := s.allocateNewConversationID()
+	conversation := RecordedConversation{
+		id:        conversationID,
 		chunkSize: s.chunkSize,
 		session:   s,
-		hasher:    common.NewChunkHasher(),
+		slots:     make(map[types.Slot]*RecordedStream),
 	}
 
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
-	s.streams[streamID] = &stream
+	s.conversations[conversationID] = &conversation
 
-	return &stream
+	return &conversation
 }
 
-// Get an instance of [Stream] for the given stream ID. If the
-// instance is not found, returns nil.
-func (s *RecordSession) GetStream(streamID types.StreamID) *Stream {
+// Get an instance of [RecordedConversation] for the given conversation ID. If
+// the instance is not found, returns nil.
+func (s *RecordSession) GetConversation(conversationID types.ConversationID) *RecordedConversation {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
-	return s.streams[streamID]
+	return s.conversations[conversationID]
 }
 
 // Persists all recorded data to the database atomically. The session must not
@@ -106,8 +105,8 @@ func (s *RecordSession) Commit() error {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
-	if len(s.streams) != 0 {
-		return fmt.Errorf("cannot save playbook: %w", ErrUnfinishedStreams)
+	if len(s.conversations) != 0 {
+		return fmt.Errorf("cannot save playbook: %w", ErrUnfinishedConversations)
 	}
 
 	if err := s.tx.Commit(); err != nil {
@@ -129,12 +128,12 @@ func (s *RecordSession) Rollback() error {
 
 	var firstErr error
 
-	for streamID, stream := range s.streams {
-		if err := stream.Close(); err != nil && firstErr == nil {
+	for conversationID, conversation := range s.conversations {
+		if err := conversation.Close(); err != nil && firstErr == nil {
 			firstErr = err
 		}
 
-		delete(s.streams, streamID)
+		delete(s.conversations, conversationID)
 	}
 
 	if err := s.tx.Rollback(); err != nil && firstErr == nil {
@@ -148,17 +147,20 @@ func (s *RecordSession) Rollback() error {
 	return firstErr
 }
 
-func (s *RecordSession) allocateNewStreamID() types.StreamID {
-	return types.StreamID(s.lastStreamID.Add(1))
+func (s *RecordSession) allocateNewConversationID() types.ConversationID {
+	return types.ConversationID(s.lastConversationID.Add(1))
 }
 
 func (s *RecordSession) allocateNewMsgID() types.MessageID {
 	return types.MessageID(s.lastMsgID.Add(1))
 }
 
-func (s *RecordSession) finalizeStream(stream *Stream) error {
+func (s *RecordSession) finalizeStream(stream *RecordedStream) error {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
+
+	stream.conversation.mutex.Lock()
+	defer stream.conversation.mutex.Unlock()
 
 	stream.mutex.Lock()
 	defer stream.mutex.Unlock()
@@ -172,9 +174,31 @@ func (s *RecordSession) finalizeStream(stream *Stream) error {
 	}
 
 	stream.finalized = true
-	delete(s.streams, stream.id)
 
 	return nil
+}
+
+func (s *RecordSession) finalizeConversation(conversation *RecordedConversation) error {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	conversation.mutex.Lock()
+	defer conversation.mutex.Unlock()
+
+	for _, stream := range conversation.slots {
+		if !stream.IsFinalized() {
+			return fmt.Errorf("cannot finalize conversation: %w", ErrUnfinishedStreams)
+		}
+	}
+
+	if err := s.tx.FinalizeConversation(s.ctx, conversation.id); err != nil {
+		return err
+	}
+
+	conversation.finalized = true
+	delete(s.conversations, conversation.id)
+
+	return conversation.closeUnsafe()
 }
 
 func (s *RecordSession) writeChunk(chunk database.Chunk) error {

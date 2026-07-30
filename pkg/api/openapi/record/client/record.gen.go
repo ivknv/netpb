@@ -16,16 +16,16 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// StartConversationResponse Response object for the startConversation operation
+type StartConversationResponse struct {
+	// ConversationId Conversation ID
+	ConversationId externalRef0.ConversationID `json:"conversation_id"`
+}
+
 // StartRecordSessionResponse Response object for the startRecordSession operation
 type StartRecordSessionResponse struct {
 	// SessionId Session ID
 	SessionId externalRef0.SessionID `json:"session_id"`
-}
-
-// StartStreamResponse Response object for the startStream operation
-type StartStreamResponse struct {
-	// StreamId Stream ID
-	StreamId externalRef0.StreamID `json:"stream_id"`
 }
 
 // RecordMessageParams defines parameters for RecordMessage.
@@ -124,17 +124,23 @@ type ClientInterface interface {
 	// CancelRecordSession request
 	CancelRecordSession(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// FinalizeConversation request
+	FinalizeConversation(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// FinalizeStream request
+	FinalizeStream(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, slot externalRef0.Slot, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RecordMessageWithBody request with any body
+	RecordMessageWithBody(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, slot externalRef0.Slot, params *RecordMessageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// StartStream request
+	StartStream(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, slot externalRef0.Slot, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// SavePlaybook request
 	SavePlaybook(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// StartStream request
-	StartStream(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// FinalizeStream request
-	FinalizeStream(ctx context.Context, sessionId externalRef0.SessionID, streamId externalRef0.StreamID, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// RecordMessageWithBody request with any body
-	RecordMessageWithBody(ctx context.Context, sessionId externalRef0.SessionID, streamId externalRef0.StreamID, params *RecordMessageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// StartConversation request
+	StartConversation(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// StartRecordSession request
 	StartRecordSession(ctx context.Context, params *StartRecordSessionParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -142,6 +148,54 @@ type ClientInterface interface {
 
 func (c *Client) CancelRecordSession(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCancelRecordSessionRequest(c.Server, sessionId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) FinalizeConversation(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewFinalizeConversationRequest(c.Server, sessionId, conversationId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) FinalizeStream(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, slot externalRef0.Slot, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewFinalizeStreamRequest(c.Server, sessionId, conversationId, slot)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RecordMessageWithBody(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, slot externalRef0.Slot, params *RecordMessageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRecordMessageRequestWithBody(c.Server, sessionId, conversationId, slot, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) StartStream(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, slot externalRef0.Slot, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewStartStreamRequest(c.Server, sessionId, conversationId, slot)
 	if err != nil {
 		return nil, err
 	}
@@ -164,32 +218,8 @@ func (c *Client) SavePlaybook(ctx context.Context, sessionId externalRef0.Sessio
 	return c.Client.Do(req)
 }
 
-func (c *Client) StartStream(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewStartStreamRequest(c.Server, sessionId)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) FinalizeStream(ctx context.Context, sessionId externalRef0.SessionID, streamId externalRef0.StreamID, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewFinalizeStreamRequest(c.Server, sessionId, streamId)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) RecordMessageWithBody(ctx context.Context, sessionId externalRef0.SessionID, streamId externalRef0.StreamID, params *RecordMessageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewRecordMessageRequestWithBody(c.Server, sessionId, streamId, params, contentType, body)
+func (c *Client) StartConversation(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewStartConversationRequest(c.Server, sessionId)
 	if err != nil {
 		return nil, err
 	}
@@ -246,8 +276,8 @@ func NewCancelRecordSessionRequest(server string, sessionId externalRef0.Session
 	return req, nil
 }
 
-// NewSavePlaybookRequest generates requests for SavePlaybook
-func NewSavePlaybookRequest(server string, sessionId externalRef0.SessionID) (*http.Request, error) {
+// NewFinalizeConversationRequest generates requests for FinalizeConversation
+func NewFinalizeConversationRequest(server string, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -257,36 +287,9 @@ func NewSavePlaybookRequest(server string, sessionId externalRef0.SessionID) (*h
 		return nil, err
 	}
 
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
+	var pathParam1 string
 
-	operationPath := fmt.Sprintf("/record/sessions/%s/save", pathParam0)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewStartStreamRequest generates requests for StartStream
-func NewStartStreamRequest(server string, sessionId externalRef0.SessionID) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "session_id", sessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "conversation_id", conversationId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
 	if err != nil {
 		return nil, err
 	}
@@ -296,7 +299,7 @@ func NewStartStreamRequest(server string, sessionId externalRef0.SessionID) (*ht
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/record/sessions/%s/start-stream", pathParam0)
+	operationPath := fmt.Sprintf("/record/sessions/%s/conversations/%s/finalize", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -315,7 +318,7 @@ func NewStartStreamRequest(server string, sessionId externalRef0.SessionID) (*ht
 }
 
 // NewFinalizeStreamRequest generates requests for FinalizeStream
-func NewFinalizeStreamRequest(server string, sessionId externalRef0.SessionID, streamId externalRef0.StreamID) (*http.Request, error) {
+func NewFinalizeStreamRequest(server string, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, slot externalRef0.Slot) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -327,7 +330,14 @@ func NewFinalizeStreamRequest(server string, sessionId externalRef0.SessionID, s
 
 	var pathParam1 string
 
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "stream_id", streamId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "conversation_id", conversationId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "slot", slot, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
 	if err != nil {
 		return nil, err
 	}
@@ -337,7 +347,7 @@ func NewFinalizeStreamRequest(server string, sessionId externalRef0.SessionID, s
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/record/sessions/%s/streams/%s/finalize", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/record/sessions/%s/conversations/%s/streams/%s/finalize", pathParam0, pathParam1, pathParam2)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -356,7 +366,7 @@ func NewFinalizeStreamRequest(server string, sessionId externalRef0.SessionID, s
 }
 
 // NewRecordMessageRequestWithBody generates requests for RecordMessage with any type of body
-func NewRecordMessageRequestWithBody(server string, sessionId externalRef0.SessionID, streamId externalRef0.StreamID, params *RecordMessageParams, contentType string, body io.Reader) (*http.Request, error) {
+func NewRecordMessageRequestWithBody(server string, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, slot externalRef0.Slot, params *RecordMessageParams, contentType string, body io.Reader) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -368,7 +378,14 @@ func NewRecordMessageRequestWithBody(server string, sessionId externalRef0.Sessi
 
 	var pathParam1 string
 
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "stream_id", streamId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "conversation_id", conversationId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "slot", slot, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
 	if err != nil {
 		return nil, err
 	}
@@ -378,7 +395,7 @@ func NewRecordMessageRequestWithBody(server string, sessionId externalRef0.Sessi
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/record/sessions/%s/streams/%s/record-message", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/record/sessions/%s/conversations/%s/streams/%s/record-message", pathParam0, pathParam1, pathParam2)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -425,6 +442,122 @@ func NewRecordMessageRequestWithBody(server string, sessionId externalRef0.Sessi
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewStartStreamRequest generates requests for StartStream
+func NewStartStreamRequest(server string, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, slot externalRef0.Slot) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "session_id", sessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "conversation_id", conversationId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "slot", slot, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/record/sessions/%s/conversations/%s/streams/%s/start", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewSavePlaybookRequest generates requests for SavePlaybook
+func NewSavePlaybookRequest(server string, sessionId externalRef0.SessionID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "session_id", sessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/record/sessions/%s/save", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewStartConversationRequest generates requests for StartConversation
+func NewStartConversationRequest(server string, sessionId externalRef0.SessionID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "session_id", sessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/record/sessions/%s/start-conversation", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
 
 	return req, nil
 }
@@ -537,17 +670,23 @@ type ClientWithResponsesInterface interface {
 	// CancelRecordSessionWithResponse request
 	CancelRecordSessionWithResponse(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*CancelRecordSessionResp, error)
 
+	// FinalizeConversationWithResponse request
+	FinalizeConversationWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, reqEditors ...RequestEditorFn) (*FinalizeConversationResp, error)
+
+	// FinalizeStreamWithResponse request
+	FinalizeStreamWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, slot externalRef0.Slot, reqEditors ...RequestEditorFn) (*FinalizeStreamResp, error)
+
+	// RecordMessageWithBodyWithResponse request with any body
+	RecordMessageWithBodyWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, slot externalRef0.Slot, params *RecordMessageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RecordMessageResp, error)
+
+	// StartStreamWithResponse request
+	StartStreamWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, slot externalRef0.Slot, reqEditors ...RequestEditorFn) (*StartStreamResp, error)
+
 	// SavePlaybookWithResponse request
 	SavePlaybookWithResponse(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*SavePlaybookResp, error)
 
-	// StartStreamWithResponse request
-	StartStreamWithResponse(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*StartStreamResp, error)
-
-	// FinalizeStreamWithResponse request
-	FinalizeStreamWithResponse(ctx context.Context, sessionId externalRef0.SessionID, streamId externalRef0.StreamID, reqEditors ...RequestEditorFn) (*FinalizeStreamResp, error)
-
-	// RecordMessageWithBodyWithResponse request with any body
-	RecordMessageWithBodyWithResponse(ctx context.Context, sessionId externalRef0.SessionID, streamId externalRef0.StreamID, params *RecordMessageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RecordMessageResp, error)
+	// StartConversationWithResponse request
+	StartConversationWithResponse(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*StartConversationResp, error)
 
 	// StartRecordSessionWithResponse request
 	StartRecordSessionWithResponse(ctx context.Context, params *StartRecordSessionParams, reqEditors ...RequestEditorFn) (*StartRecordSessionResp, error)
@@ -585,7 +724,7 @@ func (r CancelRecordSessionResp) ContentType() string {
 	return ""
 }
 
-type SavePlaybookResp struct {
+type FinalizeConversationResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON400      *externalRef0.Error
@@ -594,7 +733,7 @@ type SavePlaybookResp struct {
 }
 
 // Status returns HTTPResponse.Status
-func (r SavePlaybookResp) Status() string {
+func (r FinalizeConversationResp) Status() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Status
 	}
@@ -602,7 +741,7 @@ func (r SavePlaybookResp) Status() string {
 }
 
 // StatusCode returns HTTPResponse.StatusCode
-func (r SavePlaybookResp) StatusCode() int {
+func (r FinalizeConversationResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -610,40 +749,7 @@ func (r SavePlaybookResp) StatusCode() int {
 }
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r SavePlaybookResp) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
-type StartStreamResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON201      *StartStreamResponse
-	JSON400      *externalRef0.Error
-	JSON404      *externalRef0.Error
-	JSON409      *externalRef0.Error
-}
-
-// Status returns HTTPResponse.Status
-func (r StartStreamResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r StartStreamResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r StartStreamResp) ContentType() string {
+func (r FinalizeConversationResp) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -714,6 +820,103 @@ func (r RecordMessageResp) ContentType() string {
 	return ""
 }
 
+type StartStreamResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON400      *externalRef0.Error
+	JSON404      *externalRef0.Error
+	JSON409      *externalRef0.Error
+}
+
+// Status returns HTTPResponse.Status
+func (r StartStreamResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r StartStreamResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r StartStreamResp) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type SavePlaybookResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON400      *externalRef0.Error
+	JSON404      *externalRef0.Error
+	JSON409      *externalRef0.Error
+}
+
+// Status returns HTTPResponse.Status
+func (r SavePlaybookResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SavePlaybookResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SavePlaybookResp) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type StartConversationResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *StartConversationResponse
+	JSON400      *externalRef0.Error
+	JSON404      *externalRef0.Error
+	JSON409      *externalRef0.Error
+}
+
+// Status returns HTTPResponse.Status
+func (r StartConversationResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r StartConversationResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r StartConversationResp) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type StartRecordSessionResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -754,6 +957,42 @@ func (c *ClientWithResponses) CancelRecordSessionWithResponse(ctx context.Contex
 	return ParseCancelRecordSessionResp(rsp)
 }
 
+// FinalizeConversationWithResponse request returning *FinalizeConversationResp
+func (c *ClientWithResponses) FinalizeConversationWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, reqEditors ...RequestEditorFn) (*FinalizeConversationResp, error) {
+	rsp, err := c.FinalizeConversation(ctx, sessionId, conversationId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseFinalizeConversationResp(rsp)
+}
+
+// FinalizeStreamWithResponse request returning *FinalizeStreamResp
+func (c *ClientWithResponses) FinalizeStreamWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, slot externalRef0.Slot, reqEditors ...RequestEditorFn) (*FinalizeStreamResp, error) {
+	rsp, err := c.FinalizeStream(ctx, sessionId, conversationId, slot, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseFinalizeStreamResp(rsp)
+}
+
+// RecordMessageWithBodyWithResponse request with arbitrary body returning *RecordMessageResp
+func (c *ClientWithResponses) RecordMessageWithBodyWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, slot externalRef0.Slot, params *RecordMessageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RecordMessageResp, error) {
+	rsp, err := c.RecordMessageWithBody(ctx, sessionId, conversationId, slot, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRecordMessageResp(rsp)
+}
+
+// StartStreamWithResponse request returning *StartStreamResp
+func (c *ClientWithResponses) StartStreamWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, slot externalRef0.Slot, reqEditors ...RequestEditorFn) (*StartStreamResp, error) {
+	rsp, err := c.StartStream(ctx, sessionId, conversationId, slot, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseStartStreamResp(rsp)
+}
+
 // SavePlaybookWithResponse request returning *SavePlaybookResp
 func (c *ClientWithResponses) SavePlaybookWithResponse(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*SavePlaybookResp, error) {
 	rsp, err := c.SavePlaybook(ctx, sessionId, reqEditors...)
@@ -763,31 +1002,13 @@ func (c *ClientWithResponses) SavePlaybookWithResponse(ctx context.Context, sess
 	return ParseSavePlaybookResp(rsp)
 }
 
-// StartStreamWithResponse request returning *StartStreamResp
-func (c *ClientWithResponses) StartStreamWithResponse(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*StartStreamResp, error) {
-	rsp, err := c.StartStream(ctx, sessionId, reqEditors...)
+// StartConversationWithResponse request returning *StartConversationResp
+func (c *ClientWithResponses) StartConversationWithResponse(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*StartConversationResp, error) {
+	rsp, err := c.StartConversation(ctx, sessionId, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
-	return ParseStartStreamResp(rsp)
-}
-
-// FinalizeStreamWithResponse request returning *FinalizeStreamResp
-func (c *ClientWithResponses) FinalizeStreamWithResponse(ctx context.Context, sessionId externalRef0.SessionID, streamId externalRef0.StreamID, reqEditors ...RequestEditorFn) (*FinalizeStreamResp, error) {
-	rsp, err := c.FinalizeStream(ctx, sessionId, streamId, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseFinalizeStreamResp(rsp)
-}
-
-// RecordMessageWithBodyWithResponse request with arbitrary body returning *RecordMessageResp
-func (c *ClientWithResponses) RecordMessageWithBodyWithResponse(ctx context.Context, sessionId externalRef0.SessionID, streamId externalRef0.StreamID, params *RecordMessageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RecordMessageResp, error) {
-	rsp, err := c.RecordMessageWithBody(ctx, sessionId, streamId, params, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseRecordMessageResp(rsp)
+	return ParseStartConversationResp(rsp)
 }
 
 // StartRecordSessionWithResponse request returning *StartRecordSessionResp
@@ -839,67 +1060,20 @@ func ParseCancelRecordSessionResp(rsp *http.Response) (*CancelRecordSessionResp,
 	return response, nil
 }
 
-// ParseSavePlaybookResp parses an HTTP response from a SavePlaybookWithResponse call
-func ParseSavePlaybookResp(rsp *http.Response) (*SavePlaybookResp, error) {
+// ParseFinalizeConversationResp parses an HTTP response from a FinalizeConversationWithResponse call
+func ParseFinalizeConversationResp(rsp *http.Response) (*FinalizeConversationResp, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
 	defer func() { _ = rsp.Body.Close() }()
 	if err != nil {
 		return nil, err
 	}
 
-	response := &SavePlaybookResp{
+	response := &FinalizeConversationResp{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}
 
 	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest externalRef0.Error
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest externalRef0.Error
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest externalRef0.Error
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON409 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseStartStreamResp parses an HTTP response from a StartStreamWithResponse call
-func ParseStartStreamResp(rsp *http.Response) (*StartStreamResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &StartStreamResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
-		var dest StartStreamResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON201 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
 		var dest externalRef0.Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -980,6 +1154,133 @@ func ParseRecordMessageResp(rsp *http.Response) (*RecordMessageResp, error) {
 	}
 
 	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest externalRef0.Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest externalRef0.Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest externalRef0.Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseStartStreamResp parses an HTTP response from a StartStreamWithResponse call
+func ParseStartStreamResp(rsp *http.Response) (*StartStreamResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &StartStreamResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest externalRef0.Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest externalRef0.Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest externalRef0.Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseSavePlaybookResp parses an HTTP response from a SavePlaybookWithResponse call
+func ParseSavePlaybookResp(rsp *http.Response) (*SavePlaybookResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SavePlaybookResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest externalRef0.Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest externalRef0.Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest externalRef0.Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseStartConversationResp parses an HTTP response from a StartConversationWithResponse call
+func ParseStartConversationResp(rsp *http.Response) (*StartConversationResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &StartConversationResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest StartConversationResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
 		var dest externalRef0.Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {

@@ -5,16 +5,18 @@ import (
 	"sync"
 
 	"github.com/ivknv/netpb/internal/common"
-	"github.com/ivknv/netpb/pkg/types"
 	"github.com/ivknv/netpb/pkg/database"
+	"github.com/ivknv/netpb/pkg/types"
 )
 
 // Provides an interface to record messages as part of the stream.
-type Stream struct {
+type RecordedStream struct {
 	id        types.StreamID
 	chunkSize int
 
 	session *RecordSession
+	conversation *RecordedConversation
+	slot types.Slot
 
 	mutex         sync.Mutex
 	currentWriter *MessageWriter
@@ -23,14 +25,27 @@ type Stream struct {
 	finalized bool
 }
 
-// Returns the stream ID.
-func (s *Stream) ID() types.StreamID {
+// ID returns the stream ID.
+func (s *RecordedStream) ID() types.StreamID {
 	return s.id
+}
+
+// Slot returns the stream's slot number.
+func (s *RecordedStream) Slot() types.Slot {
+	return s.slot
+}
+
+// IsFinalized returns true, if the stream has been finalized, returns false otherwise.
+func (s *RecordedStream) IsFinalized() bool {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	return s.finalized
 }
 
 // Starts recording a new message. If there's an unfinished message, will fail with
 // [ErrUnfinishedMessage].
-func (s *Stream) StartNewMessage(sender types.Sender, receiver types.Receiver) (*MessageWriter, error) {
+func (s *RecordedStream) StartNewMessage(sender types.Sender, receiver types.Receiver) (*MessageWriter, error) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
@@ -49,6 +64,7 @@ func (s *Stream) StartNewMessage(sender types.Sender, receiver types.Receiver) (
 		s.hasher,
 		MessageHeaders{
 			StreamID: s.id,
+			Slot:     s.slot,
 			MsgID:    msgID,
 			Sender:   sender,
 			Receiver: receiver,
@@ -62,7 +78,7 @@ func (s *Stream) StartNewMessage(sender types.Sender, receiver types.Receiver) (
 }
 
 // Close the current writer if it's still active
-func (s *Stream) Close() error {
+func (s *RecordedStream) Close() error {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
@@ -77,12 +93,12 @@ func (s *Stream) Close() error {
 // longer be accessed.
 //
 // If there's an unfinished message, will fail with [ErrUnfinishedMessage].
-func (s *Stream) Finalize() error {
+func (s *RecordedStream) Finalize() error {
 	return s.session.finalizeStream(s)
 }
 
 type streamMessageWriterOutput struct {
-	stream *Stream
+	stream *RecordedStream
 }
 
 func (o *streamMessageWriterOutput) WriteChunk(chunk database.Chunk) error {

@@ -9,6 +9,12 @@ type ReplaySessionID int64
 // Stream ID
 type StreamID int64
 
+// Conversation ID
+type ConversationID int64
+
+// Stream's slot number within a conversation
+type Slot int64
+
 // Stream replay ID, used during replay, does not directly correspond to [StreamID]
 type StreamReplayID int64
 

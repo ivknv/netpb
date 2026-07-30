@@ -7,8 +7,8 @@ import (
 	"sync"
 
 	"github.com/ivknv/netpb/pkg/client"
-	"github.com/ivknv/netpb/pkg/types"
 	"github.com/ivknv/netpb/pkg/database"
+	"github.com/ivknv/netpb/pkg/types"
 )
 
 // A netpb record agent implementation that simply records input chunks. This
@@ -23,7 +23,8 @@ type LoopbackRecordAgent struct {
 	wg    sync.WaitGroup
 
 	recordClient  *client.RecordClient
-	streams map[types.StreamID]*streamRecordingHandle
+	streams       map[types.StreamID]*streamRecordingHandle
+	conversations map[types.ConversationID]*conversationRecordingHandle
 }
 
 // Creates a new [LoopbackRecordAgent] instance that will use the provided
@@ -36,7 +37,8 @@ func NewLoopbackRecordAgent(recordClient *client.RecordClient, sessionID types.R
 		sessionCtx:    sessionCtx,
 		cancel:        cancel,
 		recordClient:  recordClient,
-		streams: make(map[types.StreamID]*streamRecordingHandle),
+		streams:       make(map[types.StreamID]*streamRecordingHandle),
+		conversations: make(map[types.ConversationID]*conversationRecordingHandle),
 	}
 }
 
@@ -59,7 +61,8 @@ func NewLoopbackRecordAgent(recordClient *client.RecordClient, sessionID types.R
 //     and reported.
 //   - [base.ErrSession] in other cases.
 func (agent *LoopbackRecordAgent) Step(ctx context.Context, chunk database.Chunk) error {
-	stream := agent.getOrMakeStream(chunk.StreamID)
+	conversation := agent.getOrMakeConversation(types.ConversationID(chunk.StreamID))
+	stream := conversation.getOrMakeStream(chunk.Slot)
 
 	select {
 	case stream.inputCh <- chunk:
@@ -99,38 +102,93 @@ func (agent *LoopbackRecordAgent) Close() {
 	agent.wg.Wait()
 }
 
-func (agent *LoopbackRecordAgent) getOrMakeStream(streamID types.StreamID) *streamRecordingHandle {
+func (agent *LoopbackRecordAgent) getOrMakeConversation(conversationID types.ConversationID) *conversationRecordingHandle {
 	agent.mutex.Lock()
 	defer agent.mutex.Unlock()
 
-	stream, ok := agent.streams[streamID]
+	conversation, ok := agent.conversations[conversationID]
 	if !ok {
-		stream = &streamRecordingHandle{
-			id:      streamID,
+		conversation = &conversationRecordingHandle{
+			id:      conversationID,
 			agent:   agent,
-			inputCh: make(chan database.Chunk),
-			ackCh:   make(chan struct{}),
+			streams: make(map[types.Slot]*streamRecordingHandle),
 		}
 
-		agent.streams[streamID] = stream
-		agent.wg.Go(stream.mainloop)
+		agent.conversations[conversationID] = conversation
+	}
+
+	return conversation
+}
+
+func (agent *LoopbackRecordAgent) deleteConversation(conversationID types.ConversationID) {
+	agent.mutex.Lock()
+	defer agent.mutex.Unlock()
+
+	delete(agent.conversations, conversationID)
+}
+
+type conversationRecordingHandle struct {
+	id    types.ConversationID
+	agent *LoopbackRecordAgent
+
+	mutex   sync.Mutex
+	client  *client.ConversationRecorderClient
+	streams map[types.Slot]*streamRecordingHandle
+}
+
+func (h *conversationRecordingHandle) getConversationClient(ctx context.Context) (*client.ConversationRecorderClient, error) {
+	h.mutex.Lock()
+	defer h.mutex.Unlock()
+
+	if h.client != nil {
+		return h.client, nil
+	}
+
+	conversationClient, err := h.agent.recordClient.StartNewConversation(ctx, h.agent.sessionID)
+	if err != nil {
+		return nil, err
+	}
+
+	h.client = conversationClient
+	return conversationClient, nil
+}
+
+func (h *conversationRecordingHandle) getOrMakeStream(slot types.Slot) *streamRecordingHandle {
+	h.mutex.Lock()
+	defer h.mutex.Unlock()
+
+	stream, ok := h.streams[slot]
+	if !ok {
+		stream = &streamRecordingHandle{
+			conversationID:     h.id,
+			slot:               slot,
+			conversationHandle: h,
+			agent:              h.agent,
+			inputCh:            make(chan database.Chunk),
+			ackCh:              make(chan struct{}),
+		}
+
+		h.streams[slot] = stream
+		h.agent.wg.Go(stream.mainloop)
 	}
 
 	return stream
 }
 
-func (agent *LoopbackRecordAgent) deleteStream(streamID types.StreamID) {
-	agent.mutex.Lock()
-	defer agent.mutex.Unlock()
+func (h *conversationRecordingHandle) deleteStream(slot types.Slot) {
+	h.mutex.Lock()
+	defer h.mutex.Unlock()
 
-	delete(agent.streams, streamID)
+	delete(h.streams, slot)
 }
 
 type streamRecordingHandle struct {
-	id      types.StreamID
-	agent   *LoopbackRecordAgent
-	inputCh chan database.Chunk
-	ackCh   chan struct{}
+	conversationID     types.ConversationID
+	slot               types.Slot
+	conversationHandle *conversationRecordingHandle
+	agent              *LoopbackRecordAgent
+	inputCh            chan database.Chunk
+	ackCh              chan struct{}
 }
 
 func (c *streamRecordingHandle) mainloop() {
@@ -149,15 +207,25 @@ func (c *streamRecordingHandle) mainloop() {
 			_ = msgClient.Close()
 		}
 	}()
-
 	cancel := func(chunk *database.Chunk, err error) {
+		var sequenceNumber types.SequenceNumber
+		if chunk != nil {
+			sequenceNumber = chunk.SequenceNumber
+		}
+
 		c.agent.cancel(
 			fmt.Errorf(
 				"LoopbackRecordAgent (SequenceNumber=%d): %w",
-				chunk.SequenceNumber,
+				sequenceNumber,
 				err,
 			),
 		)
+	}
+
+	conversationClient, err := c.conversationHandle.getConversationClient(c.agent.sessionCtx)
+	if err != nil {
+		cancel(nil, err)
+		return
 	}
 
 	for {
@@ -172,10 +240,7 @@ func (c *streamRecordingHandle) mainloop() {
 				}
 
 				var err error
-				streamClient, err = c.agent.recordClient.StartNewStream(
-					c.agent.sessionCtx,
-					c.agent.sessionID,
-				)
+				streamClient, err = conversationClient.StartNewStream(c.agent.sessionCtx, c.slot)
 				if err != nil {
 					cancel(&chunk, err)
 					return
@@ -226,11 +291,18 @@ func (c *streamRecordingHandle) mainloop() {
 
 				streamClient = nil
 
-				// Delete the stream early on to avoid a potential
-				// deadlock in [LoopbackRecordAgent.Step]. This can only
-				// happen when input chunks are invalid (same stream
-				// started multiple times).
-				c.agent.deleteStream(c.id)
+				// Delete the stream early on to avoid a potential deadlock in
+				// [LoopbackRecordAgent.Step]. This can only happen when input
+				// chunks are invalid (same stream started multiple times).
+				c.conversationHandle.deleteStream(c.slot)
+			}
+
+			if chunk.EndOfConversation {
+				c.agent.deleteConversation(c.conversationID)
+				if err := conversationClient.Finalize(c.agent.sessionCtx); err != nil {
+					cancel(&chunk, err)
+					return
+				}
 			}
 
 			select {

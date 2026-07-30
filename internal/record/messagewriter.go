@@ -103,6 +103,7 @@ func (w *MessageWriter) flush(buf []byte, endOfMsg bool) error {
 
 	chunk := database.Chunk{
 		StreamID:     w.msgHeaders.StreamID,
+		Slot:         w.msgHeaders.Slot,
 		MsgID:        w.msgHeaders.MsgID,
 		ChunkNumber:  chunkNumber,
 		Sender:       w.msgHeaders.Sender,

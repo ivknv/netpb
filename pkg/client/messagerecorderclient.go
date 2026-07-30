@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	commonapi "github.com/ivknv/netpb/pkg/api/openapi/common"
 	recordapi "github.com/ivknv/netpb/pkg/api/openapi/record/client"
 	"github.com/ivknv/netpb/pkg/types"
 )
@@ -17,15 +18,16 @@ import (
 // High-level client for recording invidividual messages within a stream.
 // Implements an [io.Writer]-like interface.
 type MessageRecorderClient struct {
-	ctx        context.Context
-	pipeWriter *io.PipeWriter
-	result     atomic.Pointer[recordMessageResult]
-	wg         sync.WaitGroup
-	httpclient *recordapi.ClientWithResponses
-	sessionID  types.RecordSessionID
-	streamID   types.StreamID
-	sender     types.Sender
-	receiver   types.Receiver
+	ctx            context.Context
+	pipeWriter     *io.PipeWriter
+	result         atomic.Pointer[recordMessageResult]
+	wg             sync.WaitGroup
+	httpclient     *recordapi.ClientWithResponses
+	sessionID      commonapi.SessionID
+	conversationID commonapi.ConversationID
+	slot           commonapi.Slot
+	sender         types.Sender
+	receiver       types.Receiver
 }
 
 func (client *MessageRecorderClient) startUpload(ctx context.Context) {
@@ -48,9 +50,13 @@ func (client *MessageRecorderClient) startUpload(ctx context.Context) {
 
 		resp, err := client.httpclient.RecordMessageWithBodyWithResponse(
 			ctx,
-			int64(client.sessionID),
-			int64(client.streamID),
-			&recordapi.RecordMessageParams{Sender: string(client.sender), Receiver: string(client.receiver)},
+			client.sessionID,
+			client.conversationID,
+			client.slot,
+			&recordapi.RecordMessageParams{
+				Sender:   commonapi.PeerName(client.sender),
+				Receiver: commonapi.PeerName(client.receiver),
+			},
 			"application/octet-stream",
 			pipeReader,
 		)

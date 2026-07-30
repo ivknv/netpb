@@ -59,13 +59,13 @@ paths:
         "204":
           description: "Playbook has been successfully saved, record session has been terminated"
         "400":
-          description: "Bad request"
+          description: Bad request
           content:
             application/json:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
         "404":
-          description: "Session was not found"
+          description: Session was not found
           content:
             application/json:
               schema:
@@ -94,7 +94,7 @@ paths:
         "204":
           description: "Record session has been successfully canceled"
         "400":
-          description: "Bad request"
+          description: Bad request
           content:
             application/json:
               schema:
@@ -112,20 +112,16 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
 
-  /record/sessions/{session_id}/start-stream:
+  /record/sessions/{session_id}/start-conversation:
     post:
-      summary: Begin a new stream, retrieve its ID.
+      summary: Begin a conversation, retrieve its ID.
       description: |
-        Begin a new stream, retrieve its ID.
+        Begin a new conversation, retrieve its ID.
 
-        Stream is a sequence of messages. For example, one message may be
-        an HTTP request, the next message might be a response from the server
-        to the request. Such stream would include two parties (client and
-        server) and two messages (request and response).
-   
-        The stream needs to be terminated afterwards by calling
-        /record/sessions/{session_id}/streams/{stream_id}/finalize.
-      operationId: startStream
+        Conversation is a group of one or more streams. For some protocols,
+        only one stream is sufficient (e.g. HTTP), while others may require
+        multiple independent streams (e.g. gRPC, raw TCP).
+      operationId: startConversation
       tags:
         - recording
       parameters:
@@ -138,13 +134,13 @@ paths:
 
       responses:
         "201":
-          description: New stream has been started
+          description: New conversation has been started
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/StartStreamResponse"
+                $ref: "#/components/schemas/StartConversationResponse"
         "400":
-          description: "Bad request"
+          description: Bad request
           content:
             application/json:
               schema:
@@ -162,7 +158,98 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
 
-  /record/sessions/{session_id}/streams/{stream_id}/finalize:
+  /record/sessions/{session_id}/conversations/{conversation_id}/finalize:
+    post:
+      summary: Finalizes a previously started conversation
+      description: Finalizes a previously started conversation.
+      operationId: finalizeConversation
+      tags:
+        - recording
+      parameters:
+        - name: session_id
+          description: Active session ID
+          in: path
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/SessionID"
+        - name: conversation_id
+          description: ID of the conversation that should be terminated
+          in: path
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/ConversationID"
+      responses:
+        "204":
+          description: Conversation has been terminated
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+        "404":
+          description: Session or conversation was not found
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+        "409":
+          description: An error occurred due to API misuse
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+
+  /record/sessions/{session_id}/conversations/{conversation_id}/streams/{slot}/start:
+    post:
+      summary: Start a new stream under the specified slot.
+      description: Start a new stream under the specified slot.
+      operationId: startStream
+      tags:
+        - recording
+      parameters:
+        - name: session_id
+          description: Active session ID
+          in: path
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/SessionID"
+        - name: conversation_id
+          description: Conversation ID associated with the stream
+          in: path
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/ConversationID"
+        - name: slot
+          description: Slot number of the stream
+          in: path
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/Slot"
+
+      responses:
+        "201":
+          description: New stream has been started
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+        "404":
+          description: Session or conversation was not found
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+        "409":
+          description: An error occurred due to API misuse
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+
+  /record/sessions/{session_id}/conversations/{conversation_id}/streams/{slot}/finalize:
     post:
       summary: Finalizes a previously started stream
       description: Finalizes a previously started stream.
@@ -176,12 +263,18 @@ paths:
           required: true
           schema:
             $ref: "../common/common.yaml#/components/schemas/SessionID"
-        - name: stream_id
-          description: Stream ID that should be terminated
+        - name: conversation_id
+          description: Conversation ID associated with the stream
           in: path
           required: true
           schema:
-            $ref: "../common/common.yaml#/components/schemas/StreamID"
+            $ref: "../common/common.yaml#/components/schemas/ConversationID"
+        - name: slot
+          description: Slot number of the stream that should be finalized
+          in: path
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/Slot"
       responses:
         "204":
           description: Stream has been terminated
@@ -192,7 +285,7 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
         "404":
-          description: "Session or stream was not found"
+          description: Session/conversation/stream was not found
           content:
             application/json:
               schema:
@@ -204,7 +297,7 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
 
-  /record/sessions/{session_id}/streams/{stream_id}/record-message:
+  /record/sessions/{session_id}/conversations/{conversation_id}/streams/{slot}/record-message:
     post:
       summary: |
         Recording the message as part of the specified stream. A message
@@ -224,12 +317,18 @@ paths:
           required: true
           schema:
             $ref: "../common/common.yaml#/components/schemas/SessionID"
-        - name: stream_id
-          description: Stream ID associated with the recorded message
+        - name: conversation_id
+          description: Conversation ID associated with the stream
           in: path
           required: true
           schema:
-            $ref: "../common/common.yaml#/components/schemas/StreamID"
+            $ref: "../common/common.yaml#/components/schemas/ConversationID"
+        - name: slot
+          description: Stream's slot number
+          in: path
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/Slot"
         - name: sender
           description: |
             An arbitrary string that identifies the peer that acts as the
@@ -268,7 +367,7 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
         "404":
-          description: Session/stream/message was not found
+          description: Session/conversation/stream was not found
           content:
             application/json:
               schema:
@@ -290,13 +389,13 @@ components:
         session_id:
           $ref: "../common/common.yaml#/components/schemas/SessionID"
 
-    StartStreamResponse:
-      description: Response object for the startStream operation
+    StartConversationResponse:
+      description: Response object for the startConversation operation
       type: object
-      required: [stream_id]
+      required: [conversation_id]
       properties:
-        stream_id:
-          $ref: "../common/common.yaml#/components/schemas/StreamID"
+        conversation_id:
+          $ref: "../common/common.yaml#/components/schemas/ConversationID"
 
 tags:
   - name: session-control

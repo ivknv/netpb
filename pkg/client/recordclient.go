@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
+	commonapi "github.com/ivknv/netpb/pkg/api/openapi/common"
 	recordapi "github.com/ivknv/netpb/pkg/api/openapi/record/client"
 	"github.com/ivknv/netpb/pkg/types"
 )
@@ -75,7 +76,7 @@ func (client *RecordClient) StartSession(ctx context.Context, config RecordSessi
 //   - [ErrSessionNotFound] if the session is not active.
 //   - [ErrSession] on any other failure.
 func (client *RecordClient) SavePlaybook(ctx context.Context, sessionID types.RecordSessionID) error {
-	resp, err := client.httpClient.SavePlaybookWithResponse(ctx, int64(sessionID))
+	resp, err := client.httpClient.SavePlaybookWithResponse(ctx, commonapi.SessionID(sessionID))
 	if err != nil {
 		return fmt.Errorf("RecordClient.Save: %w: %w", ErrSession, err)
 	}
@@ -106,7 +107,7 @@ func (client *RecordClient) SavePlaybook(ctx context.Context, sessionID types.Re
 //   - [ErrSessionNotFound] if the session is not active.
 //   - [ErrSession] on any other failure.
 func (client *RecordClient) CancelSession(ctx context.Context, sessionID types.RecordSessionID) error {
-	resp, err := client.httpClient.CancelRecordSessionWithResponse(ctx, int64(sessionID))
+	resp, err := client.httpClient.CancelRecordSessionWithResponse(ctx, commonapi.SessionID(sessionID))
 	if err != nil {
 		return fmt.Errorf("RecordClient.Cancel: %w: %w", ErrSession, err)
 	}
@@ -126,25 +127,25 @@ func (client *RecordClient) CancelSession(ctx context.Context, sessionID types.R
 	return nil
 }
 
-// Begin recording a new stream. ctx is the context that will be passed
+// Begin recording a new conversation. ctx is the context that will be passed
 // to HTTP requests.
 //
-// On success, returns a [StreamRecorderClient] instance.
+// On success, returns a [ConversationRecorderClient] instance.
 //
 // Possible error codes:
 //   - [ErrSessionNotFound] if the session is not active.
 //   - [ErrSession] on any other failure.
-func (client *RecordClient) StartNewStream(ctx context.Context, sessionID types.RecordSessionID) (*StreamRecorderClient, error) {
-	resp, err := client.httpClient.StartStreamWithResponse(ctx, int64(sessionID))
+func (client *RecordClient) StartNewConversation(ctx context.Context, sessionID types.RecordSessionID) (*ConversationRecorderClient, error) {
+	resp, err := client.httpClient.StartConversationWithResponse(ctx, commonapi.SessionID(sessionID))
 	if err != nil {
-		return nil, fmt.Errorf("RecordClient.NewStream: %w: %w", ErrSession, err)
+		return nil, fmt.Errorf("RecordClient.NewConversation: %w: %w", ErrSession, err)
 	}
 
 	if resp.JSON201 != nil {
-		return &StreamRecorderClient{
-			httpclient: client.httpClient,
-			sessionID:  sessionID,
-			streamID:   types.StreamID(resp.JSON201.StreamId),
+		return &ConversationRecorderClient{
+			httpClient: client.httpClient,
+			sessionID:  commonapi.SessionID(sessionID),
+			conversationID: resp.JSON201.ConversationId,
 		}, nil
 	}
 

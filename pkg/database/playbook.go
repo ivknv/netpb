@@ -43,6 +43,7 @@ type Playbook struct {
 	backfillMessageInfoQuery            backfillMessageInfoQuery
 	indexStreamMessagesQuery            indexStreamMessagesQuery
 	endStreamQuery                      endStreamQuery
+	endConversationQuery                endConversationQuery
 	identifyStreamByContentQuery        identifyStreamByContentQuery
 	identifyStreamByDirectionQuery      identifyStreamByDirectionQuery
 	identifyMsgByDirectionWithHashQuery identifyMsgByDirectionWithHashQuery
@@ -67,17 +68,19 @@ type PlaybookTx struct {
 // If the chunk has EndOfMessage set to true, it may be shorter than the
 // configured chunk size.
 type Chunk struct {
-	SequenceNumber types.SequenceNumber // Monotonically increasing global sequence number
-	StreamID       types.StreamID       // ID of the associated stream
-	MsgID          types.MessageID      // ID of the associated message
-	ChunkNumber    int64                // Zero-based index within the message
-	Sender         types.Sender         // String that identifies the sender peer of this chunk/message
-	Receiver       types.Receiver       // String that identifies the receiver peer of this chunk/message
-	Data           string               // Data that is carried by the chunk
-	HashSoFar      string               // hex-encoded 128-bit rolling hash of all data up to this chunk
-	EndOfMessage   bool                 // True if this is the last chunk in the message
-	MsgNumber      int64                // Message index within the stream
-	EndOfStream    bool                 // True if this is the last chunk of the stream
+	SequenceNumber    types.SequenceNumber // Monotonically increasing global sequence number
+	StreamID          types.StreamID       // ID of the associated stream
+	Slot              types.Slot           // Stream's slot number
+	MsgID             types.MessageID      // ID of the associated message
+	ChunkNumber       int64                // Zero-based index within the message
+	Sender            types.Sender         // String that identifies the sender peer of this chunk/message
+	Receiver          types.Receiver       // String that identifies the receiver peer of this chunk/message
+	Data              string               // Data that is carried by the chunk
+	HashSoFar         string               // hex-encoded 128-bit rolling hash of all data up to this chunk
+	EndOfMessage      bool                 // True if this is the last chunk in the message
+	MsgNumber         int64                // Message index within the stream
+	EndOfStream       bool                 // True if this is the last chunk of the stream
+	EndOfConversation bool                 // True if this is the last chunk of the conversation
 }
 
 // ChunkOrError pairs a [Chunk] with a potential error, for use in
@@ -92,15 +95,17 @@ type ChunkOrError struct {
 func (c Chunk) Equal(other Chunk) bool {
 	return c.SequenceNumber == other.SequenceNumber &&
 		c.StreamID == other.StreamID &&
+		c.Slot == other.Slot &&
 		c.MsgID == other.MsgID &&
 		c.ChunkNumber == other.ChunkNumber &&
 		c.Sender == other.Sender &&
 		c.Receiver == other.Receiver &&
 		c.Data == other.Data &&
 		c.HashSoFar == other.HashSoFar &&
+		c.MsgNumber == other.MsgNumber &&
 		c.EndOfMessage == other.EndOfMessage &&
 		c.EndOfStream == other.EndOfStream &&
-		c.MsgNumber == other.MsgNumber
+		c.EndOfConversation == other.EndOfConversation
 }
 
 // [ContentSignature] is a signature used to match streams based on the rolling
@@ -283,6 +288,10 @@ func (d *Playbook) prepare(ctx context.Context) error {
 		return err
 	}
 
+	if err := d.endConversationQuery.Prepare(ctx, d.db); err != nil {
+		return err
+	}
+
 	if err := d.identifyStreamByContentQuery.Prepare(ctx, d.db); err != nil {
 		return err
 	}
@@ -380,6 +389,10 @@ func (d *Playbook) closeQueries() error {
 	}
 
 	if err := d.endStreamQuery.Close(); err != nil {
+		return err
+	}
+
+	if err := d.endConversationQuery.Close(); err != nil {
 		return err
 	}
 
@@ -483,6 +496,7 @@ func (d *Playbook) create(ctx context.Context) error {
 	CREATE TABLE IF NOT EXISTS chunks(
 		seqnum      INTEGER PRIMARY KEY NOT NULL,
 		streamid    INTEGER             NOT NULL,
+		slot        INTEGER             NOT NULL,
 		msgid       INTEGER             NOT NULL,
 		chunknum    INTEGER             NOT NULL CHECK(chunknum >= 0),
 		sender      TEXT                NOT NULL,
@@ -492,7 +506,8 @@ func (d *Playbook) create(ctx context.Context) error {
 		msghash     TEXT                         CHECK(msghash IS NULL OR length(msghash) == 32),
 		endofmsg    INTEGER             NOT NULL CHECK(endofmsg IN (0, 1)),
 		msgnum      INTEGER             NOT NULL CHECK(msgnum >= 0),
-		endofstream INTEGER             NOT NULL CHECK(endofstream IN (0, 1))
+		endofstream INTEGER             NOT NULL CHECK(endofstream IN (0, 1)),
+		endofconv   INTEGER             NOT NULL CHECK(endofconv IN (0, 1))
 	);
 
 	CREATE TABLE IF NOT EXISTS message_info(
@@ -592,6 +607,15 @@ func (tx *PlaybookTx) FinalizeStream(ctx context.Context, streamID types.StreamI
 	}
 
 	return tx.pb.indexStreamMessagesQuery.Exec(ctx, tx.tx, streamID)
+}
+
+// FinalizeConversation marks last chunk of the given conversation as the end
+// of conversation. This method should be called after the conversation is
+// fully written.
+//
+// Returns a database error if the update fails.
+func (tx *PlaybookTx) FinalizeConversation(ctx context.Context, conversationID types.ConversationID) error {
+	return tx.pb.endConversationQuery.Exec(ctx, tx.tx, conversationID)
 }
 
 // Queries the database for message length.
