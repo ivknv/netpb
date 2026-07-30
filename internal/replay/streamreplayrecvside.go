@@ -17,57 +17,11 @@ type streamReplayRecvSide struct {
 	logger *slog.Logger
 
 	dispatcher *replayDispatcher
-	queries    *replayQueries
-	router     *streamRouter
-
 	streamReplay *StreamReplay
 }
 
 func (r *streamReplayRecvSide) IsActive() bool {
 	return r.streamReplay.Direction() & StreamReplayDirectionRecv == StreamReplayDirectionRecv
-}
-
-func (r *streamReplayRecvSide) Begin() error {
-	r.logger.Debug(
-		"Matching stream by initial incoming message",
-		"agentRole", r.streamReplay.agentRole,
-		"serverRole", r.streamReplay.serverRole,
-	)
-
-	sig := database.DirectionSignature{
-		Sender:   types.Sender(r.streamReplay.serverRole),
-		Receiver: types.Receiver(r.streamReplay.agentRole),
-	}
-
-	for {
-		chunk, err := r.queries.MatchByDirection(sig)
-		if err != nil {
-			return err
-		}
-
-		claimErr := r.router.ClaimStream(r.streamReplay.streamReplayID, sig, chunk)
-		if claimErr == nil {
-			break
-		}
-
-		r.logger.Debug(
-			"Retrying incoming message match due to conflict (stream already claimed)",
-			"SequenceNumber", chunk.SequenceNumber,
-			"StreamID", chunk.StreamID,
-			"MsgID", chunk.MsgID,
-			"ChunkNumber", chunk.ChunkNumber,
-			"Sender", chunk.Sender,
-			"Receiver", chunk.Receiver,
-			"agentRole", r.streamReplay.agentRole,
-			"serverRole", r.streamReplay.serverRole,
-		)
-
-		if claimErr == errClaimConflict {
-			sig.MinStreamID = chunk.StreamID + 1
-		}
-	}
-
-	return nil
 }
 
 func (r *streamReplayRecvSide) Read(buf []byte) (int, error) {

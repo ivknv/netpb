@@ -35,7 +35,6 @@ type Playbook struct {
 	db *sql.DB
 
 	addChunkQuery                       addChunkQuery
-	backfillMsgHashQuery                backfillMsgHashQuery
 	getMessageLengthQuery               getMessageLengthQuery
 	getMinMessageLengthQuery            getMinMessageLengthQuery
 	getAllChunksQuery                   getAllChunksQuery
@@ -45,7 +44,6 @@ type Playbook struct {
 	endStreamQuery                      endStreamQuery
 	endConversationQuery                endConversationQuery
 	identifyStreamByContentQuery        identifyStreamByContentQuery
-	identifyStreamByDirectionQuery      identifyStreamByDirectionQuery
 	identifyMsgByDirectionWithHashQuery identifyMsgByDirectionWithHashQuery
 	identifyStreamByPeersQuery          identifyStreamByPeersQuery
 	getChunkQuery                       getChunkQuery
@@ -114,16 +112,6 @@ type ContentSignature struct {
 	MinSequenceNumber types.SequenceNumber // Minimum sequence number to match
 	MinStreamID       types.StreamID       // Minimum stream ID to match
 	HashSoFar         string               // Hex-encoded rolling hash up to the current chunk to match
-}
-
-// [DirectionSignature] is a signature used to match the next stream based on
-// sender and receiver columns. It does not take chunk content into account at
-// all.
-type DirectionSignature struct {
-	MinSequenceNumber types.SequenceNumber // Minimum sequence number to match
-	MinStreamID       types.StreamID       // Minimum stream ID to match
-	Sender            types.Sender         // Exact sender string to match
-	Receiver          types.Receiver       // Exact receiver string to match
 }
 
 // [DirectionWithHashSignature] is a signature used to match the next message
@@ -264,10 +252,6 @@ func (d *Playbook) prepare(ctx context.Context) error {
 		return err
 	}
 
-	if err := d.backfillMsgHashQuery.Prepare(ctx, d.db); err != nil {
-		return err
-	}
-
 	if err := d.backfillMessageInfoQuery.Prepare(ctx, d.db); err != nil {
 		return err
 	}
@@ -293,10 +277,6 @@ func (d *Playbook) prepare(ctx context.Context) error {
 	}
 
 	if err := d.identifyStreamByContentQuery.Prepare(ctx, d.db); err != nil {
-		return err
-	}
-
-	if err := d.identifyStreamByDirectionQuery.Prepare(ctx, d.db); err != nil {
 		return err
 	}
 
@@ -368,10 +348,6 @@ func (d *Playbook) closeQueries() error {
 		return err
 	}
 
-	if err := d.backfillMsgHashQuery.Close(); err != nil {
-		return err
-	}
-
 	if err := d.backfillMessageInfoQuery.Close(); err != nil {
 		return err
 	}
@@ -397,10 +373,6 @@ func (d *Playbook) closeQueries() error {
 	}
 
 	if err := d.identifyStreamByContentQuery.Close(); err != nil {
-		return err
-	}
-
-	if err := d.identifyStreamByDirectionQuery.Close(); err != nil {
 		return err
 	}
 
@@ -503,7 +475,6 @@ func (d *Playbook) create(ctx context.Context) error {
 		receiver    TEXT                NOT NULL,
 		data        BLOB                NOT NULL CHECK(length(data) == %d OR (length(data) <= %d AND endofmsg == 1)),
 		hash        TEXT                NOT NULL CHECK(length(hash) == 32),
-		msghash     TEXT                         CHECK(msghash IS NULL OR length(msghash) == 32),
 		endofmsg    INTEGER             NOT NULL CHECK(endofmsg IN (0, 1)),
 		msgnum      INTEGER             NOT NULL CHECK(msgnum >= 0),
 		endofstream INTEGER             NOT NULL CHECK(endofstream IN (0, 1)),
@@ -568,23 +539,11 @@ func (tx *PlaybookTx) AddChunk(ctx context.Context, chunk Chunk) error {
 }
 
 func (tx *PlaybookTx) finalizeMessage(ctx context.Context, lastMsgChunk Chunk) error {
-	// here we just set msghash for all chunks within lastMsgChunk's message.
-
 	if !lastMsgChunk.EndOfMessage {
 		return errors.New("PlaybookTx.finalizeMessage(): lastMsgChunk must have EndOfMessage=true")
 	}
 
-	err := tx.pb.backfillMsgHashQuery.Exec(
-		ctx,
-		tx.tx,
-		lastMsgChunk.HashSoFar,
-		lastMsgChunk.MsgID,
-	)
-	if err != nil {
-		return err
-	}
-
-	err = tx.pb.backfillMessageInfoQuery.Exec(
+	return tx.pb.backfillMessageInfoQuery.Exec(
 		ctx,
 		tx.tx,
 		lastMsgChunk.MsgID,
@@ -592,8 +551,6 @@ func (tx *PlaybookTx) finalizeMessage(ctx context.Context, lastMsgChunk Chunk) e
 		lastMsgChunk.Sender,
 		lastMsgChunk.Receiver,
 	)
-
-	return err
 }
 
 // FinalizeStream numbers messages in the stream and marks last
@@ -642,80 +599,10 @@ func (tx *PlaybookTx) GetMinMessageLength(ctx context.Context, signature MinMess
 // state at that chunk. It also filters by minimum sequence number and minimum
 // stream ID. Results are sorted by sequence number in ascending order.
 //
-// This particular query is designed to match based on the first message only.
-//
-// If more than one chunk matches, [ErrStreamIsAmbiguous] is returned, unless
-// they are part of identical messages.
-//
-// Returns the matched chunk on success or nil with no error if no match is
-// found.
-func (tx *PlaybookTx) MatchByFirstMessageContent(ctx context.Context, signature ContentSignature) (*Chunk, error) {
-	rows, err := tx.pb.identifyStreamByContentQuery.Query(ctx, tx.tx, signature)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-
-	var firstCandidate *Chunk
-	var firstCandidateMsgHash string
-
-	for rows.Next() {
-		candidate := Chunk{HashSoFar: signature.HashSoFar}
-
-		var candidateMsgHash string
-
-		err := tx.pb.identifyStreamByContentQuery.ScanRows(
-			rows,
-			&candidate,
-			&candidateMsgHash,
-		)
-		if err != nil {
-			return nil, err
-		}
-
-		if firstCandidate == nil {
-			firstCandidate = &candidate
-			firstCandidateMsgHash = candidateMsgHash
-
-			if candidate.EndOfMessage {
-				break
-			}
-		} else {
-			if candidateMsgHash != firstCandidateMsgHash {
-				return nil, ErrStreamIsAmbiguous
-			}
-		}
-	}
-
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-
-	return firstCandidate, nil
-}
-
-// Queries the database for a recorded chunk matching the specified rolling
-// hash. It searches chunks with matching rolling hash that represents stream
-// state at that chunk. It also filters by minimum sequence number and minimum
-// stream ID. Results are sorted by sequence number in ascending order.
-//
 // Returns the matched chunk on success or nil with no error if no match is
 // found.
 func (tx *PlaybookTx) MatchByContent(ctx context.Context, signature ContentSignature) (*Chunk, error) {
 	return tx.pb.identifyStreamByContentQuery.One(ctx, tx.tx, signature)
-}
-
-// Queries the database for the first stream chunk matching the given
-// signature. In this case streams are identified by peer name pair and
-// sequence order rather than by content hash. It looks only for
-// stream-starting messages. It can also filter by minimum sequence number and
-// minimum stream ID. Results are sorted by sequence number in ascending
-// order.
-//
-// Returns the matched chunk on success. Returns nil with no error if no match
-// is found. Database errors may also be returned.
-func (tx *PlaybookTx) MatchByDirection(ctx context.Context, signature DirectionSignature) (*Chunk, error) {
-	return tx.pb.identifyStreamByDirectionQuery.One(ctx, tx.tx, signature)
 }
 
 // MatchByDirectionWithHash queries the database for the first message chunk

@@ -19,20 +19,7 @@ func TestStreamClaimCache(t *testing.T) {
 		}
 	})
 
-	t.Run("set_and_get_recv_signature", func(t *testing.T) {
-		cache := newStreamClaimCache()
-		sig := database.DirectionSignature{
-			Sender:   "server",
-			Receiver: "client",
-		}
-
-		cache.SetLastClaimedID(sig, 7)
-		if got := cache.GetLastClaimedID(sig); got != 7 {
-			t.Errorf("got %d, want 7", got)
-		}
-	})
-
-	t.Run("set_and_get_any_signature", func(t *testing.T) {
+	t.Run("set_and_get_peer_signature", func(t *testing.T) {
 		cache := newStreamClaimCache()
 		sig := database.PeerSignature{
 			Peer1: "producer",
@@ -85,39 +72,6 @@ func TestStreamClaimCache(t *testing.T) {
 		cache.SetLastClaimedID(sigA, 10)
 		if got := cache.GetLastClaimedID(sigB); got != 0 {
 			t.Errorf("sigB collided with sigA: got %d, want 0", got)
-		}
-	})
-
-	t.Run("send_vs_recv_isolation", func(t *testing.T) {
-		cache := newStreamClaimCache()
-		sendSig := database.ContentSignature{
-			HashSoFar: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0",
-		}
-		recvSig := database.DirectionSignature{
-			Sender:   "client",
-			Receiver: "server",
-		}
-
-		cache.SetLastClaimedID(sendSig, 10)
-		if got := cache.GetLastClaimedID(recvSig); got != 0 {
-			t.Errorf("recvSig collided with sendSig: got %d, want 0", got)
-		}
-	})
-
-	t.Run("recv_vs_any_isolation", func(t *testing.T) {
-		cache := newStreamClaimCache()
-		recvSig := database.DirectionSignature{
-			Sender:   "client",
-			Receiver: "server",
-		}
-		anySig := database.PeerSignature{
-			Peer1: "client",
-			Peer2: "server",
-		}
-
-		cache.SetLastClaimedID(recvSig, 10)
-		if got := cache.GetLastClaimedID(anySig); got != 0 {
-			t.Errorf("anySig collided with recvSig: got %d, want 0", got)
 		}
 	})
 

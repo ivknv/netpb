@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/ivknv/netpb/pkg/types"
 	"github.com/ivknv/netpb/pkg/database"
+	"github.com/ivknv/netpb/pkg/types"
 )
 
 // Simple cache that stores a mapping of last claimed stream IDs for each
@@ -13,7 +13,7 @@ import (
 // [StreamReplay]. This allows to cut down the number of database queries
 // on loop retries to a minimum.
 type streamClaimCache struct {
-	mutex sync.Mutex
+	mutex   sync.Mutex
 	entries map[signatureKey]types.StreamID
 }
 
@@ -34,8 +34,6 @@ func (c *streamClaimCache) GetLastClaimedID(signature any) types.StreamID {
 	switch sig := signature.(type) {
 	case database.ContentSignature:
 		key = convertContentSigToKey(sig)
-	case database.DirectionSignature:
-		key = convertDirectionSigToKey(sig)
 	case database.PeerSignature:
 		key = convertPeerSigToKey(sig)
 	default:
@@ -57,8 +55,6 @@ func (c *streamClaimCache) SetLastClaimedID(signature any, streamID types.Stream
 	switch sig := signature.(type) {
 	case database.ContentSignature:
 		key = convertContentSigToKey(sig)
-	case database.DirectionSignature:
-		key = convertDirectionSigToKey(sig)
 	case database.PeerSignature:
 		key = convertPeerSigToKey(sig)
 	default:
@@ -79,8 +75,6 @@ func (c *streamClaimCache) IncreaseLastClaimedID(signature any, newStreamID type
 	switch sig := signature.(type) {
 	case database.ContentSignature:
 		key = convertContentSigToKey(sig)
-	case database.DirectionSignature:
-		key = convertDirectionSigToKey(sig)
 	case database.PeerSignature:
 		key = convertPeerSigToKey(sig)
 	default:
@@ -96,9 +90,8 @@ func (c *streamClaimCache) IncreaseLastClaimedID(signature any, newStreamID type
 type signatureType int
 
 const (
-	signatureTypeSend signatureType = 1
-	signatureTypeRecv signatureType = 2
-	signatureTypeAny  signatureType = 3
+	signatureTypeContent signatureType = 1
+	signatureTypePeer    signatureType = 2
 )
 
 type signatureKey struct {
@@ -111,22 +104,14 @@ type signatureKey struct {
 
 func convertContentSigToKey(sendSig database.ContentSignature) signatureKey {
 	return signatureKey{
-		Type:      signatureTypeSend,
+		Type:      signatureTypeContent,
 		HashSoFar: sendSig.HashSoFar,
-	}
-}
-
-func convertDirectionSigToKey(recvSig database.DirectionSignature) signatureKey {
-	return signatureKey{
-		Type:  signatureTypeRecv,
-		Peer1: string(recvSig.Sender),
-		Peer2: string(recvSig.Receiver),
 	}
 }
 
 func convertPeerSigToKey(anySig database.PeerSignature) signatureKey {
 	return signatureKey{
-		Type:  signatureTypeAny,
+		Type:  signatureTypePeer,
 		Peer1: string(anySig.Peer1),
 		Peer2: string(anySig.Peer2),
 	}

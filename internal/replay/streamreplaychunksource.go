@@ -10,19 +10,25 @@ import (
 type streamReplayChunkSource struct {
 	currentSequenceNumber atomic.Int64
 	chunkCh               chan database.Chunk
-	resetCh               chan struct{}
 	streamReplayID        types.StreamReplayID
 }
 
 func newStreamReplayChunkSource() *streamReplayChunkSource {
-	return &streamReplayChunkSource{
-		chunkCh: make(chan database.Chunk),
-		resetCh: make(chan struct{}, 1),
-	}
+	return &streamReplayChunkSource{chunkCh: make(chan database.Chunk)}
 }
 
 func (s *streamReplayChunkSource) setCurrentSequenceNumber(sequenceNumber types.SequenceNumber) {
-	s.currentSequenceNumber.Store(int64(sequenceNumber))
+	for {
+		current := s.currentSequenceNumber.Load()
+
+		if current >= int64(sequenceNumber) {
+			break
+		}
+
+		if s.currentSequenceNumber.CompareAndSwap(current, int64(sequenceNumber)) {
+			break
+		}
+	}
 }
 
 func (s *streamReplayChunkSource) CurrentSequenceNumber() types.SequenceNumber {
@@ -31,10 +37,6 @@ func (s *streamReplayChunkSource) CurrentSequenceNumber() types.SequenceNumber {
 
 func (s *streamReplayChunkSource) ChunkChannel() chan database.Chunk {
 	return s.chunkCh
-}
-
-func (s *streamReplayChunkSource) ResetChannel() chan struct{} {
-	return s.resetCh
 }
 
 func (s *streamReplayChunkSource) StreamReplayID() types.StreamReplayID {

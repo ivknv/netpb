@@ -182,18 +182,10 @@ paths:
           schema:
             $ref: "../common/common.yaml#/components/schemas/PeerName"
             example: http-server
-        - name: initial_direction
-          description: Initial message direction of the stream
-          in: query
-          required: true
-          schema:
-            $ref: "#/components/schemas/MessageDirection"
         - name: require_match
           description: |
             A flag that when set, will cause the request to fail the replay
-            session if no matching message was found at this stage. This flag
-            works for both incoming and outgoing messages but makes sense only when
-            initial message direction is "receive".
+            session if no matching message was found at this stage.
           in: query
           required: false
           schema:

@@ -45,10 +45,6 @@ func (q *replayQueries) Close() error {
 	return nil
 }
 
-func (q *replayQueries) MakeStreamContentMatcher() *StreamContentMatcher {
-	return NewStreamContentMatcher(q.playbook.ChunkSize(), q.MatchStreamByFirstMessage)
-}
-
 func (q *replayQueries) MatchStreamByContent(sig database.ContentSignature) (*database.Chunk, error) {
 	sig.MinSequenceNumber = max(sig.MinSequenceNumber, q.MinSequenceNumber())
 
@@ -80,51 +76,6 @@ func (q *replayQueries) MatchStreamByContent(sig database.ContentSignature) (*da
 		"No matching stream was found based on content",
 		"MinSequenceNumber", sig.MinSequenceNumber,
 		"MinStreamID", sig.MinStreamID,
-	)
-
-	return nil, ErrNoMatchingStream
-}
-
-func (q *replayQueries) MatchByDirection(sig database.DirectionSignature) (*database.Chunk, error) {
-	sig.MinSequenceNumber = max(sig.MinSequenceNumber, q.MinSequenceNumber())
-
-	lastClaimedID := q.streamClaimCache.GetLastClaimedID(sig)
-	sig.MinStreamID = max(sig.MinStreamID, lastClaimedID+1)
-
-	if lastClaimedID > 0 && sig.MinStreamID == lastClaimedID+1 {
-		q.logger.Debug("MatchByDirection(): used claim cache", "minStreamID", sig.MinStreamID)
-	}
-
-	result, err := q.playbook.UseTx(func(tx *database.PlaybookTx) (any, error) {
-		return tx.MatchByDirection(q.ctx, sig)
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	chunk := result.(*database.Chunk)
-
-	if chunk != nil {
-		q.logger.Debug(
-			"Found matching stream based on direction",
-			"MinSequenceNumber", sig.MinSequenceNumber,
-			"MinStreamID", sig.MinStreamID,
-			"Sender", sig.Sender,
-			"Receiver", sig.Receiver,
-			"SequenceNumber", chunk.SequenceNumber,
-			"StreamID", chunk.StreamID,
-			"MsgID", chunk.MsgID,
-			"HashSoFar", chunk.HashSoFar,
-		)
-		return chunk, nil
-	}
-
-	q.logger.Debug(
-		"No matching stream was found based on direction",
-		"MinSequenceNumber", sig.MinSequenceNumber,
-		"MinStreamID", sig.MinStreamID,
-		"Sender", sig.Sender,
-		"Receiver", sig.Receiver,
 	)
 
 	return nil, ErrNoMatchingStream
@@ -210,55 +161,6 @@ func (q *replayQueries) MatchByPeerNames(sig database.PeerSignature) (*database.
 	)
 
 	return nil, ErrNoMatchingStream
-}
-
-func (q *replayQueries) MatchStreamByFirstMessage(sig database.ContentSignature) (*database.Chunk, error) {
-	lastClaimedID := q.streamClaimCache.GetLastClaimedID(sig)
-
-	sig.MinSequenceNumber = max(sig.MinSequenceNumber, q.MinSequenceNumber())
-	sig.MinStreamID = max(sig.MinStreamID, lastClaimedID+1)
-
-	if lastClaimedID > 0 && sig.MinStreamID == lastClaimedID+1 {
-		q.logger.Debug("MatchStreamByContent(): used claim cache", "minStreamID", sig.MinStreamID)
-	}
-
-	q.logger.Debug(
-		"Matching a stream by content",
-		"MinSequenceNumber", sig.MinSequenceNumber,
-		"MinStreamID", sig.MinStreamID,
-		"HashSoFar", sig.HashSoFar,
-	)
-
-	result, err := q.playbook.UseTx(func(tx *database.PlaybookTx) (any, error) {
-		return tx.MatchByFirstMessageContent(q.ctx, sig)
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	chunk := result.(*database.Chunk)
-
-	if chunk != nil {
-		q.logger.Debug(
-			"Found a matching stream based on content",
-			"MinSequenceNumber", sig.MinSequenceNumber,
-			"MinStreamID", sig.MinStreamID,
-			"HashSoFar", sig.HashSoFar,
-			"SequenceNumber", chunk.SequenceNumber,
-			"StreamID", chunk.StreamID,
-			"MsgID", chunk.MsgID,
-		)
-	} else {
-		q.logger.Debug(
-			"Could not match stream based on content",
-			"err", err,
-			"MinSequenceNumber", sig.MinSequenceNumber,
-			"MinStreamID", sig.MinStreamID,
-			"HashSoFar", sig.HashSoFar,
-		)
-	}
-
-	return chunk, err
 }
 
 func (q *replayQueries) GetMessageLength(msgID types.MessageID) (int64, error) {

@@ -10,39 +10,17 @@ import (
 )
 
 type streamReplaySendSide struct {
-	sendMatcher *StreamContentMatcher
 	currentChunk   *database.Chunk
 	accumulator *common.ChunkAccumulator
 
 	logger *slog.Logger
 
 	dispatcher *replayDispatcher
-	queries    *replayQueries
-	router     *streamRouter
-
 	streamReplay *StreamReplay
 }
 
 func (s *streamReplaySendSide) IsActive() bool {
 	return s.streamReplay.Direction() & StreamReplayDirectionSend == StreamReplayDirectionSend
-}
-
-func (s *streamReplaySendSide) Begin() error {
-	matcher := s.queries.MakeStreamContentMatcher()
-	matcher.StartMessage(
-		types.Sender(s.streamReplay.agentRole),
-		types.Receiver(s.streamReplay.serverRole),
-	)
-
-	s.sendMatcher = matcher
-
-	s.logger.Debug(
-		"Matching stream by initial outgoing message",
-		"agentRole", s.streamReplay.agentRole,
-		"serverRole", s.streamReplay.serverRole,
-	)
-
-	return nil
 }
 
 func (s *streamReplaySendSide) onChunkAccumulated(chunkData []byte, endOfMessage bool) error {
@@ -53,105 +31,25 @@ func (s *streamReplaySendSide) onChunkAccumulated(chunkData []byte, endOfMessage
 		EndOfMessage: endOfMessage,
 	})
 
-	if s.sendMatcher == nil {
-		for {
-			if s.currentChunk == nil && s.IsActive() {
-				if _, err := s.streamReplay.requestNextChunk(); err != nil {
-					return err
-				}
-			}
-
-			err := s.checkSentChunk(chunkData, endOfMessage)
-
-			if errors.Is(err, ErrStreamMismatch) {
-				if err := s.streamReplay.switchStreamByContent(); err != nil {
-					return err
-				}
-			} else if err == nil {
-				return s.streamReplay.ackCurrentChunk()
-			} else {
+	for {
+		if s.currentChunk == nil && s.IsActive() {
+			if _, err := s.streamReplay.requestNextChunk(); err != nil {
 				return err
 			}
 		}
-	}
 
-	matcher := s.sendMatcher
+		err := s.checkSentChunk(chunkData, endOfMessage)
 
-	_, err := matcher.WriteChunk(chunkData, endOfMessage)
-	if err != nil {
-		return err
-	}
-
-	if matcher.MatchingChunk() == nil {
-		return nil
-	}
-
-	if err := s.claimLoop(); err != nil {
-		return err
-	}
-
-	if matcher.MatchingChunk() != nil {
-		err := s.skipToMatchingChunk(matcher.MatchingChunk().MsgNumber, matcher.MatchingChunk().ChunkNumber+1)
-		if err != nil {
+		if errors.Is(err, ErrStreamMismatch) {
+			if err := s.streamReplay.switchStreamByContent(); err != nil {
+				return err
+			}
+		} else if err == nil {
+			return s.streamReplay.ackCurrentChunk()
+		} else {
 			return err
 		}
 	}
-
-	return nil
-}
-
-func (s *streamReplaySendSide) claimLoop() error {
-	matcher := s.sendMatcher
-
-	for {
-		claimErr := s.router.ClaimStream(
-			s.streamReplay.streamReplayID,
-			matcher.Signature(),
-			matcher.MatchingChunk(),
-		)
-		if claimErr == nil {
-			break
-		}
-
-		s.logger.Debug(
-			"Retrying outgoing message match due to conflict (stream already claimed)",
-			"SequenceNumber", matcher.MatchingChunk().SequenceNumber,
-			"StreamID", matcher.MatchingChunk().StreamID,
-			"MsgID", matcher.MatchingChunk().MsgID,
-			"ChunkNumber", matcher.MatchingChunk().ChunkNumber,
-			"Sender", matcher.MatchingChunk().Sender,
-			"Receiver", matcher.MatchingChunk().Receiver,
-			"agentRole", s.streamReplay.agentRole,
-			"serverRole", s.streamReplay.serverRole,
-		)
-
-		if claimErr == errClaimConflict {
-			matcher.SetMinStreamID(matcher.MatchingChunk().StreamID + 1)
-		}
-
-		matcher.ResetMatch()
-
-		err := matcher.Match()
-		if err != nil && !errors.Is(err, ErrStreamIsAmbiguous) {
-			return err
-		}
-	}
-
-	s.logger.Debug(
-		"Outgoing message successfully matched",
-		"SequenceNumber", matcher.MatchingChunk().SequenceNumber,
-		"StreamID", matcher.MatchingChunk().StreamID,
-		"MsgID", matcher.MatchingChunk().MsgID,
-		"ChunkNumber", matcher.MatchingChunk().ChunkNumber,
-		"Sender", matcher.MatchingChunk().Sender,
-		"Receiver", matcher.MatchingChunk().Receiver,
-		"agentRole", s.streamReplay.agentRole,
-		"serverRole", s.streamReplay.serverRole,
-	)
-
-	s.sendMatcher = nil
-
-	return nil
 }
 
 func (s *streamReplaySendSide) checkSentChunk(chunkData []byte, endOfMessage bool) error {
@@ -203,35 +101,6 @@ func (s *streamReplaySendSide) FinalizeWrite() error {
 	}
 
 	return s.accumulator.Finalize()
-}
-
-func (s *streamReplaySendSide) skipToMatchingChunk(msgNumber int64, chunkNumber int64) error {
-	s.logger.Debug(
-		"Skipping to matching chunk",
-		"msgNumber", msgNumber,
-		"chunkNumber", chunkNumber,
-	)
-
-	for {
-		chunk, err := s.streamReplay.requestNextChunk()
-		if err != nil {
-			return err
-		}
-
-		if chunk == nil {
-			break
-		}
-
-		if chunk.MsgNumber > msgNumber {
-			break
-		}
-
-		if chunk.MsgNumber == msgNumber && chunk.ChunkNumber >= chunkNumber {
-			break
-		}
-	}
-
-	return nil
 }
 
 func (s *streamReplaySendSide) AcceptChunk(chunk *database.Chunk) {

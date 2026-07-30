@@ -250,24 +250,8 @@ func (s *replayServer) ReplayStream(
 		return handleError(err)
 	}
 
-	switch req.Params.InitialDirection {
-	case replayapi.Receive:
-		if err := streamReplay.BeginRecv(); err != nil {
-			return handleError(err)
-		}
-	case replayapi.Send:
-		if err := streamReplay.BeginSend(); err != nil {
-			return handleError(err)
-		}
-	case replayapi.Any:
-		if err := streamReplay.BeginAny(); err != nil {
-			return handleError(err)
-		}
-	default:
-		return replayapi.ReplayStream400JSONResponse{
-			Code:    commonapi.BadRequest,
-			Message: "initial_direction must be either \"send\" or \"receive\"",
-		}, nil
+	if err := streamReplay.Begin(); err != nil {
+		return handleError(err)
 	}
 
 	return replayapi.ReplayStream201JSONResponse{

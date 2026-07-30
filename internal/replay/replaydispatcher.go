@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"runtime/debug"
+	"sync"
 	"sync/atomic"
 
 	"github.com/ivknv/netpb/pkg/types"
@@ -27,6 +28,8 @@ type replayDispatcher struct {
 	// Channel used for confirming that the dispatched chunks have been fully
 	// processed
 	ackCh chan types.SequenceNumber
+
+	wg sync.WaitGroup
 }
 
 func newReplayDispatcher(
@@ -101,6 +104,9 @@ func (d *replayDispatcher) DispatchLoop() {
 		d.stallDeadline.Stop()
 		d.router.CleanupChunkSources()
 		d.cancel(nil)
+
+		d.logger.Debug("Waiting for background goroutines to finish")
+		d.wg.Wait()
 
 		d.logger.Info("Dispatch loop exited")
 	}()
@@ -184,6 +190,38 @@ func (d *replayDispatcher) DispatchLoop() {
 			}
 		}
 	}
+}
+
+func (d *replayDispatcher) ReplayStream(streamID types.StreamID, maxSequenceNumber types.SequenceNumber) {
+	d.logger.Debug("Replaying stream", "streamID", streamID, "maxSequenceNumber", maxSequenceNumber)
+
+	d.wg.Go(func() {
+		ctx, cancel := context.WithCancel(d.ctx)
+		defer cancel()
+
+		chunks, err := d.queries.GetStreamChunks(ctx, streamID)
+		if err != nil {
+			d.cancel(fmt.Errorf("replayDispatcher.ReplayStream(): %w", err))
+			return
+		}
+
+		for chunkOrError := range chunks {
+			if chunkOrError.Err != nil {
+				d.cancel(fmt.Errorf("replayDispatcher.ReplayStream(): %w", chunkOrError.Err))
+				return
+			}
+
+			if chunkOrError.Chunk.SequenceNumber <= maxSequenceNumber {
+				err := d.router.SendChunk(*chunkOrError.Chunk)
+				if err != nil {
+					d.cancel(fmt.Errorf("replayDispatcher.ReplayStream(): %w", err))
+					return
+				}
+			} else {
+				break
+			}
+		}
+	})
 }
 
 func (d *replayDispatcher) IsDone() bool {

@@ -95,7 +95,7 @@ func (client *StreamReplayClient) GetMessageInfo() (*MessageInfo, error) {
 //   - [ErrSession] on any other failure.
 func (client *StreamReplayClient) StartWithoutKnownDirection() error {
 	if !client.started {
-		if err := client.startStream(replayapi.Any); err != nil {
+		if err := client.startStream(); err != nil {
 			return err
 		}
 	}
@@ -111,7 +111,7 @@ func (client *StreamReplayClient) StartWithoutKnownDirection() error {
 //   - [ErrSession] on any other failure.
 func (client *StreamReplayClient) Write(buf []byte) (int, error) {
 	if !client.started {
-		if err := client.startStream(replayapi.Send); err != nil {
+		if err := client.startStream(); err != nil {
 			return 0, err
 		}
 	}
@@ -185,7 +185,7 @@ func (client *StreamReplayClient) FinalizeWrite() error {
 //   - [ErrSession] on any other failure.
 func (client *StreamReplayClient) Read(buf []byte) (int, error) {
 	if !client.started {
-		if err := client.startStream(replayapi.Receive); err != nil {
+		if err := client.startStream(); err != nil {
 			return 0, err
 		}
 
@@ -316,11 +316,8 @@ func (client *StreamReplayClient) DoNotRequireMatch() {
 	client.requireMatch = false
 }
 
-func (client *StreamReplayClient) startStream(direction replayapi.MessageDirection) error {
+func (client *StreamReplayClient) startStream() error {
 	requireMatch := client.requireMatch
-	if direction != replayapi.Receive {
-		requireMatch = true
-	}
 
 	resp, err := client.httpclient.ReplayStreamWithResponse(
 		client.ctx,
@@ -328,7 +325,6 @@ func (client *StreamReplayClient) startStream(direction replayapi.MessageDirecti
 		&replayapi.ReplayStreamParams{
 			AgentRole:        string(client.agentRole),
 			ServerRole:       string(client.serverRole),
-			InitialDirection: direction,
 			RequireMatch:     &requireMatch,
 		},
 	)

@@ -41,17 +41,6 @@ func (q *addChunkQuery) Exec(ctx context.Context, tx *sql.Tx, chunk Chunk) error
 	return err
 }
 
-type backfillMsgHashQuery struct{ queryBase }
-
-func (q *backfillMsgHashQuery) Prepare(ctx context.Context, db *sql.DB) error {
-	return q.queryBase.Prepare(ctx, db, `UPDATE chunks SET msghash=?1 WHERE msgid=?2;`)
-}
-
-func (q *backfillMsgHashQuery) Exec(ctx context.Context, tx *sql.Tx, hash string, msgID types.MessageID) error {
-	_, err := q.Stmt(ctx, tx).ExecContext(ctx, hash, msgID)
-	return err
-}
-
 type getMessageLengthQuery struct{ queryBase }
 
 func (q *getMessageLengthQuery) Prepare(ctx context.Context, db *sql.DB) error {
@@ -317,7 +306,7 @@ func (q *identifyStreamByContentQuery) Prepare(ctx context.Context, db *sql.DB) 
 	return q.queryBase.Prepare(ctx, db, `
 	SELECT
 		seqnum, streamid, slot, msgid, chunknum, sender, receiver, data,
-		endofmsg, msgnum, endofstream, endofconv, msghash
+		endofmsg, msgnum, endofstream, endofconv
 	FROM chunks
 	WHERE seqnum>=?1 AND streamid>=?2 AND hash=?3
 	ORDER BY seqnum ASC;
@@ -332,7 +321,7 @@ func (q *identifyStreamByContentQuery) Query(ctx context.Context, tx *sql.Tx, si
 	)
 }
 
-func (q *identifyStreamByContentQuery) ScanRows(rows *sql.Rows, chunk *Chunk, msgHash *string) error {
+func (q *identifyStreamByContentQuery) ScanRows(rows *sql.Rows, chunk *Chunk) error {
 	return rows.Scan(
 		&chunk.SequenceNumber,
 		&chunk.StreamID,
@@ -346,7 +335,6 @@ func (q *identifyStreamByContentQuery) ScanRows(rows *sql.Rows, chunk *Chunk, ms
 		&chunk.MsgNumber,
 		&chunk.EndOfStream,
 		&chunk.EndOfConversation,
-		msgHash,
 	)
 }
 
@@ -366,70 +354,7 @@ func (q *identifyStreamByContentQuery) One(ctx context.Context, tx *sql.Tx, sig 
 	}
 
 	chunk := Chunk{HashSoFar: sig.HashSoFar}
-	var msgHash string
-	if err = q.ScanRows(rows, &chunk, &msgHash); err != nil {
-		return nil, err
-	}
-
-	return &chunk, nil
-}
-
-type identifyStreamByDirectionQuery struct{ queryBase }
-
-func (q *identifyStreamByDirectionQuery) Prepare(ctx context.Context, db *sql.DB) error {
-	return q.queryBase.Prepare(ctx, db, `
-	SELECT seqnum, streamid, slot, msgid, chunknum, data, hash, endofmsg, endofstream, endofconv
-	FROM chunks
-	WHERE
-		seqnum >= ?1   AND
-		streamid >= ?2 AND
-		chunknum=0     AND
-		sender=?3      AND
-		receiver=?4    AND
-		msgnum=0
-	ORDER BY seqnum ASC
-	LIMIT 1;
-	`)
-}
-
-func (q *identifyStreamByDirectionQuery) One(ctx context.Context, tx *sql.Tx, sig DirectionSignature) (*Chunk, error) {
-	rows, err := q.Stmt(ctx, tx).QueryContext(ctx,
-		sig.MinSequenceNumber,
-		sig.MinStreamID,
-		sig.Sender,
-		sig.Receiver,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			return nil, err
-		}
-
-		return nil, nil
-	}
-
-	chunk := Chunk{
-		Sender:    sig.Sender,
-		Receiver:  sig.Receiver,
-		MsgNumber: 0,
-	}
-	err = rows.Scan(
-		&chunk.SequenceNumber,
-		&chunk.StreamID,
-		&chunk.Slot,
-		&chunk.MsgID,
-		&chunk.ChunkNumber,
-		&chunk.Data,
-		&chunk.HashSoFar,
-		&chunk.EndOfMessage,
-		&chunk.EndOfStream,
-		&chunk.EndOfConversation,
-	)
-	if err != nil {
+	if err = q.ScanRows(rows, &chunk); err != nil {
 		return nil, err
 	}
 

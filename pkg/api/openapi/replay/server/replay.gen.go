@@ -124,13 +124,8 @@ type ReplayStreamParams struct {
 	// ServerRole A string that identifies the server's role in the stream
 	ServerRole externalRef0.PeerName `form:"server_role" json:"server_role"`
 
-	// InitialDirection Initial message direction of the stream
-	InitialDirection MessageDirection `form:"initial_direction" json:"initial_direction"`
-
 	// RequireMatch A flag that when set, will cause the request to fail the replay
-	// session if no matching message was found at this stage. This flag
-	// works for both incoming and outgoing messages but makes sense only when
-	// initial message direction is "receive".
+	// session if no matching message was found at this stage.
 	RequireMatch *bool `form:"require_match,omitempty" json:"require_match,omitempty"`
 }
 
@@ -275,19 +270,6 @@ func (siw *ServerInterfaceWrapper) ReplayStream(w http.ResponseWriter, r *http.R
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "server_role"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "server_role", Err: err})
-		}
-		return
-	}
-
-	// ------------- Required query parameter "initial_direction" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, true, "initial_direction", r.URL.Query(), &params.InitialDirection, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "initial_direction"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "initial_direction", Err: err})
 		}
 		return
 	}
