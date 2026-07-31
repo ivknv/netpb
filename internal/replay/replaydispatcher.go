@@ -102,7 +102,7 @@ func (d *replayDispatcher) DispatchLoop() {
 		}
 
 		d.stallDeadline.Stop()
-		d.router.CleanupChunkSources()
+		d.router.CleanupStreams()
 		d.cancel(nil)
 
 		d.logger.Debug("Waiting for background goroutines to finish")
@@ -186,7 +186,7 @@ func (d *replayDispatcher) DispatchLoop() {
 			}
 
 			if chunk.EndOfStream {
-				d.router.DeleteChunkSource(chunk.StreamID)
+				d.router.DeleteStream(chunk.StreamID)
 			}
 		}
 	}

@@ -175,8 +175,9 @@ func (s *ReplaySession) BeginStream(agentRole types.AgentRole, serverRole types.
 	)
 
 	streamReplay := newStreamReplay(s, streamReplayID, agentRole, serverRole)
+	s.router.AddStreamReplay(streamReplay)
 
-	return s.router.AddStreamReplay(streamReplay), nil
+	return streamReplay, nil
 }
 
 // Retrieve a [StreamReplay] instance that was previously created with
