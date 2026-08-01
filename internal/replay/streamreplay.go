@@ -55,7 +55,7 @@ type StreamReplay struct {
 	serverRole     types.ServerRole
 	chunkSize      int
 	logger         *slog.Logger
-	currentChunk   atomic.Pointer[database.Chunk]
+	currentChunk   *database.Chunk
 	lastChunk      *database.Chunk
 	direction      atomic.Int32
 
@@ -365,8 +365,8 @@ func (r *StreamReplay) ackCurrentChunk() error {
 		return err
 	}
 
-	if chunk := r.currentChunk.Load(); chunk != nil {
-		r.currentChunk.Store(nil)
+	if r.currentChunk != nil {
+		r.currentChunk = nil
 		r.direction.Store(int32(StreamReplayDirectionEither))
 	}
 
@@ -386,7 +386,7 @@ func (r *StreamReplay) acceptChunk(chunk *database.Chunk) {
 		r.lastChunk = chunk
 	}
 
-	r.currentChunk.Store(chunk)
+	r.currentChunk = chunk
 	r.sendSide.AcceptChunk(chunk)
 	r.recvSide.AcceptChunk(chunk)
 }
