@@ -17,6 +17,9 @@ type RecordedConversation struct {
 	mutex     sync.Mutex
 	slots     map[types.Slot]*RecordedStream
 	finalized bool
+
+	// Used exclusively by [RecordSession.writeChunk]
+	hasher *common.ConversationHasher
 }
 
 func (c *RecordedConversation) ID() types.ConversationID {

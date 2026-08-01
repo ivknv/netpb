@@ -75,6 +75,7 @@ type Chunk struct {
 	Receiver          types.Receiver       // String that identifies the receiver peer of this chunk/message
 	Data              string               // Data that is carried by the chunk
 	HashSoFar         string               // hex-encoded 128-bit rolling hash of all data up to this chunk
+	ConversationHash  string               // hex-encoded 128-bit conversation-wide hash that represents the current state
 	EndOfMessage      bool                 // True if this is the last chunk in the message
 	MsgNumber         int64                // Message index within the stream
 	EndOfStream       bool                 // True if this is the last chunk of the stream
@@ -100,6 +101,7 @@ func (c Chunk) Equal(other Chunk) bool {
 		c.Receiver == other.Receiver &&
 		c.Data == other.Data &&
 		c.HashSoFar == other.HashSoFar &&
+		c.ConversationHash == other.ConversationHash &&
 		c.MsgNumber == other.MsgNumber &&
 		c.EndOfMessage == other.EndOfMessage &&
 		c.EndOfStream == other.EndOfStream &&
@@ -475,6 +477,7 @@ func (d *Playbook) create(ctx context.Context) error {
 		receiver    TEXT                NOT NULL,
 		data        BLOB                NOT NULL CHECK(length(data) == %d OR (length(data) <= %d AND endofmsg == 1)),
 		hash        TEXT                NOT NULL CHECK(length(hash) == 32),
+		convhash    TEXT                         CHECK(convhash IS NULL OR (length(convhash) == 32)),
 		endofmsg    INTEGER             NOT NULL CHECK(endofmsg IN (0, 1)),
 		msgnum      INTEGER             NOT NULL CHECK(msgnum >= 0),
 		endofstream INTEGER             NOT NULL CHECK(endofstream IN (0, 1)),

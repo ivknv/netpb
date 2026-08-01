@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/ivknv/netpb/internal/common"
 	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
 )
@@ -77,6 +78,7 @@ func (s *RecordSession) StartNewConversation() *RecordedConversation {
 		chunkSize: s.chunkSize,
 		session:   s,
 		slots:     make(map[types.Slot]*RecordedStream),
+		hasher:    common.NewConversationHasher(),
 	}
 
 	s.mutex.Lock()
@@ -201,11 +203,15 @@ func (s *RecordSession) finalizeConversation(conversation *RecordedConversation)
 	return conversation.closeUnsafe()
 }
 
-func (s *RecordSession) writeChunk(chunk database.Chunk) error {
+func (s *RecordSession) writeChunk(hasher *common.ConversationHasher, chunk database.Chunk) error {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
+	hasher.UpdateSlot(chunk.Slot, chunk.HashSoFar)
+
 	chunk.SequenceNumber = s.lastSequenceNumber + 1
+	chunk.ConversationHash = hasher.HexSum()
+
 	err := s.tx.AddChunk(s.ctx, chunk)
 	if err != nil {
 		return err

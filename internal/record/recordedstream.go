@@ -102,7 +102,7 @@ type streamMessageWriterOutput struct {
 }
 
 func (o *streamMessageWriterOutput) WriteChunk(chunk database.Chunk) error {
-	return o.stream.session.writeChunk(chunk)
+	return o.stream.session.writeChunk(o.stream.conversation.hasher, chunk)
 }
 
 func (o *streamMessageWriterOutput) Close() error {

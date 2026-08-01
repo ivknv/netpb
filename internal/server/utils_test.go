@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/hex"
 	"log/slog"
 	"net"
 	"net/http"
@@ -41,27 +40,47 @@ func createSessionDB(dsn string, chunkSize int, chunks []database.Chunk) error {
 	return tx.Commit()
 }
 
+type streamKey struct {
+	conversationID types.ConversationID
+	slot types.Slot
+}
+
 func computeChunkHashes(chunks []database.Chunk) []database.Chunk {
 	output := make([]database.Chunk, len(chunks))
-	streams := make(map[types.StreamID]*common.ChunkHasher)
+	chunkHashers := make(map[streamKey]*common.ChunkHasher)
+	convHashers := make(map[types.ConversationID]*common.ConversationHasher)
 
 	for i := range chunks {
 		chunk := &chunks[i]
 
-		if _, ok := streams[chunk.StreamID]; !ok {
-			streams[chunk.StreamID] = common.NewChunkHasher()
+		chunkHasherKey := streamKey{
+			conversationID: types.ConversationID(chunk.StreamID),
+			slot: chunk.Slot,
+		}
+		chunkHasher := chunkHashers[chunkHasherKey]
+		if chunkHasher == nil {
+			chunkHasher = common.NewChunkHasher()
+			chunkHashers[chunkHasherKey] = chunkHasher
 		}
 
-		h := streams[chunk.StreamID]
-		h.Write(common.HashableChunk{
+		convHasher := convHashers[types.ConversationID(chunk.StreamID)]
+		if convHasher == nil {
+			convHasher = common.NewConversationHasher()
+			convHashers[types.ConversationID(chunk.StreamID)] = convHasher
+		}
+
+		chunkHasher.Write(common.HashableChunk{
 			Sender:       chunk.Sender,
 			Receiver:     chunk.Receiver,
 			Data:         chunk.Data,
 			EndOfMessage: chunk.EndOfMessage,
 		})
 
+		convHasher.UpdateSlot(chunk.Slot, chunkHasher.HexSum())
+
 		output[i] = *chunk
-		output[i].HashSoFar = hex.EncodeToString(h.Sum(nil))
+		output[i].HashSoFar = chunkHasher.HexSum()
+		output[i].ConversationHash = convHasher.HexSum()
 	}
 
 	return output
