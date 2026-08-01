@@ -16,30 +16,6 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
-// Defines values for MessageDirection.
-const (
-	Any     MessageDirection = "any"
-	None    MessageDirection = "none"
-	Receive MessageDirection = "receive"
-	Send    MessageDirection = "send"
-)
-
-// Valid indicates whether the value is a known member of the MessageDirection enum.
-func (e MessageDirection) Valid() bool {
-	switch e {
-	case Any:
-		return true
-	case None:
-		return true
-	case Receive:
-		return true
-	case Send:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for ReplaySessionStatusStatus.
 const (
 	Failed     ReplaySessionStatusStatus = "failed"
@@ -60,18 +36,6 @@ func (e ReplaySessionStatusStatus) Valid() bool {
 		return false
 	}
 }
-
-// GetMessageInfoResponse Information about the next message in the stream replay
-type GetMessageInfoResponse struct {
-	// Direction Direction of the message in the stream
-	Direction MessageDirection `json:"direction"`
-
-	// Length Length of the next expected message
-	Length int64 `json:"length"`
-}
-
-// MessageDirection Direction of the message in the stream
-type MessageDirection string
 
 // ReplaySessionStatus Current status of a replay session
 type ReplaySessionStatus struct {
@@ -224,9 +188,6 @@ type ClientInterface interface {
 	// GetReplaySessionStatus request
 	GetReplaySessionStatus(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// GetMessageInfo request
-	GetMessageInfo(ctx context.Context, sessionId externalRef0.SessionID, streamReplayId StreamReplayID, reqEditors ...RequestEditorFn) (*http.Response, error)
-
 	// ReceiveMessage request
 	ReceiveMessage(ctx context.Context, sessionId externalRef0.SessionID, streamReplayId StreamReplayID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -275,18 +236,6 @@ func (c *Client) ReplayStream(ctx context.Context, sessionId externalRef0.Sessio
 
 func (c *Client) GetReplaySessionStatus(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetReplaySessionStatusRequest(c.Server, sessionId)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) GetMessageInfo(ctx context.Context, sessionId externalRef0.SessionID, streamReplayId StreamReplayID, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetMessageInfoRequest(c.Server, sessionId, streamReplayId)
 	if err != nil {
 		return nil, err
 	}
@@ -512,47 +461,6 @@ func NewGetReplaySessionStatusRequest(server string, sessionId externalRef0.Sess
 	return req, nil
 }
 
-// NewGetMessageInfoRequest generates requests for GetMessageInfo
-func NewGetMessageInfoRequest(server string, sessionId externalRef0.SessionID, streamReplayId StreamReplayID) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "session_id", sessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "stream_replay_id", streamReplayId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/replay/sessions/%s/streams/%s/message-info", pathParam0, pathParam1)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
 // NewReceiveMessageRequest generates requests for ReceiveMessage
 func NewReceiveMessageRequest(server string, sessionId externalRef0.SessionID, streamReplayId StreamReplayID) (*http.Request, error) {
 	var err error
@@ -754,9 +662,6 @@ type ClientWithResponsesInterface interface {
 	// GetReplaySessionStatusWithResponse request
 	GetReplaySessionStatusWithResponse(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*GetReplaySessionStatusResp, error)
 
-	// GetMessageInfoWithResponse request
-	GetMessageInfoWithResponse(ctx context.Context, sessionId externalRef0.SessionID, streamReplayId StreamReplayID, reqEditors ...RequestEditorFn) (*GetMessageInfoResp, error)
-
 	// ReceiveMessageWithResponse request
 	ReceiveMessageWithResponse(ctx context.Context, sessionId externalRef0.SessionID, streamReplayId StreamReplayID, reqEditors ...RequestEditorFn) (*ReceiveMessageResp, error)
 
@@ -895,39 +800,6 @@ func (r GetReplaySessionStatusResp) ContentType() string {
 	return ""
 }
 
-type GetMessageInfoResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *GetMessageInfoResponse
-	JSON400      *externalRef0.Error
-	JSON404      *externalRef0.Error
-	JSON409      *externalRef0.Error
-}
-
-// Status returns HTTPResponse.Status
-func (r GetMessageInfoResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r GetMessageInfoResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r GetMessageInfoResp) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
 type ReceiveMessageResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -1058,15 +930,6 @@ func (c *ClientWithResponses) GetReplaySessionStatusWithResponse(ctx context.Con
 		return nil, err
 	}
 	return ParseGetReplaySessionStatusResp(rsp)
-}
-
-// GetMessageInfoWithResponse request returning *GetMessageInfoResp
-func (c *ClientWithResponses) GetMessageInfoWithResponse(ctx context.Context, sessionId externalRef0.SessionID, streamReplayId StreamReplayID, reqEditors ...RequestEditorFn) (*GetMessageInfoResp, error) {
-	rsp, err := c.GetMessageInfo(ctx, sessionId, streamReplayId, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseGetMessageInfoResp(rsp)
 }
 
 // ReceiveMessageWithResponse request returning *ReceiveMessageResp
@@ -1250,53 +1113,6 @@ func ParseGetReplaySessionStatusResp(rsp *http.Response) (*GetReplaySessionStatu
 			return nil, err
 		}
 		response.JSON404 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseGetMessageInfoResp parses an HTTP response from a GetMessageInfoWithResponse call
-func ParseGetMessageInfoResp(rsp *http.Response) (*GetMessageInfoResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &GetMessageInfoResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest GetMessageInfoResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest externalRef0.Error
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest externalRef0.Error
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest externalRef0.Error
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON409 = &dest
 
 	}
 

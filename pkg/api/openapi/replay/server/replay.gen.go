@@ -18,30 +18,6 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
-// Defines values for MessageDirection.
-const (
-	Any     MessageDirection = "any"
-	None    MessageDirection = "none"
-	Receive MessageDirection = "receive"
-	Send    MessageDirection = "send"
-)
-
-// Valid indicates whether the value is a known member of the MessageDirection enum.
-func (e MessageDirection) Valid() bool {
-	switch e {
-	case Any:
-		return true
-	case None:
-		return true
-	case Receive:
-		return true
-	case Send:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for ReplaySessionStatusStatus.
 const (
 	Failed     ReplaySessionStatusStatus = "failed"
@@ -62,18 +38,6 @@ func (e ReplaySessionStatusStatus) Valid() bool {
 		return false
 	}
 }
-
-// GetMessageInfoResponse Information about the next message in the stream replay
-type GetMessageInfoResponse struct {
-	// Direction Direction of the message in the stream
-	Direction MessageDirection `json:"direction"`
-
-	// Length Length of the next expected message
-	Length int64 `json:"length"`
-}
-
-// MessageDirection Direction of the message in the stream
-type MessageDirection string
 
 // ReplaySessionStatus Current status of a replay session
 type ReplaySessionStatus struct {
@@ -155,9 +119,6 @@ type ServerInterface interface {
 
 	// (GET /replay/sessions/{session_id}/status)
 	GetReplaySessionStatus(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID)
-
-	// (GET /replay/sessions/{session_id}/streams/{stream_replay_id}/message-info)
-	GetMessageInfo(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, streamReplayId StreamReplayID)
 
 	// (POST /replay/sessions/{session_id}/streams/{stream_replay_id}/receive)
 	ReceiveMessage(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, streamReplayId StreamReplayID)
@@ -315,41 +276,6 @@ func (siw *ServerInterfaceWrapper) GetReplaySessionStatus(w http.ResponseWriter,
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetReplaySessionStatus(w, r, sessionId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// GetMessageInfo operation middleware
-func (siw *ServerInterfaceWrapper) GetMessageInfo(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "session_id" -------------
-	var sessionId externalRef0.SessionID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "session_id", r.PathValue("session_id"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "stream_replay_id" -------------
-	var streamReplayId StreamReplayID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "stream_replay_id", r.PathValue("stream_replay_id"), &streamReplayId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stream_replay_id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetMessageInfo(w, r, sessionId, streamReplayId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -599,7 +525,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/replay/sessions/{session_id}/end", wrapper.EndReplaySession)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/replay/sessions/{session_id}/replay-stream", wrapper.ReplayStream)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/replay/sessions/{session_id}/status", wrapper.GetReplaySessionStatus)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/replay/sessions/{session_id}/streams/{stream_replay_id}/message-info", wrapper.GetMessageInfo)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/replay/sessions/{session_id}/streams/{stream_replay_id}/receive", wrapper.ReceiveMessage)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/replay/sessions/{session_id}/streams/{stream_replay_id}/send", wrapper.SendMessage)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/replay/start", wrapper.StartReplaySession)
@@ -832,71 +757,6 @@ func (response GetReplaySessionStatus404JSONResponse) VisitGetReplaySessionStatu
 	return err
 }
 
-type GetMessageInfoRequestObject struct {
-	SessionId      externalRef0.SessionID `json:"session_id"`
-	StreamReplayId StreamReplayID         `json:"stream_replay_id"`
-}
-
-type GetMessageInfoResponseObject interface {
-	VisitGetMessageInfoResponse(w http.ResponseWriter) error
-}
-
-type GetMessageInfo200JSONResponse GetMessageInfoResponse
-
-func (response GetMessageInfo200JSONResponse) VisitGetMessageInfoResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetMessageInfo400JSONResponse externalRef0.Error
-
-func (response GetMessageInfo400JSONResponse) VisitGetMessageInfoResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetMessageInfo404JSONResponse externalRef0.Error
-
-func (response GetMessageInfo404JSONResponse) VisitGetMessageInfoResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetMessageInfo409JSONResponse externalRef0.Error
-
-func (response GetMessageInfo409JSONResponse) VisitGetMessageInfoResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type ReceiveMessageRequestObject struct {
 	SessionId      externalRef0.SessionID `json:"session_id"`
 	StreamReplayId StreamReplayID         `json:"stream_replay_id"`
@@ -1093,9 +953,6 @@ type StrictServerInterface interface {
 	// (GET /replay/sessions/{session_id}/status)
 	GetReplaySessionStatus(ctx context.Context, request GetReplaySessionStatusRequestObject) (GetReplaySessionStatusResponseObject, error)
 
-	// (GET /replay/sessions/{session_id}/streams/{stream_replay_id}/message-info)
-	GetMessageInfo(ctx context.Context, request GetMessageInfoRequestObject) (GetMessageInfoResponseObject, error)
-
 	// (POST /replay/sessions/{session_id}/streams/{stream_replay_id}/receive)
 	ReceiveMessage(ctx context.Context, request ReceiveMessageRequestObject) (ReceiveMessageResponseObject, error)
 
@@ -1233,33 +1090,6 @@ func (sh *strictHandler) GetReplaySessionStatus(w http.ResponseWriter, r *http.R
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetReplaySessionStatusResponseObject); ok {
 		if err := validResponse.VisitGetReplaySessionStatusResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// GetMessageInfo operation middleware
-func (sh *strictHandler) GetMessageInfo(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, streamReplayId StreamReplayID) {
-	var request GetMessageInfoRequestObject
-
-	request.SessionId = sessionId
-	request.StreamReplayId = streamReplayId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.GetMessageInfo(ctx, request.(GetMessageInfoRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetMessageInfo")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetMessageInfoResponseObject); ok {
-		if err := validResponse.VisitGetMessageInfoResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

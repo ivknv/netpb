@@ -259,55 +259,6 @@ func (s *replayServer) ReplayStream(
 	}, nil
 }
 
-func (s *replayServer) GetMessageInfo(
-	ctx context.Context,
-	req replayapi.GetMessageInfoRequestObject,
-) (replayapi.GetMessageInfoResponseObject, error) {
-	session := s.getSession(types.ReplaySessionID(req.SessionId))
-	if session == nil {
-		return replayapi.GetMessageInfo404JSONResponse{
-			Code:    commonapi.SessionNotFound,
-			Message: "No active replay session found with the requested ID",
-		}, nil
-	}
-
-	streamReplay := session.GetStreamReplay(types.StreamReplayID(req.StreamReplayId))
-	if streamReplay == nil {
-		return replayapi.GetMessageInfo404JSONResponse{
-			Code:    commonapi.StreamNotFound,
-			Message: "No active stream found with the requested ID",
-		}, nil
-	}
-
-	var direction replayapi.MessageDirection
-	switch streamReplay.Direction() {
-	case replay.StreamReplayDirectionSend:
-		direction = replayapi.Send
-	case replay.StreamReplayDirectionRecv:
-		direction = replayapi.Receive
-	case replay.StreamReplayDirectionEither:
-		direction = replayapi.Any
-	default:
-		direction = replayapi.None
-	}
-
-	response := replayapi.GetMessageInfo200JSONResponse{Direction: direction}
-	if direction != replayapi.None {
-		msgLength, err := streamReplay.GetCurrentMessageLength()
-		if err != nil {
-			if replay.IsReplayError(err) {
-				return replayapi.GetMessageInfo409JSONResponse(convertReplayError(err)), nil
-			}
-
-			return nil, err
-		}
-
-		response.Length = msgLength
-	}
-
-	return &response, nil
-}
-
 func (s *replayServer) SendMessage(
 	ctx context.Context,
 	req replayapi.SendMessageRequestObject,

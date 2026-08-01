@@ -163,13 +163,6 @@ func (q *replayQueries) MatchByPeerNames(sig database.PeerSignature) (*database.
 	return nil, ErrNoMatchingStream
 }
 
-func (q *replayQueries) GetMessageLength(msgID types.MessageID) (int64, error) {
-	length, err := q.playbook.UseTx(func(tx *database.PlaybookTx) (any, error) {
-		return tx.GetMessageLength(q.ctx, msgID)
-	})
-	return length.(int64), err
-}
-
 func (q *replayQueries) GetAllChunks() (<-chan database.ChunkOrError, error) {
 	output := make(chan database.ChunkOrError)
 

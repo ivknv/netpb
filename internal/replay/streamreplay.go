@@ -116,16 +116,6 @@ func (r *StreamReplay) Direction() StreamReplayDirection {
 	return StreamReplayDirection(r.direction.Load())
 }
 
-// Get current message length. If there is no current message, returns 0, nil.
-func (r *StreamReplay) GetCurrentMessageLength() (int64, error) {
-	chunk := r.currentChunk.Load()
-	if chunk == nil {
-		return 0, nil
-	}
-
-	return r.queries.GetMessageLength(chunk.MsgID)
-}
-
 // Prepares the stream for either send- or incoming message. It queries the
 // database for a message matching the (server, agent) role pair.
 //

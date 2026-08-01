@@ -35,7 +35,6 @@ type Playbook struct {
 	db *sql.DB
 
 	addChunkQuery                       addChunkQuery
-	getMessageLengthQuery               getMessageLengthQuery
 	getMinMessageLengthQuery            getMinMessageLengthQuery
 	getAllChunksQuery                   getAllChunksQuery
 	getStreamChunksQuery                getStreamChunksQuery
@@ -262,10 +261,6 @@ func (d *Playbook) prepare(ctx context.Context) error {
 		return err
 	}
 
-	if err := d.getMessageLengthQuery.Prepare(ctx, d.db); err != nil {
-		return err
-	}
-
 	if err := d.getMinMessageLengthQuery.Prepare(ctx, d.db); err != nil {
 		return err
 	}
@@ -355,10 +350,6 @@ func (d *Playbook) closeQueries() error {
 	}
 
 	if err := d.indexStreamMessagesQuery.Close(); err != nil {
-		return err
-	}
-
-	if err := d.getMessageLengthQuery.Close(); err != nil {
 		return err
 	}
 
@@ -576,14 +567,6 @@ func (tx *PlaybookTx) FinalizeStream(ctx context.Context, streamID types.StreamI
 // Returns a database error if the update fails.
 func (tx *PlaybookTx) FinalizeConversation(ctx context.Context, conversationID types.ConversationID) error {
 	return tx.pb.endConversationQuery.Exec(ctx, tx.tx, conversationID)
-}
-
-// Queries the database for message length.
-//
-// If the message is not found, returns (0, [ErrMessageNotFound]), otherwise
-// returns (message length in bytes, nil).
-func (tx *PlaybookTx) GetMessageLength(ctx context.Context, msgID types.MessageID) (int64, error) {
-	return tx.pb.getMessageLengthQuery.One(ctx, tx.tx, msgID)
 }
 
 // Queries the database for a minimum message length. This is intended to be

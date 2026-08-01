@@ -39,55 +39,6 @@ type StreamReplayClient struct {
 	started bool
 }
 
-// Information about the stream's message
-type MessageInfo struct {
-	// Message's direction
-	Direction string
-
-	// Message length
-	Length int64
-}
-
-// Queries information about the stream replay's current message
-// Possible error codes:
-//   - [ErrSessionNotFound] no active session was found.
-//   - [ErrSession] on any other failure.
-func (client *StreamReplayClient) GetMessageInfo() (*MessageInfo, error) {
-	resp, err := client.httpclient.GetMessageInfoWithResponse(
-		client.ctx,
-		int64(client.sessionID),
-		int64(client.streamReplayID),
-	)
-	if err != nil {
-		return nil, fmt.Errorf(
-			"StreamReplayClient.GetMessageInfo: %w: %w",
-			ErrSession,
-			err,
-		)
-	}
-
-	if resp.JSON404 != nil {
-		return nil, convertErrorObject(resp.JSON404)
-	}
-
-	if resp.JSON409 != nil {
-		return nil, convertErrorObject(resp.JSON409)
-	}
-
-	if resp.JSON200 != nil {
-		return &MessageInfo{
-			Direction: string(resp.JSON200.Direction),
-			Length:    resp.JSON200.Length,
-		}, nil
-	}
-
-	return nil, fmt.Errorf(
-		"StreamReplayClient.GetMessageInfo: %w: unexpected status code %v",
-		ErrSession,
-		resp.StatusCode(),
-	)
-}
-
 // Start stream replay without a known initial message direction. This picks
 // the next stream replay based entirely on order and provided roles.
 // Possible error codes:

@@ -42,36 +42,6 @@ func (q *addChunkQuery) Exec(ctx context.Context, tx *sql.Tx, chunk Chunk) error
 	return err
 }
 
-type getMessageLengthQuery struct{ queryBase }
-
-func (q *getMessageLengthQuery) Prepare(ctx context.Context, db *sql.DB) error {
-	return q.queryBase.Prepare(ctx, db, `SELECT length FROM message_info WHERE msgid=?1 LIMIT 1;`)
-}
-
-func (q *getMessageLengthQuery) One(ctx context.Context, tx *sql.Tx, msgID types.MessageID) (int64, error) {
-	rows, err := q.Stmt(ctx, tx).QueryContext(ctx, msgID)
-	if err != nil {
-		return 0, err
-	}
-	defer func() { _ = rows.Close() }()
-
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			return 0, err
-		}
-
-		return 0, ErrMessageNotFound
-	}
-
-	var length int64
-	err = rows.Scan(&length)
-	if err != nil {
-		return 0, err
-	}
-
-	return length, nil
-}
-
 type getAllChunksQuery struct{ queryBase }
 
 func (q *getAllChunksQuery) Prepare(ctx context.Context, db *sql.DB) error {

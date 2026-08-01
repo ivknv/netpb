@@ -223,54 +223,6 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
 
-  /replay/sessions/{session_id}/streams/{stream_replay_id}/message-info:
-    get:
-      description: |
-        Get information about the current expected message in the stream replay.
-      operationId: getMessageInfo
-      tags:
-        - replay
-      parameters:
-        - name: session_id
-          description: Session ID
-          in: path
-          required: true
-          schema:
-            $ref: "../common/common.yaml#/components/schemas/SessionID"
-        - name: stream_replay_id
-          description: Stream replay ID
-          in: path
-          required: true
-          schema:
-            $ref: "#/components/schemas/StreamReplayID"
-      responses:
-        "200":
-          description: Information about the next expected message
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/GetMessageInfoResponse"
-        "400":
-          description: "Bad request"
-          content:
-            application/json:
-              schema:
-                $ref: "../common/common.yaml#/components/schemas/Error"
-        "404":
-          description: Session/replay stream was not found.
-          content:
-            application/json:
-              schema:
-                $ref: "../common/common.yaml#/components/schemas/Error"
-        "409":
-          description: |
-            Replay session has failed. The exact cause is specified in the
-            returned error object.
-          content:
-            application/json:
-              schema:
-                $ref: "../common/common.yaml#/components/schemas/Error"
-
   /replay/sessions/{session_id}/streams/{stream_replay_id}/send:
     post:
       description: |
@@ -396,11 +348,6 @@ components:
         session_id:
           $ref: "../common/common.yaml#/components/schemas/SessionID"
 
-    MessageDirection:
-      description: Direction of the message in the stream
-      type: string
-      enum: [send, receive, any, none]
-
     ReplayStreamResponse:
       description: Response for the replayStream operation
       type: object
@@ -457,20 +404,6 @@ components:
         error:
           code: MessageMismatch
           message: Message mismatch, got an unexpected chunk of data
-
-    GetMessageInfoResponse:
-      description: Information about the next message in the stream replay
-      type: object
-      required: [direction, length]
-      properties:
-        direction:
-          description: Direction of the next expected message
-          $ref: "#/components/schemas/MessageDirection"
-        length:
-          description: Length of the next expected message
-          type: integer
-          format: int64
-          minimum: 0
 
 tags:
   - name: session-control
