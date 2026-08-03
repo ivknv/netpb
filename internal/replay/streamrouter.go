@@ -22,6 +22,8 @@ type streamRouter struct {
 
 	ctx    context.Context
 	logger *slog.Logger
+
+	dispatcher *replayDispatcher
 }
 
 func newStreamRouter(
@@ -231,8 +233,9 @@ func (r *streamRouter) SendChunk(chunk database.Chunk) error {
 	return nil
 }
 
-func (r *streamRouter) RecvChunk(streamReplayID types.StreamReplayID) (*database.Chunk, error) {
+func (r *streamRouter) RecvChunk(streamReplayID types.StreamReplayID, msgNumber int64, chunkNumber int64) (*database.Chunk, error) {
 	for {
+		var entry *streamEntry
 		var streamID types.StreamID
 		var chunkCh chan database.Chunk
 		var resetCh chan struct{}
@@ -246,37 +249,85 @@ func (r *streamRouter) RecvChunk(streamReplayID types.StreamReplayID) (*database
 				resetCh = replayEntry.resetCh
 			}
 
-			if entry := r.getStreamEntryUnsafe(streamID); entry != nil {
+			entry = r.getStreamEntryUnsafe(streamID)
+
+			if entry != nil {
 				chunkCh = entry.chunkCh
+
+				lastMsgNumber := entry.lastReceivedMsgNumber
+				lastChunkNumber := entry.lastReceivedChunkNumber
+
+				if lastMsgNumber > msgNumber || (lastMsgNumber == msgNumber && lastChunkNumber >= chunkNumber) {
+					r.dispatcher.ReplayStream(streamID, msgNumber, chunkNumber)
+				}
 			}
 		}()
 
-		r.logger.Debug(
-			"RecvChunk() iteration",
-			"streamReplayID", streamReplayID,
-			"streamID", streamID,
-		)
+		innerLoop:
+		for {
+			r.logger.Debug(
+				"RecvChunk() iteration",
+				"streamReplayID", streamReplayID,
+				"streamID", streamID,
+				"msgNumber", msgNumber,
+				"chunkNumber", chunkNumber,
+			)
 
-		if chunkCh == nil {
-			return nil, nil
-		}
-
-		if streamID == 0 {
-			panic(fmt.Errorf("No stream claimed for streamReplayID=%d", streamReplayID))
-		}
-
-		select {
-		case chunk := <-chunkCh:
-			return &chunk, nil
-		case <-r.ctx.Done():
-			err := context.Cause(r.ctx)
-			if err != nil && err != context.Canceled {
-				return nil, err
+			if entry == nil {
+				return nil, nil
 			}
 
-			return nil, nil
-		case <-resetCh:
-			// This happens when [streamRouter.RerouteStream] is called
+			if streamID == 0 {
+				panic(fmt.Errorf("No stream claimed for streamReplayID=%d", streamReplayID))
+			}
+
+			select {
+			case chunk := <-chunkCh:
+				func() {
+					r.mutex.Lock()
+					defer r.mutex.Unlock()
+
+					if entry.lastReceivedMsgNumber > chunk.MsgNumber {
+						return
+					}
+
+					if entry.lastReceivedMsgNumber == chunk.MsgNumber && entry.lastReceivedChunkNumber >= chunk.ChunkNumber {
+						return
+					}
+
+					entry.lastReceivedMsgNumber = chunk.MsgNumber
+					entry.lastReceivedChunkNumber = chunk.ChunkNumber
+				}()
+
+				if chunk.MsgNumber < msgNumber || chunk.MsgNumber == msgNumber && chunk.ChunkNumber < chunkNumber {
+					r.logger.Debug(
+						"Skipping chunk",
+						"SequenceNumber", chunk.SequenceNumber,
+						"MsgNumber", chunk.MsgNumber,
+						"ChunkNumber", chunk.ChunkNumber,
+						"desiredMsgNumber", msgNumber,
+						"desiredChunkNumber", chunkNumber,
+					)
+
+					if err := r.dispatcher.AckChunk(chunk.SequenceNumber); err != nil {
+						return nil, err
+					}
+
+					continue
+				}
+
+				return &chunk, nil
+			case <-r.ctx.Done():
+				err := context.Cause(r.ctx)
+				if err != nil && err != context.Canceled {
+					return nil, err
+				}
+
+				return nil, nil
+			case <-resetCh:
+				// This happens when [streamRouter.RerouteStream] is called
+				break innerLoop
+			}
 		}
 	}
 }
@@ -359,7 +410,7 @@ func (r *streamRouter) getOrCreateStreamEntryUnsafe(streamID types.StreamID) *st
 	entry, ok := r.streamEntries[streamID]
 	if !ok {
 		r.logger.Debug("Creating stream entry", "streamID", streamID)
-		entry = &streamEntry{chunkCh: make(chan database.Chunk)}
+		entry = &streamEntry{chunkCh: make(chan database.Chunk), lastReceivedMsgNumber: -1}
 		r.streamEntries[streamID] = entry
 	}
 
@@ -371,6 +422,8 @@ type streamEntry struct {
 	owner                 types.StreamReplayID
 	claimRedirect         types.StreamID
 	currentSequenceNumber types.SequenceNumber
+	lastReceivedMsgNumber int64
+	lastReceivedChunkNumber int64
 }
 
 type streamReplayEntry struct {

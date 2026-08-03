@@ -95,6 +95,8 @@ func OpenReplaySession(
 	queries := newReplayQueries(ctx, config.Logger, claimCache, db)
 	dispatcher := newReplayDispatcher(ctx, cancel, config.Logger, router, queries, stallDeadline)
 
+	router.dispatcher = dispatcher
+
 	session := ReplaySession{
 		ctx:        ctx,
 		cancel:     cancel,

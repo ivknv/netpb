@@ -192,8 +192,13 @@ func (d *replayDispatcher) DispatchLoop() {
 	}
 }
 
-func (d *replayDispatcher) ReplayStream(streamID types.StreamID, maxSequenceNumber types.SequenceNumber) {
-	d.logger.Debug("Replaying stream", "streamID", streamID, "maxSequenceNumber", maxSequenceNumber)
+func (d *replayDispatcher) ReplayStream(streamID types.StreamID, maxMsgNumber int64, maxChunkNumber int64) {
+	d.logger.Debug(
+		"Replaying stream",
+		"streamID", streamID,
+		"maxMsgNumber", maxMsgNumber,
+		"maxChunkNumber", maxChunkNumber,
+	)
 
 	d.wg.Go(func() {
 		ctx, cancel := context.WithCancel(d.ctx)
@@ -211,14 +216,19 @@ func (d *replayDispatcher) ReplayStream(streamID types.StreamID, maxSequenceNumb
 				return
 			}
 
-			if chunkOrError.Chunk.SequenceNumber <= maxSequenceNumber {
-				err := d.router.SendChunk(*chunkOrError.Chunk)
-				if err != nil {
-					d.cancel(fmt.Errorf("replayDispatcher.ReplayStream(): %w", err))
-					return
-				}
-			} else {
+			chunk := chunkOrError.Chunk
+
+			if chunk.MsgNumber > maxMsgNumber {
 				break
+			}
+
+			if chunk.MsgNumber == maxMsgNumber && chunk.ChunkNumber > maxChunkNumber {
+				break
+			}
+
+			if err := d.router.SendChunk(*chunk); err != nil {
+				d.cancel(fmt.Errorf("replayDispatcher.ReplayStream(): %w", err))
+				return
 			}
 		}
 	})

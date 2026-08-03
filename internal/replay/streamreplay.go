@@ -331,29 +331,27 @@ func (r *StreamReplay) requestNextChunk() (*database.Chunk, error) {
 		return nil, nil
 	}
 
-	for {
-		r.logger.Debug("Receiving next chunk")
-		chunk, err := r.router.RecvChunk(r.streamReplayID)
-		if err != nil {
-			return nil, err
+	var nextMsgNumber int64
+	var nextChunkNumber int64
+
+	if r.lastChunk != nil {
+		if r.lastChunk.EndOfMessage {
+			nextMsgNumber = r.lastChunk.MsgNumber + 1
+		} else {
+			nextMsgNumber = r.lastChunk.MsgNumber
+			nextChunkNumber = r.lastChunk.ChunkNumber + 1
 		}
-
-		// Reject chunks if they were already processed in the past
-		if chunk != nil && r.lastChunk != nil {
-			if chunk.MsgNumber < r.lastChunk.MsgNumber {
-				r.logger.Debug("Skipping chunk", "SequenceNumber", chunk.SequenceNumber)
-				continue
-			}
-
-			if chunk.MsgNumber == r.lastChunk.MsgNumber && chunk.ChunkNumber <= r.lastChunk.ChunkNumber {
-				r.logger.Debug("Skipping chunk", "SequenceNumber", chunk.SequenceNumber)
-				continue
-			}
-		}
-
-		r.acceptChunk(chunk)
-		return chunk, nil
 	}
+
+	r.logger.Debug("Receiving next chunk", "nextMsgNumber", nextMsgNumber, "nextChunkNumber", nextChunkNumber)
+
+	chunk, err := r.router.RecvChunk(r.streamReplayID, nextMsgNumber, nextChunkNumber)
+	if err != nil {
+		return nil, err
+	}
+
+	r.acceptChunk(chunk)
+	return chunk, nil
 }
 
 func (r *StreamReplay) ackCurrentChunk() error {
@@ -391,39 +389,6 @@ func (r *StreamReplay) acceptChunk(chunk *database.Chunk) {
 	r.recvSide.AcceptChunk(chunk)
 }
 
-func (r *StreamReplay) catchUpToChunk(msgNumber int64, chunkNumber int64) error {
-	r.logger.Debug("Skipping to matching chunk after switching", "msgNumber", msgNumber, "chunkNumber", chunkNumber)
-
-	for {
-		if err := r.ackCurrentChunk(); err != nil {
-			return err
-		}
-
-		chunk, err := r.router.RecvChunk(r.streamReplayID)
-		if err != nil {
-			return err
-		}
-
-		r.acceptChunk(chunk)
-
-		if chunk == nil {
-			break
-		}
-
-		if chunk.MsgNumber > msgNumber {
-			break
-		}
-
-		if chunk.MsgNumber == msgNumber && chunk.ChunkNumber >= chunkNumber {
-			break
-		}
-	}
-
-	r.logger.Debug("Caught up", "msgNumber", msgNumber, "chunkNumber", chunkNumber)
-
-	return nil
-}
-
 type streamSwitchMatchFunc func(minSequenceNumber types.SequenceNumber) (*database.Chunk, error)
 
 func (r *StreamReplay) switchStream(matchFunc streamSwitchMatchFunc) error {
@@ -454,11 +419,12 @@ func (r *StreamReplay) switchStream(matchFunc streamSwitchMatchFunc) error {
 			"SequenceNumber", chunk.SequenceNumber,
 		)
 
-		if lastChunk := r.lastChunk; lastChunk != nil {
-			r.dispatcher.ReplayStream(lastChunk.StreamID, lastChunk.SequenceNumber)
+		receivedChunk, err := r.router.RecvChunk(r.streamReplayID, chunk.MsgNumber, chunk.ChunkNumber)
+		if err != nil {
+			return err
 		}
 
-		r.catchUpToChunk(chunk.MsgNumber, chunk.ChunkNumber)
+		r.acceptChunk(receivedChunk)
 		break
 	}
 
@@ -472,11 +438,6 @@ func (r *StreamReplay) switchStreamByDirection(sender types.Sender, receiver typ
 		Receiver:  receiver,
 	}
 
-	// If we don't reset currentChunk for both sides to nil, otherwise it might
-	// get ACKed later during stream switching
-	r.sendSide.currentChunk = nil
-	r.recvSide.currentChunk = nil
-
 	return r.switchStream(func(minSequenceNumber types.SequenceNumber) (*database.Chunk, error) {
 		signature.MinSequenceNumber = minSequenceNumber
 		return r.queries.MatchByDirectionWithHash(signature)
@@ -485,11 +446,6 @@ func (r *StreamReplay) switchStreamByDirection(sender types.Sender, receiver typ
 
 func (r *StreamReplay) switchStreamByContent() error {
 	signature := database.ContentSignature{HashSoFar: r.hasher.HexSum()}
-
-	// If we don't reset currentChunk for both sides to nil, otherwise it might
-	// get ACKed later during stream switching
-	r.sendSide.currentChunk = nil
-	r.recvSide.currentChunk = nil
 
 	return r.switchStream(func(minSequenceNumber types.SequenceNumber) (*database.Chunk, error) {
 		signature.MinSequenceNumber = minSequenceNumber
