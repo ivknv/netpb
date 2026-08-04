@@ -2,6 +2,7 @@ package replay
 
 import (
 	"bytes"
+	"errors"
 	"log/slog"
 	"sync"
 	"sync/atomic"
@@ -407,17 +408,21 @@ func (r *StreamReplay) switchStream(matchFunc streamSwitchMatchFunc) error {
 			return ErrStreamMismatch
 		}
 
-		err = r.router.RerouteStream(r.streamReplayID, chunk)
+		err = r.router.RerouteStream(r.streamReplayID, r.lastChunk.StreamID, chunk)
 		if err != nil {
-			minSequenceNumber = chunk.SequenceNumber + 1
-			continue
-		}
+			if !errors.Is(err, errStaleReroute) {
+				minSequenceNumber = chunk.SequenceNumber + 1
+				continue
+			}
 
-		r.logger.Debug(
-			"Stream switching succeeded",
-			"StreamID", chunk.StreamID,
-			"SequenceNumber", chunk.SequenceNumber,
-		)
+			r.logger.Debug("Got rerouted by another stream")
+		} else {
+			r.logger.Debug(
+				"Stream switching succeeded",
+				"StreamID", chunk.StreamID,
+				"SequenceNumber", chunk.SequenceNumber,
+			)
+		}
 
 		receivedChunk, err := r.router.RecvChunk(r.streamReplayID, chunk.MsgNumber, chunk.ChunkNumber)
 		if err != nil {

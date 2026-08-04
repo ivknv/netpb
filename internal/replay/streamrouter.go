@@ -147,15 +147,11 @@ func (r *streamRouter) ClaimStream(streamReplayID types.StreamReplayID, signatur
 
 func (r *streamRouter) RerouteStream(
 	streamReplayID types.StreamReplayID,
+	currentStreamID types.StreamID,
 	chunk *database.Chunk,
 ) error {
-	// Assumptions:
-	// 1) Chunk flow is paused (because dispatch loop is awaiting an ACK at
-	// this point).
-	// 2) Other streams replays are also paused and do not have any data buffered.
-
 	if chunk.SequenceNumber < types.SequenceNumber(r.minSequenceNumber.Load()) {
-		return errClaimStaleSequenceNumber
+		return errRerouteStaleSequenceNumber
 	}
 
 	r.mutex.Lock()
@@ -166,7 +162,12 @@ func (r *streamRouter) RerouteStream(
 	newStreamID := chunk.StreamID
 
 	if oldStreamID == chunk.StreamID {
-		return errClaimConflict
+		return nil
+	}
+
+	if oldStreamID != currentStreamID {
+		// Another reroute already happened
+		return errStaleReroute
 	}
 
 	oldStreamEntry := r.getStreamEntryUnsafe(oldStreamID)
@@ -174,7 +175,7 @@ func (r *streamRouter) RerouteStream(
 
 	if newStreamEntry.currentSequenceNumber > chunk.SequenceNumber {
 		// The new stream has already moved further than required, cannot swap
-		return errClaimConflict
+		return errRerouteConflict
 	}
 
 	otherStreamReplayID := newStreamEntry.owner
