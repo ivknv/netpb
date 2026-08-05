@@ -1,7 +1,6 @@
 package replay
 
 import (
-	"errors"
 	"log/slog"
 
 	"github.com/ivknv/netpb/internal/common"
@@ -10,17 +9,17 @@ import (
 )
 
 type streamReplaySendSide struct {
-	currentChunk   *database.Chunk
-	accumulator *common.ChunkAccumulator
+	currentChunk *database.Chunk
+	accumulator  *common.ChunkAccumulator
 
 	logger *slog.Logger
 
-	dispatcher *replayDispatcher
+	dispatcher   *replayDispatcher
 	streamReplay *StreamReplay
 }
 
 func (s *streamReplaySendSide) IsActive() bool {
-	return s.streamReplay.Direction() & StreamReplayDirectionSend == StreamReplayDirectionSend
+	return s.streamReplay.Direction()&StreamReplayDirectionSend == StreamReplayDirectionSend
 }
 
 func (s *streamReplaySendSide) onChunkAccumulated(chunkData []byte, endOfMessage bool) error {
@@ -31,46 +30,36 @@ func (s *streamReplaySendSide) onChunkAccumulated(chunkData []byte, endOfMessage
 		EndOfMessage: endOfMessage,
 	})
 
-	for {
-		if s.currentChunk == nil && s.IsActive() {
-			if _, err := s.streamReplay.requestNextChunk(); err != nil {
-				return err
-			}
+	currentHash := s.streamReplay.hasher.HexSum()
+
+	verifyChunk := func(chunk *database.Chunk) bool {
+		if chunk == nil {
+			return len(chunkData) == 0 && endOfMessage
 		}
 
-		err := s.checkSentChunk(chunkData, endOfMessage)
+		return chunk.HashSoFar == currentHash
+	}
 
-		if errors.Is(err, ErrStreamMismatch) {
-			if err := s.streamReplay.switchStreamByContent(); err != nil {
-				return err
-			}
-		} else if err == nil {
-			return s.streamReplay.ackCurrentChunk()
-		} else {
+	var receivedChunkMatches bool
+
+	if s.currentChunk == nil {
+		var err error
+		receivedChunkMatches, err = s.streamReplay.requestNextChunk(verifyChunk)
+
+		if err != nil {
+			return err
+		}
+	} else {
+		receivedChunkMatches = verifyChunk(s.currentChunk)
+	}
+
+	if !receivedChunkMatches {
+		if err := s.streamReplay.switchStreamByContent(); err != nil {
 			return err
 		}
 	}
-}
 
-func (s *streamReplaySendSide) checkSentChunk(chunkData []byte, endOfMessage bool) error {
-	if s.currentChunk == nil {
-		// No more chunks are expected
-		if len(chunkData) != 0 {
-			return ErrStreamMismatch
-		}
-
-		return nil
-	}
-
-	if string(chunkData) != s.currentChunk.Data {
-		return ErrStreamMismatch
-	}
-
-	if s.currentChunk.EndOfMessage != endOfMessage {
-		return ErrStreamMismatch
-	}
-
-	return nil
+	return s.streamReplay.ackCurrentChunk()
 }
 
 func (s *streamReplaySendSide) Write(buf []byte) (int, error) {

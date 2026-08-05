@@ -16,17 +16,21 @@ type streamReplayRecvSide struct {
 
 	logger *slog.Logger
 
-	dispatcher *replayDispatcher
+	dispatcher   *replayDispatcher
 	streamReplay *StreamReplay
 }
 
 func (r *streamReplayRecvSide) IsActive() bool {
-	return r.streamReplay.Direction() & StreamReplayDirectionRecv == StreamReplayDirectionRecv
+	return r.streamReplay.Direction()&StreamReplayDirectionRecv == StreamReplayDirectionRecv
 }
 
 func (r *streamReplayRecvSide) Read(buf []byte) (int, error) {
 	if len(buf) == 0 {
 		return 0, nil
+	}
+
+	verifyChunk := func(chunk *database.Chunk) bool {
+		return chunk != nil && chunk.Receiver == types.Receiver(r.streamReplay.agentRole)
 	}
 
 	for {
@@ -45,11 +49,10 @@ func (r *streamReplayRecvSide) Read(buf []byte) (int, error) {
 			}
 		}
 
-		if _, err := r.streamReplay.requestNextChunk(); err != nil {
+		receivedChunkMatches, err := r.streamReplay.requestNextChunk(verifyChunk)
+		if err != nil {
 			return n, err
-		}
-
-		if r.currentChunk == nil {
+		} else if !receivedChunkMatches {
 			err := r.streamReplay.switchStreamByDirection(
 				types.Sender(r.streamReplay.serverRole),
 				types.Receiver(r.streamReplay.agentRole),

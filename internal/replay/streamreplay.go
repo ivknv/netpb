@@ -317,19 +317,19 @@ func (r *StreamReplay) autoClose() {
 	}
 }
 
-func (r *StreamReplay) requestNextChunk() (*database.Chunk, error) {
+func (r *StreamReplay) requestNextChunk(verifyChunk func(chunk *database.Chunk) bool) (bool, error) {
 	r.logger.Debug("Next chunk requested")
 
 	r.dispatcher.StallDeadline().Stall()
 	defer r.dispatcher.StallDeadline().Unstall()
 
 	if err := r.ackCurrentChunk(); err != nil {
-		return nil, err
+		return false, err
 	}
 
 	if r.lastChunk != nil && r.lastChunk.EndOfStream {
 		r.acceptChunk(nil)
-		return nil, nil
+		return verifyChunk(nil), nil
 	}
 
 	var nextMsgNumber int64
@@ -346,13 +346,13 @@ func (r *StreamReplay) requestNextChunk() (*database.Chunk, error) {
 
 	r.logger.Debug("Receiving next chunk", "nextMsgNumber", nextMsgNumber, "nextChunkNumber", nextChunkNumber)
 
-	chunk, err := r.router.RecvChunk(r.streamReplayID, nextMsgNumber, nextChunkNumber)
+	chunk, isCorrect, err := r.router.RecvChunk(r.streamReplayID, nextMsgNumber, nextChunkNumber, verifyChunk)
 	if err != nil {
-		return nil, err
+		return false, err
 	}
 
 	r.acceptChunk(chunk)
-	return chunk, nil
+	return isCorrect, nil
 }
 
 func (r *StreamReplay) ackCurrentChunk() error {
@@ -424,16 +424,23 @@ func (r *StreamReplay) switchStream(matchFunc streamSwitchMatchFunc) error {
 			)
 		}
 
-		receivedChunk, err := r.router.RecvChunk(r.streamReplayID, chunk.MsgNumber, chunk.ChunkNumber)
+		receivedChunk, success, err := r.router.RecvChunk(
+			r.streamReplayID,
+			chunk.MsgNumber,
+			chunk.ChunkNumber,
+			func(receivedChunk *database.Chunk) bool {
+				return receivedChunk != nil && receivedChunk.HashSoFar == chunk.HashSoFar
+			},
+		)
 		if err != nil {
 			return err
 		}
 
-		r.acceptChunk(receivedChunk)
-		break
+		if success {
+			r.acceptChunk(receivedChunk)
+			return nil
+		}
 	}
-
-	return nil
 }
 
 func (r *StreamReplay) switchStreamByDirection(sender types.Sender, receiver types.Receiver) error {

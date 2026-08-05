@@ -76,6 +76,7 @@ func (q *replayQueries) MatchStreamByContent(sig database.ContentSignature) (*da
 		"No matching stream was found based on content",
 		"MinSequenceNumber", sig.MinSequenceNumber,
 		"MinStreamID", sig.MinStreamID,
+		"HashSoFar", sig.HashSoFar,
 	)
 
 	return nil, ErrNoMatchingStream

@@ -14,8 +14,8 @@ import (
 type streamRouter struct {
 	mutex               sync.Mutex
 	lastStreamReplayID  atomic.Int64
-	streamEntries       map[types.StreamID]*streamEntry
-	streamReplayEntries map[types.StreamReplayID]*streamReplayEntry
+	streamEntries       map[types.StreamID]*streamRouterEntry
+	streamReplayEntries map[types.StreamReplayID]*streamReplayRouterEntry
 
 	minSequenceNumber atomic.Int64
 	streamClaimCache  *streamClaimCache
@@ -32,8 +32,8 @@ func newStreamRouter(
 	claimCache *streamClaimCache,
 ) *streamRouter {
 	return &streamRouter{
-		streamEntries:       make(map[types.StreamID]*streamEntry),
-		streamReplayEntries: make(map[types.StreamReplayID]*streamReplayEntry),
+		streamEntries:       make(map[types.StreamID]*streamRouterEntry),
+		streamReplayEntries: make(map[types.StreamReplayID]*streamReplayRouterEntry),
 		streamClaimCache:    claimCache,
 		ctx:                 ctx,
 		logger:              logger,
@@ -45,9 +45,10 @@ func (r *streamRouter) AllocateStreamReplayID() types.StreamReplayID {
 }
 
 func (r *streamRouter) AddStreamReplay(streamReplay *StreamReplay) {
-	entry := &streamReplayEntry{
-		streamReplay: streamReplay,
-		resetCh:      make(chan struct{}, 1),
+	entry := &streamReplayRouterEntry{
+		streamReplay:          streamReplay,
+		resetCh:               make(chan struct{}, 1),
+		lastVerifiedMsgNumber: -1,
 	}
 
 	r.mutex.Lock()
@@ -173,8 +174,10 @@ func (r *streamRouter) RerouteStream(
 	oldStreamEntry := r.getStreamEntryUnsafe(oldStreamID)
 	newStreamEntry := r.getOrCreateStreamEntryUnsafe(newStreamID)
 
-	if newStreamEntry.currentSequenceNumber > chunk.SequenceNumber {
-		// The new stream has already moved further than required, cannot swap
+	// Check if the new stream has already moved further than required
+	if newStreamEntry.lastVerifiedMsgNumber > chunk.MsgNumber {
+		return errRerouteConflict
+	} else if newStreamEntry.lastVerifiedMsgNumber == chunk.MsgNumber && newStreamEntry.lastReceivedChunkNumber >= chunk.ChunkNumber {
 		return errRerouteConflict
 	}
 
@@ -196,7 +199,16 @@ func (r *streamRouter) RerouteStream(
 	oldStreamEntry.owner = otherStreamReplayID
 	newStreamEntry.owner = streamReplayID
 
-	// 3) Wake up the streams so they stop waiting for the chunk and change the channel
+	// 3) Update last verified chunk info for both streams
+	if otherReplayEntry != nil {
+		oldStreamEntry.lastVerifiedMsgNumber = otherReplayEntry.lastVerifiedMsgNumber
+		oldStreamEntry.lastVerifiedChunkNumber = otherReplayEntry.lastVerifiedChunkNumber
+	}
+
+	newStreamEntry.lastVerifiedMsgNumber = replayEntry.lastVerifiedMsgNumber
+	newStreamEntry.lastVerifiedChunkNumber = replayEntry.lastVerifiedChunkNumber
+
+	// 4) Wake up the streams so they stop waiting for the chunk and change the channel
 	select {
 	case replayEntry.resetCh <- struct{}{}:
 	default:
@@ -215,13 +227,12 @@ func (r *streamRouter) RerouteStream(
 func (r *streamRouter) SendChunk(chunk database.Chunk) error {
 	r.logger.Debug("Sending chunk", "StreamID", chunk.StreamID, "SequenceNumber", chunk.SequenceNumber)
 
-	var entry *streamEntry
+	var entry *streamRouterEntry
 	func() {
 		r.mutex.Lock()
 		defer r.mutex.Unlock()
 
 		entry = r.getOrCreateStreamEntryUnsafe(chunk.StreamID)
-		entry.currentSequenceNumber = max(entry.currentSequenceNumber, chunk.SequenceNumber)
 	}()
 
 	select {
@@ -234,9 +245,15 @@ func (r *streamRouter) SendChunk(chunk database.Chunk) error {
 	return nil
 }
 
-func (r *streamRouter) RecvChunk(streamReplayID types.StreamReplayID, msgNumber int64, chunkNumber int64) (*database.Chunk, error) {
+func (r *streamRouter) RecvChunk(
+	streamReplayID types.StreamReplayID,
+	msgNumber int64,
+	chunkNumber int64,
+	verifyChunk func(chunk *database.Chunk) bool,
+) (*database.Chunk, bool, error) {
 	for {
-		var entry *streamEntry
+		var streamEntry *streamRouterEntry
+		var replayEntry *streamReplayRouterEntry
 		var streamID types.StreamID
 		var chunkCh chan database.Chunk
 		var resetCh chan struct{}
@@ -245,18 +262,19 @@ func (r *streamRouter) RecvChunk(streamReplayID types.StreamReplayID, msgNumber 
 			r.mutex.Lock()
 			defer r.mutex.Unlock()
 
-			if replayEntry := r.streamReplayEntries[streamReplayID]; replayEntry != nil {
+			replayEntry = r.streamReplayEntries[streamReplayID]
+			if replayEntry != nil {
 				streamID = replayEntry.streamID
 				resetCh = replayEntry.resetCh
 			}
 
-			entry = r.getStreamEntryUnsafe(streamID)
+			streamEntry = r.getStreamEntryUnsafe(streamID)
 
-			if entry != nil {
-				chunkCh = entry.chunkCh
+			if streamEntry != nil {
+				chunkCh = streamEntry.chunkCh
 
-				lastMsgNumber := entry.lastReceivedMsgNumber
-				lastChunkNumber := entry.lastReceivedChunkNumber
+				lastMsgNumber := streamEntry.lastReceivedMsgNumber
+				lastChunkNumber := streamEntry.lastReceivedChunkNumber
 
 				if lastMsgNumber > msgNumber || (lastMsgNumber == msgNumber && lastChunkNumber >= chunkNumber) {
 					r.dispatcher.ReplayStream(streamID, msgNumber, chunkNumber)
@@ -264,7 +282,7 @@ func (r *streamRouter) RecvChunk(streamReplayID types.StreamReplayID, msgNumber 
 			}
 		}()
 
-		innerLoop:
+	innerLoop:
 		for {
 			r.logger.Debug(
 				"RecvChunk() iteration",
@@ -274,8 +292,8 @@ func (r *streamRouter) RecvChunk(streamReplayID types.StreamReplayID, msgNumber 
 				"chunkNumber", chunkNumber,
 			)
 
-			if entry == nil {
-				return nil, nil
+			if streamEntry == nil {
+				return nil, verifyChunk(nil), nil
 			}
 
 			if streamID == 0 {
@@ -284,47 +302,74 @@ func (r *streamRouter) RecvChunk(streamReplayID types.StreamReplayID, msgNumber 
 
 			select {
 			case chunk := <-chunkCh:
+				var isTargetChunk bool
+				var isCorrectChunk bool
+				var ownerChanged bool
+
 				func() {
 					r.mutex.Lock()
 					defer r.mutex.Unlock()
 
-					if entry.lastReceivedMsgNumber > chunk.MsgNumber {
+					if chunk.MsgNumber >= streamEntry.lastReceivedMsgNumber {
+						if chunk.MsgNumber > streamEntry.lastReceivedMsgNumber || chunk.ChunkNumber > streamEntry.lastReceivedChunkNumber {
+							streamEntry.lastReceivedMsgNumber = chunk.MsgNumber
+							streamEntry.lastReceivedChunkNumber = chunk.ChunkNumber
+						}
+					}
+
+					if streamEntry.owner != streamReplayID {
+						ownerChanged = true
 						return
 					}
 
-					if entry.lastReceivedMsgNumber == chunk.MsgNumber && entry.lastReceivedChunkNumber >= chunk.ChunkNumber {
+					if chunk.MsgNumber < msgNumber {
 						return
 					}
 
-					entry.lastReceivedMsgNumber = chunk.MsgNumber
-					entry.lastReceivedChunkNumber = chunk.ChunkNumber
+					if chunk.MsgNumber == msgNumber && chunk.ChunkNumber < chunkNumber {
+						return
+					}
+
+					isTargetChunk = true
+
+					isCorrectChunk = verifyChunk(&chunk)
+					if isCorrectChunk {
+						replayEntry.lastVerifiedMsgNumber = chunk.MsgNumber
+						replayEntry.lastVerifiedChunkNumber = chunk.ChunkNumber
+
+						streamEntry.lastVerifiedMsgNumber = chunk.MsgNumber
+						streamEntry.lastVerifiedChunkNumber = chunk.ChunkNumber
+					}
 				}()
 
-				if chunk.MsgNumber < msgNumber || chunk.MsgNumber == msgNumber && chunk.ChunkNumber < chunkNumber {
-					r.logger.Debug(
-						"Skipping chunk",
-						"SequenceNumber", chunk.SequenceNumber,
-						"MsgNumber", chunk.MsgNumber,
-						"ChunkNumber", chunk.ChunkNumber,
-						"desiredMsgNumber", msgNumber,
-						"desiredChunkNumber", chunkNumber,
-					)
-
-					if err := r.dispatcher.AckChunk(chunk.SequenceNumber); err != nil {
-						return nil, err
-					}
-
-					continue
+				if ownerChanged {
+					// Stream was switched while we were waiting for the chunk
+					break innerLoop
 				}
 
-				return &chunk, nil
+				if isTargetChunk {
+					return &chunk, isCorrectChunk, nil
+				}
+
+				r.logger.Debug(
+					"Skipping chunk",
+					"SequenceNumber", chunk.SequenceNumber,
+					"MsgNumber", chunk.MsgNumber,
+					"ChunkNumber", chunk.ChunkNumber,
+					"desiredMsgNumber", msgNumber,
+					"desiredChunkNumber", chunkNumber,
+				)
+
+				if err := r.dispatcher.AckChunk(chunk.SequenceNumber); err != nil {
+					return nil, false, err
+				}
 			case <-r.ctx.Done():
 				err := context.Cause(r.ctx)
 				if err != nil && err != context.Canceled {
-					return nil, err
+					return nil, false, err
 				}
 
-				return nil, nil
+				return nil, false, nil
 			case <-resetCh:
 				// This happens when [streamRouter.RerouteStream] is called
 				break innerLoop
@@ -403,32 +448,41 @@ func (r *streamRouter) SetMinSequenceNumber(minSequenceNumber types.SequenceNumb
 	r.minSequenceNumber.Store(int64(minSequenceNumber))
 }
 
-func (r *streamRouter) getStreamEntryUnsafe(streamID types.StreamID) *streamEntry {
+func (r *streamRouter) getStreamEntryUnsafe(streamID types.StreamID) *streamRouterEntry {
 	return r.streamEntries[streamID]
 }
 
-func (r *streamRouter) getOrCreateStreamEntryUnsafe(streamID types.StreamID) *streamEntry {
+func (r *streamRouter) getOrCreateStreamEntryUnsafe(streamID types.StreamID) *streamRouterEntry {
 	entry, ok := r.streamEntries[streamID]
 	if !ok {
 		r.logger.Debug("Creating stream entry", "streamID", streamID)
-		entry = &streamEntry{chunkCh: make(chan database.Chunk), lastReceivedMsgNumber: -1}
+		entry = &streamRouterEntry{
+			chunkCh:               make(chan database.Chunk),
+			lastReceivedMsgNumber: -1,
+			lastVerifiedMsgNumber: -1,
+		}
 		r.streamEntries[streamID] = entry
 	}
 
 	return entry
 }
 
-type streamEntry struct {
-	chunkCh               chan database.Chunk
-	owner                 types.StreamReplayID
-	claimRedirect         types.StreamID
-	currentSequenceNumber types.SequenceNumber
-	lastReceivedMsgNumber int64
+type streamRouterEntry struct {
+	chunkCh                 chan database.Chunk
+	owner                   types.StreamReplayID
+	claimRedirect           types.StreamID
+	lastReceivedMsgNumber   int64
 	lastReceivedChunkNumber int64
+
+	lastVerifiedMsgNumber   int64
+	lastVerifiedChunkNumber int64
 }
 
-type streamReplayEntry struct {
+type streamReplayRouterEntry struct {
 	streamID     types.StreamID
 	streamReplay *StreamReplay
 	resetCh      chan struct{}
+
+	lastVerifiedMsgNumber   int64
+	lastVerifiedChunkNumber int64
 }
