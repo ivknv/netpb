@@ -32,6 +32,11 @@ func NewChunkHasher() *ChunkHasher {
 
 // Write adds more data (chunk) to the running hash.
 func (h *ChunkHasher) Write(chunk HashableChunk) {
+	// Treat empty chunks as a no-op
+	if len(chunk.Data) == 0 && !chunk.EndOfMessage {
+		return
+	}
+
 	h.writeString(string(chunk.Sender))
 	h.writeString(string(chunk.Receiver))
 	h.writeString(chunk.Data)
