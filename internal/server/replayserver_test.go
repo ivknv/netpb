@@ -6,8 +6,6 @@ import (
 	"net/http"
 	"net/url"
 	"path"
-	"slices"
-	"sync"
 	"testing"
 	"time"
 
@@ -65,39 +63,18 @@ func TestReplayServer(t *testing.T) {
 
 			defer func() { _ = replayClient.CancelSession(context.Background(), sessionID) }()
 
-			agent := loopback.NewLoopbackReplayAgent(replayClient, sessionID, test.agentRoles)
+			agent := loopback.NewLoopbackReplayAgent(
+				replayClient,
+				sessionID,
+				test.chunkSize,
+				test.agentRoles,
+			)
 			defer agent.Close()
 
-			streams := make(map[types.StreamID][]database.Chunk)
-			var recvChunks []database.Chunk
-
-			streamHandler := func(chunks []database.Chunk) {
-				for _, chunk := range chunks {
-					err := agent.Step(context.Background(), chunk)
-					if err != nil {
-						t.Fatalf("agent.Step: %v", err)
-					}
-				}
+			err = agent.Run(context.Background(), test.inputPlaybook)
+			if err != nil {
+				t.Fatalf("agent.Run: %v", err)
 			}
-
-			for _, chunk := range test.inputPlaybook {
-				stream := streams[chunk.StreamID]
-
-				if (slices.Contains(test.agentRoles, types.PeerName(chunk.Sender)) && chunk.MsgNumber == 0) || stream != nil {
-					streams[chunk.StreamID] = append(stream, chunk)
-				} else {
-					recvChunks = append(recvChunks, chunk)
-				}
-			}
-
-			wg := sync.WaitGroup{}
-
-			for _, chunks := range streams {
-				wg.Go(func() { streamHandler(chunks) })
-			}
-
-			wg.Go(func() { streamHandler(recvChunks) })
-			wg.Wait()
 
 			err = replayClient.EndSession(context.Background(), sessionID)
 			if err != nil {
