@@ -35,10 +35,8 @@ type Playbook struct {
 	db *sql.DB
 
 	addChunkQuery                       addChunkQuery
-	getMinMessageLengthQuery            getMinMessageLengthQuery
 	getAllChunksQuery                   getAllChunksQuery
 	getStreamChunksQuery                getStreamChunksQuery
-	backfillMessageInfoQuery            backfillMessageInfoQuery
 	indexStreamMessagesQuery            indexStreamMessagesQuery
 	endStreamQuery                      endStreamQuery
 	endConversationQuery                endConversationQuery
@@ -255,15 +253,7 @@ func (d *Playbook) prepare(ctx context.Context) error {
 		return err
 	}
 
-	if err := d.backfillMessageInfoQuery.Prepare(ctx, d.db); err != nil {
-		return err
-	}
-
 	if err := d.indexStreamMessagesQuery.Prepare(ctx, d.db); err != nil {
-		return err
-	}
-
-	if err := d.getMinMessageLengthQuery.Prepare(ctx, d.db); err != nil {
 		return err
 	}
 
@@ -347,15 +337,7 @@ func (d *Playbook) closeQueries() error {
 		return err
 	}
 
-	if err := d.backfillMessageInfoQuery.Close(); err != nil {
-		return err
-	}
-
 	if err := d.indexStreamMessagesQuery.Close(); err != nil {
-		return err
-	}
-
-	if err := d.getMinMessageLengthQuery.Close(); err != nil {
 		return err
 	}
 
@@ -478,23 +460,6 @@ func (d *Playbook) create(ctx context.Context) error {
 		endofconv   INTEGER             NOT NULL CHECK(endofconv IN (0, 1))
 	);
 
-	CREATE TABLE IF NOT EXISTS message_info(
-		msgid    INTEGER PRIMARY KEY NOT NULL,
-		seqnum   INTEGER             NOT NULL,
-		streamid INTEGER             NOT NULL,
-		sender   TEXT                NOT NULL,
-		receiver TEXT                NOT NULL,
-		length   INTEGER             NOT NULL
-	);
-
-	CREATE INDEX IF NOT EXISTS message_length_index ON message_info(
-		sender,
-		receiver,
-		length   ASC,
-		seqnum   ASC,
-		streamid ASC
-	);
-
 	CREATE INDEX IF NOT EXISTS stream_index ON chunks(streamid ASC, seqnum ASC);
 	CREATE INDEX IF NOT EXISTS message_index ON chunks(msgid ASC, seqnum ASC);
 	CREATE INDEX IF NOT EXISTS send_signature_index ON chunks(
@@ -528,26 +493,7 @@ func (tx *PlaybookTx) AddChunk(ctx context.Context, chunk Chunk) error {
 		return err
 	}
 
-	if chunk.EndOfMessage {
-		return tx.finalizeMessage(ctx, chunk)
-	}
-
 	return nil
-}
-
-func (tx *PlaybookTx) finalizeMessage(ctx context.Context, lastMsgChunk Chunk) error {
-	if !lastMsgChunk.EndOfMessage {
-		return errors.New("PlaybookTx.finalizeMessage(): lastMsgChunk must have EndOfMessage=true")
-	}
-
-	return tx.pb.backfillMessageInfoQuery.Exec(
-		ctx,
-		tx.tx,
-		lastMsgChunk.MsgID,
-		lastMsgChunk.StreamID,
-		lastMsgChunk.Sender,
-		lastMsgChunk.Receiver,
-	)
 }
 
 // FinalizeStream numbers messages in the stream and marks last
@@ -570,17 +516,6 @@ func (tx *PlaybookTx) FinalizeStream(ctx context.Context, streamID types.StreamI
 // Returns a database error if the update fails.
 func (tx *PlaybookTx) FinalizeConversation(ctx context.Context, conversationID types.ConversationID) error {
 	return tx.pb.endConversationQuery.Exec(ctx, tx.tx, conversationID)
-}
-
-// Queries the database for a minimum message length. This is intended to be
-// used in cases when the protocol agent does not know where the message
-// boundaries are. Getting minimum message length allows the protocol agent to
-// progressively guess the expected message length during replay.
-//
-// If no message was not found, returns (0, [ErrMessageNotFound]), otherwise
-// returns (message length in bytes, nil).
-func (tx *PlaybookTx) GetMinMessageLength(ctx context.Context, signature MinMessageLengthSignature) (int64, error) {
-	return tx.pb.getMinMessageLengthQuery.One(ctx, tx.tx, signature)
 }
 
 // Queries the database for a recorded chunk matching the specified rolling
