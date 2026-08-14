@@ -7,8 +7,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ivknv/netpb/pkg/types"
+	"github.com/ivknv/netpb/internal/replay/stalldeadline"
 	"github.com/ivknv/netpb/pkg/database"
+	"github.com/ivknv/netpb/pkg/types"
 )
 
 // [ReplaySession] manages the replay of a previously recorded session. It
@@ -88,7 +89,7 @@ func OpenReplaySession(
 
 	config.Logger.Info("Opened replay session", "dbPath", dbPath, "chunkSize", db.ChunkSize)
 
-	stallDeadline := NewStallDeadline(config.StallTimeout, func() { cancel(ErrStall) })
+	stallDeadline := stalldeadline.NewStallDeadline(config.StallTimeout, func() { cancel(ErrStall) })
 
 	claimCache := newStreamClaimCache()
 	router := newStreamRouter(ctx, config.Logger, claimCache)

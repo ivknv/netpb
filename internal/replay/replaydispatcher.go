@@ -8,13 +8,14 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/ivknv/netpb/internal/replay/stalldeadline"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
 type replayDispatcher struct {
 	router        *streamRouter
 	queries       *replayQueries
-	stallDeadline *StallDeadline
+	stallDeadline *stalldeadline.StallDeadline
 
 	done           atomic.Bool
 	sequenceNumber atomic.Int64
@@ -38,7 +39,7 @@ func newReplayDispatcher(
 	logger *slog.Logger,
 	router *streamRouter,
 	queries *replayQueries,
-	stallDeadline *StallDeadline,
+	stallDeadline *stalldeadline.StallDeadline,
 ) *replayDispatcher {
 	return &replayDispatcher{
 		ctx:           ctx,
@@ -57,7 +58,7 @@ func (d *replayDispatcher) SequenceNumber() types.SequenceNumber {
 	return types.SequenceNumber(d.sequenceNumber.Load())
 }
 
-func (d *replayDispatcher) StallDeadline() *StallDeadline {
+func (d *replayDispatcher) StallDeadline() *stalldeadline.StallDeadline {
 	return d.stallDeadline
 }
 
