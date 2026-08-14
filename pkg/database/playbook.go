@@ -74,6 +74,7 @@ type Chunk struct {
 	Receiver          types.Receiver       // String that identifies the receiver peer of this chunk/message
 	Data              string               // Data that is carried by the chunk
 	HashSoFar         string               // hex-encoded 128-bit rolling hash of all data up to this chunk
+	PreviousHash      string               // Conversation hash of the previous chunk (or empty string if there is no previous chunk)
 	ConversationHash  string               // hex-encoded 128-bit conversation-wide hash that represents the current state
 	EndOfMessage      bool                 // True if this is the last chunk in the message
 	MsgNumber         int64                // Message index within the stream
@@ -89,7 +90,7 @@ type ChunkOrError struct {
 }
 
 // Compare two [Chunk] instances for equality. Returns true if all fields are
-// equal. Slice members are compared by value.
+// equal.
 func (c Chunk) Equal(other Chunk) bool {
 	return c.SequenceNumber == other.SequenceNumber &&
 		c.StreamID == other.StreamID &&
@@ -100,6 +101,7 @@ func (c Chunk) Equal(other Chunk) bool {
 		c.Receiver == other.Receiver &&
 		c.Data == other.Data &&
 		c.HashSoFar == other.HashSoFar &&
+		c.PreviousHash == other.PreviousHash &&
 		c.ConversationHash == other.ConversationHash &&
 		c.MsgNumber == other.MsgNumber &&
 		c.EndOfMessage == other.EndOfMessage &&
@@ -468,6 +470,7 @@ func (d *Playbook) create(ctx context.Context) error {
 		receiver    TEXT                NOT NULL,
 		data        BLOB                NOT NULL CHECK(length(data) == %d OR (length(data) <= %d AND endofmsg == 1)),
 		hash        TEXT                NOT NULL CHECK(length(hash) == 32),
+		prevhash    TEXT                NOT NULL CHECK(length(prevhash) == 0 OR length(prevhash) == 32),
 		convhash    TEXT                         CHECK(convhash IS NULL OR (length(convhash) == 32)),
 		endofmsg    INTEGER             NOT NULL CHECK(endofmsg IN (0, 1)),
 		msgnum      INTEGER             NOT NULL CHECK(msgnum >= 0),

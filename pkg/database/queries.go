@@ -14,10 +14,10 @@ type addChunkQuery struct{ queryBase }
 func (q *addChunkQuery) Prepare(ctx context.Context, db *sql.DB) error {
 	return q.queryBase.Prepare(ctx, db, `
 	INSERT INTO chunks(
-		seqnum, streamid, slot, msgid, chunknum, sender, receiver, data, hash, convhash,
-		endofmsg, msgnum, endofstream, endofconv
+		seqnum, streamid, slot, msgid, chunknum, sender, receiver, data,
+		hash, prevhash, convhash, endofmsg, msgnum, endofstream, endofconv
 	)
-	VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14);
+	VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15);
 	`)
 }
 
@@ -33,6 +33,7 @@ func (q *addChunkQuery) Exec(ctx context.Context, tx *sql.Tx, chunk Chunk) error
 		chunk.Receiver,
 		[]byte(chunk.Data),
 		chunk.HashSoFar,
+		chunk.PreviousHash,
 		chunk.ConversationHash,
 		chunk.EndOfMessage,
 		chunk.MsgNumber,
@@ -48,7 +49,7 @@ func (q *getAllChunksQuery) Prepare(ctx context.Context, db *sql.DB) error {
 	return q.queryBase.Prepare(ctx, db, `
 	SELECT
 		seqnum, streamid, slot, msgid, chunknum, sender, receiver, data,
-		hash, convhash, endofmsg, msgnum, endofstream, endofconv
+		hash, prevhash, convhash, endofmsg, msgnum, endofstream, endofconv
 	FROM chunks
 	ORDER BY seqnum ASC;
 	`)
@@ -95,6 +96,7 @@ func (q *getAllChunksQuery) Many(ctx context.Context, tx *sql.Tx) <-chan ChunkOr
 				&chunk.Receiver,
 				&chunk.Data,
 				&chunk.HashSoFar,
+				&chunk.PreviousHash,
 				&chunk.ConversationHash,
 				&chunk.EndOfMessage,
 				&chunk.MsgNumber,
@@ -125,7 +127,7 @@ func (q *getStreamChunksQuery) Prepare(ctx context.Context, db *sql.DB) error {
 	return q.queryBase.Prepare(ctx, db, `
 	SELECT
 		seqnum, slot, msgid, chunknum, sender, receiver, data,
-		hash, convhash, endofmsg, msgnum, endofstream, endofconv
+		hash, prevhash, convhash, endofmsg, msgnum, endofstream, endofconv
 	FROM chunks
 	WHERE streamid=?1
 	ORDER BY seqnum ASC;
@@ -172,6 +174,7 @@ func (q *getStreamChunksQuery) Many(ctx context.Context, tx *sql.Tx, streamID ty
 				&chunk.Receiver,
 				&chunk.Data,
 				&chunk.HashSoFar,
+				&chunk.PreviousHash,
 				&chunk.ConversationHash,
 				&chunk.EndOfMessage,
 				&chunk.MsgNumber,
@@ -281,7 +284,7 @@ func (q *identifyStreamByContentQuery) Prepare(ctx context.Context, db *sql.DB) 
 	return q.queryBase.Prepare(ctx, db, `
 	SELECT
 		seqnum, streamid, slot, msgid, chunknum, sender, receiver, data,
-		convhash, endofmsg, msgnum, endofstream, endofconv
+		prevhash, convhash, endofmsg, msgnum, endofstream, endofconv
 	FROM chunks
 	WHERE seqnum>=?1 AND streamid>=?2 AND hash=?3
 	ORDER BY seqnum ASC;
@@ -306,6 +309,7 @@ func (q *identifyStreamByContentQuery) ScanRows(rows *sql.Rows, chunk *Chunk) er
 		&chunk.Sender,
 		&chunk.Receiver,
 		&chunk.Data,
+		&chunk.PreviousHash,
 		&chunk.ConversationHash,
 		&chunk.EndOfMessage,
 		&chunk.MsgNumber,
@@ -342,7 +346,7 @@ type identifyMsgByDirectionWithHashQuery struct{ queryBase }
 func (q *identifyMsgByDirectionWithHashQuery) Prepare(ctx context.Context, db *sql.DB) error {
 	return q.queryBase.Prepare(ctx, db, `
 	SELECT
-		c2.seqnum, c2.streamid, c2.slot, c2.msgid, c2.data, c2.hash, c2.convhash,
+		c2.seqnum, c2.streamid, c2.slot, c2.msgid, c2.data, c2.hash, c2.prevhash, c2.convhash,
 		c2.endofmsg, c2.msgnum, c2.endofstream, c2.endofconv
 	FROM chunks AS c1
 	INNER JOIN chunks AS c2 ON c2.msgnum = c1.msgnum + 1
@@ -387,6 +391,7 @@ func (q *identifyMsgByDirectionWithHashQuery) One(ctx context.Context, tx *sql.T
 		&chunk.MsgID,
 		&chunk.Data,
 		&chunk.HashSoFar,
+		&chunk.PreviousHash,
 		&chunk.ConversationHash,
 		&chunk.EndOfMessage,
 		&chunk.MsgNumber,
@@ -406,7 +411,7 @@ func (q *identifyStreamByPeersQuery) Prepare(ctx context.Context, db *sql.DB) er
 	return q.queryBase.Prepare(ctx, db, `
 	SELECT 
 		seqnum, streamid, slot, msgid, chunknum, sender, receiver, data,
-		hash, convhash, endofmsg, endofstream, endofconv
+		hash, prevhash, convhash, endofmsg, endofstream, endofconv
 	FROM chunks
 	WHERE
 		seqnum >= ?1   AND
@@ -451,6 +456,7 @@ func (q *identifyStreamByPeersQuery) One(ctx context.Context, tx *sql.Tx, sig Pe
 		&chunk.Receiver,
 		&chunk.Data,
 		&chunk.HashSoFar,
+		&chunk.PreviousHash,
 		&chunk.ConversationHash,
 		&chunk.EndOfMessage,
 		&chunk.EndOfStream,
@@ -469,7 +475,7 @@ func (q *getChunkQuery) Prepare(ctx context.Context, db *sql.DB) error {
 	return q.queryBase.Prepare(ctx, db, `
 	SELECT
 		streamid, slot, msgid, chunknum, sender, receiver, data,
-		hash, convhash, endofmsg, msgnum, endofstream, endofconv
+		hash, prevhash, convhash, endofmsg, msgnum, endofstream, endofconv
 	FROM chunks
 	WHERE seqnum = ?1
 	LIMIT 1;
@@ -501,6 +507,7 @@ func (q *getChunkQuery) One(ctx context.Context, tx *sql.Tx, sequenceNumber type
 		&chunk.Receiver,
 		&chunk.Data,
 		&chunk.HashSoFar,
+		&chunk.PreviousHash,
 		&chunk.ConversationHash,
 		&chunk.EndOfMessage,
 		&chunk.MsgNumber,

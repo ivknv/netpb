@@ -4,8 +4,8 @@ import (
 	"testing"
 
 	"github.com/ivknv/netpb/internal/common"
-	"github.com/ivknv/netpb/pkg/types"
 	"github.com/ivknv/netpb/pkg/database"
+	"github.com/ivknv/netpb/pkg/types"
 )
 
 type testMessageWriterOutput struct {

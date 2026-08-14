@@ -1,7 +1,6 @@
 package record
 
 import (
-	"encoding/hex"
 	"errors"
 
 	"github.com/ivknv/netpb/internal/common"
@@ -120,7 +119,7 @@ func (w *MessageWriter) flush(buf []byte, endOfMsg bool) error {
 		EndOfMessage: chunk.EndOfMessage,
 	})
 
-	chunk.HashSoFar = hex.EncodeToString(w.hasher.Sum(nil))
+	chunk.HashSoFar = w.hasher.HexSum()
 
 	err := w.output.WriteChunk(chunk)
 	if err != nil {

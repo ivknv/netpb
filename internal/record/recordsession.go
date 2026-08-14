@@ -207,10 +207,12 @@ func (s *RecordSession) writeChunk(hasher *common.ConversationHasher, chunk data
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
+	previousHash := hasher.HexSum()
 	hasher.UpdateSlot(chunk.Slot, chunk.HashSoFar)
 
 	chunk.SequenceNumber = s.lastSequenceNumber + 1
 	chunk.ConversationHash = hasher.HexSum()
+	chunk.PreviousHash = previousHash
 
 	err := s.tx.AddChunk(s.ctx, chunk)
 	if err != nil {

@@ -69,6 +69,8 @@ func computeChunkHashes(chunks []database.Chunk) []database.Chunk {
 			convHashers[types.ConversationID(chunk.StreamID)] = convHasher
 		}
 
+		previousHash := convHasher.HexSum()
+
 		chunkHasher.Write(common.HashableChunk{
 			Sender:       chunk.Sender,
 			Receiver:     chunk.Receiver,
@@ -81,6 +83,7 @@ func computeChunkHashes(chunks []database.Chunk) []database.Chunk {
 		output[i] = *chunk
 		output[i].HashSoFar = chunkHasher.HexSum()
 		output[i].ConversationHash = convHasher.HexSum()
+		output[i].PreviousHash = previousHash
 	}
 
 	return output
