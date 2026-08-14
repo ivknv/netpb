@@ -1,7 +1,6 @@
 package common
 
 import (
-	"bytes"
 	"encoding/binary"
 	"encoding/hex"
 
@@ -22,7 +21,7 @@ type HashableChunk struct {
 // two compared streams are identical.
 type ChunkHasher struct {
 	hasher *xxh3.Hasher128
-	buf    bytes.Buffer
+	started bool
 }
 
 // Returns a new chunk hasher.
@@ -41,30 +40,36 @@ func (h *ChunkHasher) Write(chunk HashableChunk) {
 	h.writeString(string(chunk.Receiver))
 	h.writeString(chunk.Data)
 	h.writeBool(chunk.EndOfMessage)
+
+	h.started = true
 }
 
 // Sum appends the current hash to buf and returns the resulting slice.
 // It does not change the underlying hash state.
+// If the hasher is in the initial state, the resulting hash will be an empty
+// string.
 func (h *ChunkHasher) Sum(buf []byte) []byte {
+	if !h.started {
+		return buf
+	}
+
 	return h.hasher.Sum(buf)
 }
 
 // HexSum returns the current hash sum as a hex-encoded string. It does not
 // change the underlying hash state.
+// If the hasher is in the initial state, the resulting hash will be an empty
+// string.
 func (h *ChunkHasher) HexSum() string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
 func (h *ChunkHasher) writeInt64(x int64) {
-	binary.Write(&h.buf, binary.LittleEndian, x)
-	_, _ = h.hasher.Write(h.buf.Bytes())
-	h.buf.Reset()
+	binary.Write(h.hasher, binary.LittleEndian, x)
 }
 
 func (h *ChunkHasher) writeBool(b bool) {
-	binary.Write(&h.buf, binary.LittleEndian, b)
-	_, _ = h.hasher.Write(h.buf.Bytes())
-	h.buf.Reset()
+	binary.Write(h.hasher, binary.LittleEndian, b)
 }
 
 func (h *ChunkHasher) writeString(s string) {

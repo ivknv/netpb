@@ -101,3 +101,12 @@ func TestConversationHasherUnstartedSlotsExcluded(t *testing.T) {
 		t.Errorf("an explicitly updated slot (even with an empty hash) must contribute to the conversation hash; unstarted streams must not be updated")
 	}
 }
+
+func TestConversationHasherEmptyInitialHash(t *testing.T) {
+	hasher := NewConversationHasher()
+	initialHash := hasher.HexSum()
+
+	if initialHash != "" {
+		t.Fatalf("initial hash must be an empty string, got %v instead", initialHash)
+	}
+}

@@ -106,3 +106,12 @@ func TestChunkHasherDifferentMetadataChangesHash(t *testing.T) {
 		}
 	}
 }
+
+func TestChunkHasherEmptyInitialHash(t *testing.T) {
+	hasher := NewChunkHasher()
+	initialHash := hasher.HexSum()
+
+	if initialHash != "" {
+		t.Fatalf("initial hash must be an empty string, got %v instead", initialHash)
+	}
+}

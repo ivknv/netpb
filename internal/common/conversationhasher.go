@@ -23,6 +23,7 @@ type ConversationHasher struct {
 	hashes map[types.Slot]string
 	slots []types.Slot
 	hasher *xxh3.Hasher128
+	started bool
 }
 
 // NewConversationHasher creates a new conversation hasher instance.
@@ -45,10 +46,17 @@ func (h *ConversationHasher) UpdateSlot(slot types.Slot, hash string) {
 	}
 
 	h.hashes[slot] = hash
+	h.started = true
 }
 
 // Sum appends the current hash to buf and returns the resulting slice.
+// If the hasher is in the initial state, the resulting hash will be an empty
+// string.
 func (h *ConversationHasher) Sum(buf []byte) []byte {
+	if !h.started {
+		return buf
+	}
+
 	h.hasher.Reset()
 
 	for _, slot := range h.slots {
@@ -60,6 +68,8 @@ func (h *ConversationHasher) Sum(buf []byte) []byte {
 }
 
 // HexSum returns the current hash sum as a hex-encoded string.
+// If the hasher is in the initial state, the resulting hash will be an empty
+// string.
 func (h *ConversationHasher) HexSum() string {
 	return hex.EncodeToString(h.Sum(nil))
 }
