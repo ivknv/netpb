@@ -196,7 +196,7 @@ func (b *ChunkBroker) sendChunk(ctx context.Context, chunk database.Chunk) error
 		if replayID, slotSub := b.getSubscriptionForSend(&chunk); slotSub != nil {
 			select {
 			case slotSub.chunkChannel <- chunk:
-				b.closeSubscription(replayID, &chunk)
+				b.closeSubscription(replayID, slotSub, &chunk)
 				return nil
 			case <-slotSub.cancelChannel:
 				continue
@@ -235,6 +235,7 @@ func (b *ChunkBroker) getSubscriptionForSend(chunk *database.Chunk) (types.Conve
 
 func (b *ChunkBroker) closeSubscription(
 	replayID types.ConversationReplayID,
+	slotSub *slotSubscription,
 	chunk *database.Chunk,
 ) {
 	b.mutex.Lock()
@@ -250,7 +251,10 @@ func (b *ChunkBroker) closeSubscription(
 		return
 	}
 
-	delete(convSub, chunk.Slot)
+	if slotSub == convSub[chunk.Slot] {
+		delete(convSub, chunk.Slot)
+	}
+
 	delete(hashSub, replayID)
 
 	if len(hashSub) == 0 {
@@ -338,18 +342,13 @@ func (b *ChunkBroker) subscribe(
 		hashSub[replayID] = convSub
 	}
 
-	slotSub, ok := convSub[slot]
-	if !ok {
-		slotSub = &slotSubscription{
-			predicate:     predicate,
-			chunkChannel:  make(chan database.Chunk),
-			cancelChannel: make(chan struct{}),
-		}
-
-		convSub[slot] = slotSub
-	} else {
-		slotSub.predicate = predicate
+	slotSub := &slotSubscription{
+		predicate:     predicate,
+		chunkChannel:  make(chan database.Chunk),
+		cancelChannel: make(chan struct{}),
 	}
+
+	convSub[slot] = slotSub
 
 	if b.bufferedChunk != nil && b.bufferedChunk.Slot == slot && predicate(b.bufferedChunk) {
 		select {
