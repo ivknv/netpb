@@ -42,7 +42,7 @@ func alwaysFails(
 }
 
 func TestHedgingSubscriberHedgeDelayWorks(t *testing.T) {
-	broker := NewChunkBroker()
+	broker := NewChunkBroker(nil)
 	pub, sub := broker.Publisher(), broker.NewSubscriber()
 	defer sub.Close()
 
@@ -93,7 +93,7 @@ func TestHedgingSubscriberHedgeDelayWorks(t *testing.T) {
 }
 
 func TestHedgingSubscriberHedgeWorks(t *testing.T) {
-	broker := NewChunkBroker()
+	broker := NewChunkBroker(nil)
 	pub := broker.Publisher()
 
 	sub1 := broker.NewSubscriber()

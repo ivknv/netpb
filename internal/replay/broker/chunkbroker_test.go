@@ -24,7 +24,7 @@ func makePeerPredicate(sender types.Sender, receiver types.Receiver) ChunkPredic
 }
 
 func TestChunkBrokerSendAfterRecv(t *testing.T) {
-	broker := NewChunkBroker()
+	broker := NewChunkBroker(nil)
 	pub, sub := broker.Publisher(), broker.NewSubscriber()
 	defer sub.Close()
 
@@ -88,7 +88,7 @@ func TestChunkBrokerSendAfterRecv(t *testing.T) {
 }
 
 func TestChunkBrokerSendBeforeRecv(t *testing.T) {
-	broker := NewChunkBroker()
+	broker := NewChunkBroker(nil)
 	pub, sub := broker.Publisher(), broker.NewSubscriber()
 	defer sub.Close()
 
@@ -177,7 +177,7 @@ func TestChunkBrokerPredicates(t *testing.T) {
 		Receiver:         "RD",
 	}
 
-	broker := NewChunkBroker()
+	broker := NewChunkBroker(nil)
 	pub := broker.Publisher()
 	sub1 := broker.NewSubscriber()
 	sub2 := broker.NewSubscriber()
@@ -271,7 +271,7 @@ func TestChunkBrokerSlots(t *testing.T) {
 		Receiver:         "R",
 	}
 
-	broker := NewChunkBroker()
+	broker := NewChunkBroker(nil)
 	pub := broker.Publisher()
 	sub1 := broker.NewSubscriber()
 	sub2 := broker.NewSubscriber()
@@ -326,7 +326,7 @@ func TestChunkBrokerSlots(t *testing.T) {
 }
 
 func TestChunkBrokerNoSubscription(t *testing.T) {
-	broker := NewChunkBroker()
+	broker := NewChunkBroker(nil)
 	pub := broker.Publisher()
 
 	chunk := database.Chunk{
@@ -353,7 +353,7 @@ func TestChunkBrokerNoSubscription(t *testing.T) {
 }
 
 func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
-	broker := NewChunkBroker()
+	broker := NewChunkBroker(nil)
 	pub := broker.Publisher()
 
 	subs := []Subscriber{}
@@ -459,7 +459,7 @@ func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
 }
 
 func TestChunkBrokerMultiSlotRelocation(t *testing.T) {
-	broker := NewChunkBroker()
+	broker := NewChunkBroker(nil)
 	pub, sub := broker.Publisher(), broker.NewSubscriber()
 	defer sub.Close()
 
@@ -528,7 +528,7 @@ func TestChunkBrokerMultiSlotRelocation(t *testing.T) {
 }
 
 func TestChunkBrokerSubscriptionLifecycle(t *testing.T) {
-	broker := NewChunkBroker()
+	broker := NewChunkBroker(nil)
 	pub, sub := broker.Publisher(), broker.NewSubscriber()
 	defer sub.Close()
 
@@ -573,7 +573,7 @@ func TestChunkBrokerSubscriptionLifecycle(t *testing.T) {
 }
 
 func TestChunkBrokerCancellation(t *testing.T) {
-	broker := NewChunkBroker()
+	broker := NewChunkBroker(nil)
 	pub := broker.Publisher()
 
 	sub1 := broker.NewSubscriber()
@@ -650,5 +650,49 @@ func TestChunkBrokerCancellation(t *testing.T) {
 
 	if subCount := broker.TotalSubscriptions(); subCount != 0 {
 		t.Fatalf("expected 0 subscriptions, got %v instead", subCount)
+	}
+}
+
+func TestChunkBrokerChunkCallback(t *testing.T) {
+	callbackCallCount := 0
+	callback := func(chunk *database.Chunk, replayID types.ConversationReplayID) {
+		callbackCallCount++
+	}
+
+	broker := NewChunkBroker(callback)
+	pub, sub := broker.Publisher(), broker.NewSubscriber()
+	defer sub.Close()
+
+	slot := types.Slot(0)
+	chunk := database.Chunk{
+		Slot:             slot,
+		Data:             "first",
+		HashSoFar:        "s1",
+		PreviousHash:     "",
+		ConversationHash: "h1",
+		Sender:           "S",
+		Receiver:         "R",
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+
+	wg := sync.WaitGroup{}
+	defer wg.Wait()
+
+	wg.Go(func() {
+		_, err := sub.RecvChunk(ctx, slot, func(chunk *database.Chunk) bool { return true })
+		if err != nil {
+			t.Errorf("RecvChunk: %v", err)
+		}
+	})
+
+	err := pub.SendChunk(ctx, chunk)
+	if err != nil {
+		t.Fatalf("SendChunk: %v", err)
+	}
+
+	if callbackCallCount != 1 {
+		t.Fatalf("callbackCallCount: expected %v, got %v instead", 1, callbackCallCount)
 	}
 }

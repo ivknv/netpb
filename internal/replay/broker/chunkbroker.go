@@ -12,6 +12,9 @@ import (
 // criteria. Input chunk is never nil.
 type ChunkPredicate func(chunk *database.Chunk) bool
 
+// OnChunkSentCallback is a function that is called every time a chunk is sent
+type OnChunkSentCallback func(chunk *database.Chunk, replayID types.ConversationReplayID)
+
 // ChunkBroker is the component responsible for delivering the replayed chunks
 // from the dispatcher to the appropriate conversation/stream replays. It uses
 // hashes ([database.Chunk.PreviousHash] and [database.Chunk.ConversationHash])
@@ -27,14 +30,23 @@ type ChunkBroker struct {
 
 	bufferedChunk         *database.Chunk
 	publisherNotification chan struct{}
+
+	onChunkSent func(chunk *database.Chunk, replayID types.ConversationReplayID)
 }
 
-// NewChunkBroker creates a new [ChunkBroker] instance.
-func NewChunkBroker() *ChunkBroker {
+// NewChunkBroker creates a new [ChunkBroker] instance. onChunkSent will be
+// called every time a chunk is successfully sent. A nil onChunkSent callback
+// is equivalent to a no-op.
+func NewChunkBroker(onChunkSent OnChunkSentCallback) *ChunkBroker {
+	if onChunkSent == nil {
+		onChunkSent = func(*database.Chunk, types.ConversationReplayID) {}
+	}
+
 	return &ChunkBroker{
 		subscriptions:         make(map[string]hashSubscription),
 		replayStates:          make(map[types.ConversationReplayID]string),
 		publisherNotification: make(chan struct{}, 1),
+		onChunkSent:           onChunkSent,
 	}
 }
 
@@ -197,6 +209,7 @@ func (b *ChunkBroker) sendChunk(ctx context.Context, chunk database.Chunk) error
 			select {
 			case slotSub.chunkChannel <- chunk:
 				b.closeSubscription(replayID, slotSub, &chunk)
+				b.onChunkSent(&chunk, replayID)
 				return nil
 			case <-slotSub.cancelChannel:
 				continue
