@@ -16,37 +16,38 @@ var errHedgeTest error = errors.New("test error from hedgeQuery")
 
 func neverExists(
 	ctx context.Context,
-	subscriber Subscriber,
+	previousHash string,
 	slot types.Slot,
 	trigger SubscriptionTrigger,
-) (bool, error) {
-	return false, nil
+) (types.SequenceNumber, error) {
+	return 0, nil
 }
 
 func alwaysExists(
 	ctx context.Context,
-	subscriber Subscriber,
+	previousHash string,
 	slot types.Slot,
 	trigger SubscriptionTrigger,
-) (bool, error) {
-	return true, nil
+) (types.SequenceNumber, error) {
+	return 123, nil
 }
 
 func alwaysFails(
 	ctx context.Context,
-	subscriber Subscriber,
+	previousHash string,
 	slot types.Slot,
 	trigger SubscriptionTrigger,
-) (bool, error) {
-	return false, errHedgeTest
+) (types.SequenceNumber, error) {
+	return 0, errHedgeTest
 }
 
 func TestHedgingSubscriberHedgeDelayWorks(t *testing.T) {
-	broker := NewChunkBroker(nil)
+	helper := NewHedgeHelper()
+	broker := NewChunkBroker(helper.OnChunkSent)
 	pub, sub := broker.Publisher(), broker.NewSubscriber()
 	defer sub.Close()
 
-	hedgedSub := NewHedgingSubscriber(sub, alwaysFails)
+	hedgedSub := NewHedgingSubscriber(sub, alwaysFails, helper)
 
 	chunk := database.Chunk{
 		Slot:             0,
@@ -93,7 +94,8 @@ func TestHedgingSubscriberHedgeDelayWorks(t *testing.T) {
 }
 
 func TestHedgingSubscriberHedgeWorks(t *testing.T) {
-	broker := NewChunkBroker(nil)
+	helper := NewHedgeHelper()
+	broker := NewChunkBroker(helper.OnChunkSent)
 	pub := broker.Publisher()
 
 	sub1 := broker.NewSubscriber()
@@ -104,9 +106,9 @@ func TestHedgingSubscriberHedgeWorks(t *testing.T) {
 	defer sub2.Close()
 	defer sub3.Close()
 
-	hedgedSub1 := NewHedgingSubscriber(sub1, neverExists)
-	hedgedSub2 := NewHedgingSubscriber(sub2, alwaysExists)
-	hedgedSub3 := NewHedgingSubscriber(sub3, alwaysFails)
+	hedgedSub1 := NewHedgingSubscriber(sub1, neverExists, helper)
+	hedgedSub2 := NewHedgingSubscriber(sub2, alwaysExists, helper)
+	hedgedSub3 := NewHedgingSubscriber(sub3, alwaysFails, helper)
 
 	chunk := database.Chunk{
 		Slot:             0,
@@ -197,5 +199,85 @@ func TestHedgingSubscriberHedgeWorks(t *testing.T) {
 	err := pub.SendChunk(ctx, chunk)
 	if err != nil {
 		t.Fatalf("SendChunk: %v", err)
+	}
+}
+
+func TestHedgingSubscriberRequeriesOnExpiration(t *testing.T) {
+	helper := NewHedgeHelper()
+	broker := NewChunkBroker(helper.OnChunkSent)
+	pub := broker.Publisher()
+
+	chunk1 := database.Chunk{
+		SequenceNumber:   1,
+		Slot:             0,
+		Data:             "first",
+		HashSoFar:        "s1",
+		PreviousHash:     "",
+		ConversationHash: "h1",
+		Sender:           "S",
+		Receiver:         "R",
+	}
+	chunk2 := chunk1
+	chunk2.SequenceNumber = 2
+
+	var queryCalls atomic.Int32
+	hedge := func(
+		ctx context.Context,
+		previousHash string,
+		slot types.Slot,
+		trigger SubscriptionTrigger,
+	) (types.SequenceNumber, error) {
+		return types.SequenceNumber(queryCalls.Add(1)), nil
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+
+	wg := sync.WaitGroup{}
+	defer wg.Wait()
+
+	sub := NewHedgingSubscriber(broker.NewSubscriber(), hedge, helper)
+	defer sub.Close()
+
+	wg.Go(func() {
+		receivedChunk, err := sub.RecvChunk(
+			ctx,
+			chunk2.Slot,
+			SubscriptionTrigger{Hash: "s1"},
+			10*time.Millisecond,
+		)
+		if err != nil {
+			t.Errorf("RecvChunk: %v", err)
+			return
+		}
+		if receivedChunk == nil || !receivedChunk.Equal(chunk2) {
+			t.Errorf("RecvChunk: got %v, want %v", receivedChunk, chunk2)
+		}
+	})
+
+	for helper.TotalSubscriptions() < 1 {
+		if ctx.Err() != nil {
+			t.Fatalf("context error: %v", context.Cause(ctx))
+		}
+
+		time.Sleep(1 * time.Millisecond)
+	}
+
+	helper.OnChunkSent(&chunk1, types.ConversationReplayID(999))
+
+	for range 500 {
+		if queryCalls.Load() >= 2 {
+			break
+		}
+
+		time.Sleep(1 * time.Millisecond)
+	}
+
+	if err := pub.SendChunk(ctx, chunk2); err != nil {
+		t.Fatalf("SendChunk: %v", err)
+	}
+
+	if calls := queryCalls.Load(); calls != 2 {
+		t.Fatalf("query ran %d times, want 2", calls)
 	}
 }

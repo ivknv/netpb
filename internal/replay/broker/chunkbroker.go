@@ -92,6 +92,11 @@ func (s *Subscriber) Close() {
 	s.broker.endConversationReplay(s.replayID)
 }
 
+// ReplayID returns the replay ID associated with the subscriber.
+func (s *Subscriber) ReplayID() types.ConversationReplayID {
+	return s.replayID
+}
+
 // RecvChunk subscribes for receiving a single chunk with matching stream slot
 // that matches the provided predicate. This method blocks until either the
 // chunk was received from the broker or the provided context was canceled.

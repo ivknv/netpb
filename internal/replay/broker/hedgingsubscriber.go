@@ -25,13 +25,28 @@ var errHedgeFailed error = errors.New("HedgingSubscriber's hedge has failed")
 type HedgingSubscriber struct {
 	subscriber Subscriber
 	hedge      ChunkQueryFunc
+	helper     *HedgeHelper
 }
 
 // NewHedgingSubscriber creates a new instance of [HedgingSubscriber] that
 // wraps the regular subscriber and uses the provided function for checking if
-// the chunk exists in [HedgingSubscriber.RecvChunk].
-func NewHedgingSubscriber(subscriber Subscriber, hedge ChunkQueryFunc) HedgingSubscriber {
-	return HedgingSubscriber{subscriber: subscriber, hedge: hedge}
+// the chunk exists in [HedgingSubscriber.RecvChunk]. The [HedgeHelper] instance
+// is used for re-triggering queries when the previous query results expire.
+func NewHedgingSubscriber(
+	subscriber Subscriber,
+	hedge ChunkQueryFunc,
+	helper *HedgeHelper,
+) HedgingSubscriber {
+	return HedgingSubscriber{
+		subscriber: subscriber,
+		hedge:      hedge,
+		helper:     helper,
+	}
+}
+
+// Close closes the subscriber, does the same as [Subscriber.Close].
+func (h *HedgingSubscriber) Close() {
+	h.subscriber.Close()
 }
 
 // RecvChunk runs [Subscriber.RecvChunk] with hedging. While waiting for the
@@ -62,23 +77,40 @@ func (s *HedgingSubscriber) RecvChunk(
 		timer := time.NewTimer(hedgeDelay)
 		defer timer.Stop()
 
-		select {
-		case <-internalCtx.Done():
-			return
-		case <-timer.C:
-		}
+		for {
+			select {
+			case <-internalCtx.Done():
+				return
+			case <-timer.C:
+			}
 
-		exists, err := s.hedge(
-			internalCtx,
-			s.subscriber,
-			slot,
-			trigger,
-		)
+			oldState := s.subscriber.CurrentHash()
+			sequenceNumber, err := s.hedge(internalCtx, oldState, slot, trigger)
 
-		if err != nil {
-			cancel(fmt.Errorf("%w: %w", errHedgeFailed, err))
-		} else if !exists {
-			cancel(ErrHedgeNoMatch)
+			if err != nil {
+				cancel(fmt.Errorf("%w: %w", errHedgeFailed, err))
+				return
+			} else if sequenceNumber == 0 {
+				cancel(ErrHedgeNoMatch)
+				return
+			}
+
+			// Re-run the query if the previous result expires
+			func() {
+				expirationCh := s.helper.Subscribe(sequenceNumber, s.subscriber.ReplayID())
+				defer s.helper.Unsubscribe(sequenceNumber, s.subscriber.ReplayID())
+
+				newState := s.subscriber.CurrentHash()
+				if oldState == newState {
+					select {
+					case <-expirationCh:
+					case <-internalCtx.Done():
+						return
+					}
+				}
+			}()
+
+			timer.Reset(hedgeDelay)
 		}
 	})
 
@@ -90,13 +122,13 @@ func (s *HedgingSubscriber) RecvChunk(
 
 // ChunkQueryFunc is a function that should check if the chunk matching the
 // slot number and the subscription trigger exists in the database. It must
-// return true if the matching chunk exists or false otherwise.
+// return the sequence number of the matching chunk if it exists or 0 otherwise.
 type ChunkQueryFunc func(
 	ctx context.Context,
-	subscriber Subscriber,
+	previousHash string,
 	slot types.Slot,
 	trigger SubscriptionTrigger,
-) (bool, error)
+) (types.SequenceNumber, error)
 
 // SubscriptionTrigger is a declarative equivalent of [ChunkPredicate].
 // It can be used to match chunks based on either the conversation hash or
