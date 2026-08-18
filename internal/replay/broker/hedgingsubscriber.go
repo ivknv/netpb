@@ -85,7 +85,8 @@ func (s *HedgingSubscriber) RecvChunk(
 			}
 
 			oldState := s.subscriber.CurrentHash()
-			sequenceNumber, err := s.hedge(internalCtx, oldState, slot, trigger)
+			minSequenceNumber := s.helper.LastSequenceNumber() + 1
+			sequenceNumber, err := s.hedge(internalCtx, oldState, minSequenceNumber, slot, trigger)
 
 			if err != nil {
 				cancel(fmt.Errorf("%w: %w", errHedgeFailed, err))
@@ -105,7 +106,6 @@ func (s *HedgingSubscriber) RecvChunk(
 					select {
 					case <-expirationCh:
 					case <-internalCtx.Done():
-						return
 					}
 				}
 			}()
@@ -123,9 +123,14 @@ func (s *HedgingSubscriber) RecvChunk(
 // ChunkQueryFunc is a function that should check if the chunk matching the
 // slot number and the subscription trigger exists in the database. It must
 // return the sequence number of the matching chunk if it exists or 0 otherwise.
+//
+// previousHash is the conversation hash at the moment of the query.
+// minSequenceNumber is the minimum acceptable sequence number of the matching
+// chunk.
 type ChunkQueryFunc func(
 	ctx context.Context,
 	previousHash string,
+	minSequenceNumber types.SequenceNumber,
 	slot types.Slot,
 	trigger SubscriptionTrigger,
 ) (types.SequenceNumber, error)

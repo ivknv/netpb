@@ -17,6 +17,7 @@ var errHedgeTest error = errors.New("test error from hedgeQuery")
 func neverExists(
 	ctx context.Context,
 	previousHash string,
+	minSequenceNumber types.SequenceNumber,
 	slot types.Slot,
 	trigger SubscriptionTrigger,
 ) (types.SequenceNumber, error) {
@@ -26,6 +27,7 @@ func neverExists(
 func alwaysExists(
 	ctx context.Context,
 	previousHash string,
+	minSequenceNumber types.SequenceNumber,
 	slot types.Slot,
 	trigger SubscriptionTrigger,
 ) (types.SequenceNumber, error) {
@@ -35,6 +37,7 @@ func alwaysExists(
 func alwaysFails(
 	ctx context.Context,
 	previousHash string,
+	minSequenceNumber types.SequenceNumber,
 	slot types.Slot,
 	trigger SubscriptionTrigger,
 ) (types.SequenceNumber, error) {
@@ -224,6 +227,7 @@ func TestHedgingSubscriberRequeriesOnExpiration(t *testing.T) {
 	hedge := func(
 		ctx context.Context,
 		previousHash string,
+		minSequenceNumber types.SequenceNumber,
 		slot types.Slot,
 		trigger SubscriptionTrigger,
 	) (types.SequenceNumber, error) {
