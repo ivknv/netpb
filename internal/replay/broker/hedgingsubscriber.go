@@ -136,25 +136,31 @@ type ChunkQueryFunc func(
 ) (types.SequenceNumber, error)
 
 // SubscriptionTrigger is a declarative equivalent of [ChunkPredicate].
-// It can be used to match chunks based on either the conversation hash or
+// It can be used to match chunks based on either the stream hash or
 // sender/receiver pair.
 type SubscriptionTrigger struct {
-	// Conversation hash that the chunk must match (if empty, will be ignored)
-	Hash string
+	// Stream hash that the chunk must match (if empty, will be ignored)
+	StreamHash string
 
-	// Sender that the chunk must match
-	Sender types.Sender
+	Sender   types.Sender   // Sender that the chunk must match
+	Receiver types.Receiver // Receiver that the chunk must match
 
-	// Receiver that the chunk must match
-	Receiver types.Receiver
+	// Message number of the chunk within the stream (ignored when StreamHash is specified)
+	MsgNumber int64
+
+	// Chunk number within the message (ignored when StreamHash is specified)
+	ChunkNumber int64
 }
 
 // Check runs a check on the input chunk. Returns true if subscription can
 // trigger, false otherwise.
-func (t *SubscriptionTrigger) Check(chunk *database.Chunk) bool {
-	if len(t.Hash) > 0 {
-		return t.Hash == chunk.HashSoFar
+func (t SubscriptionTrigger) Check(chunk *database.Chunk) bool {
+	if len(t.StreamHash) > 0 {
+		return t.StreamHash == chunk.HashSoFar
 	}
 
-	return t.Sender == chunk.Sender && t.Receiver == chunk.Receiver
+	return t.MsgNumber == chunk.MsgNumber &&
+		t.ChunkNumber == chunk.ChunkNumber &&
+		t.Sender == chunk.Sender &&
+		t.Receiver == chunk.Receiver
 }

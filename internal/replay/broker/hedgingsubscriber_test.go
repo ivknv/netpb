@@ -72,7 +72,7 @@ func TestHedgingSubscriberHedgeDelayWorks(t *testing.T) {
 		receivedChunk, err := hedgedSub.RecvChunk(
 			ctx,
 			chunk.Slot,
-			SubscriptionTrigger{Hash: "s1"},
+			SubscriptionTrigger{StreamHash: "s1"},
 			time.Second,
 		)
 		if err != nil {
@@ -139,7 +139,7 @@ func TestHedgingSubscriberHedgeWorks(t *testing.T) {
 		_, err := hedgedSub1.RecvChunk(
 			ctx,
 			chunk.Slot,
-			SubscriptionTrigger{Hash: "s1"},
+			SubscriptionTrigger{StreamHash: "s1"},
 			0,
 		)
 
@@ -157,7 +157,7 @@ func TestHedgingSubscriberHedgeWorks(t *testing.T) {
 		receivedChunk, err := hedgedSub2.RecvChunk(
 			ctx,
 			chunk.Slot,
-			SubscriptionTrigger{Hash: "s1"},
+			SubscriptionTrigger{StreamHash: "s1"},
 			0,
 		)
 
@@ -181,7 +181,7 @@ func TestHedgingSubscriberHedgeWorks(t *testing.T) {
 		_, err := hedgedSub3.RecvChunk(
 			ctx,
 			chunk.Slot,
-			SubscriptionTrigger{Hash: "s1"},
+			SubscriptionTrigger{StreamHash: "s1"},
 			0,
 		)
 
@@ -247,7 +247,7 @@ func TestHedgingSubscriberRequeriesOnExpiration(t *testing.T) {
 		receivedChunk, err := sub.RecvChunk(
 			ctx,
 			chunk2.Slot,
-			SubscriptionTrigger{Hash: "s1"},
+			SubscriptionTrigger{StreamHash: "s1"},
 			10*time.Millisecond,
 		)
 		if err != nil {
@@ -283,5 +283,87 @@ func TestHedgingSubscriberRequeriesOnExpiration(t *testing.T) {
 
 	if calls := queryCalls.Load(); calls != 2 {
 		t.Fatalf("query ran %d times, want 2", calls)
+	}
+}
+
+func TestSubscriptionTriggerCheck(t *testing.T) {
+	chunk := database.Chunk{
+		SequenceNumber:   123,
+		Slot:             0,
+		MsgNumber:        3,
+		ChunkNumber:      7,
+		Data:             "data",
+		HashSoFar:        "s1",
+		PreviousHash:     "",
+		ConversationHash: "h1",
+		Sender:           "S",
+		Receiver:         "R",
+	}
+
+	tests := []struct {
+		name           string
+		trigger        SubscriptionTrigger
+		expectedResult bool
+	}{
+		{
+			name:           "stream hash trigger",
+			trigger:        SubscriptionTrigger{StreamHash: "s1"},
+			expectedResult: true,
+		},
+		{
+			name:           "stream hash trigger (wrong hash)",
+			trigger:        SubscriptionTrigger{StreamHash: "s999"},
+			expectedResult: false,
+		},
+		{
+			name: "sender/receiver trigger",
+			trigger: SubscriptionTrigger{
+				Sender:      "S",
+				Receiver:    "R",
+				MsgNumber:   3,
+				ChunkNumber: 7,
+			},
+			expectedResult: true,
+		},
+		{
+			name: "sender/receiver trigger (wrong sender/receiver)",
+			trigger: SubscriptionTrigger{
+				Sender:      "R",
+				Receiver:    "S",
+				MsgNumber:   3,
+				ChunkNumber: 7,
+			},
+			expectedResult: false,
+		},
+		{
+			name: "sender/receiver trigger (wrong chunk number)",
+			trigger: SubscriptionTrigger{
+				Sender:      "S",
+				Receiver:    "R",
+				MsgNumber:   3,
+				ChunkNumber: 999,
+			},
+			expectedResult: false,
+		},
+		{
+			name: "sender/receiver trigger (wrong message number)",
+			trigger: SubscriptionTrigger{
+				Sender:      "S",
+				Receiver:    "R",
+				MsgNumber:   999,
+				ChunkNumber: 7,
+			},
+			expectedResult: false,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			result := test.trigger.Check(&chunk)
+
+			if result != test.expectedResult {
+				t.Errorf("SubscriptionTrigger.Check: expected %v, got %v", test.expectedResult, result)
+			}
+		})
 	}
 }
