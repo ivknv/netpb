@@ -44,13 +44,10 @@ func alwaysFails(
 	return 0, errHedgeTest
 }
 
-func TestHedgingSubscriberHedgeDelayWorks(t *testing.T) {
-	helper := NewHedgeHelper()
-	broker := NewChunkBroker(helper.OnChunkSent)
+func TestSubscriberHedgeDelayWorks(t *testing.T) {
+	broker := NewChunkBroker()
 	pub, sub := broker.Publisher(), broker.NewSubscriber()
 	defer sub.Close()
-
-	hedgedSub := NewHedgingSubscriber(sub, alwaysFails, helper)
 
 	chunk := database.Chunk{
 		Slot:             0,
@@ -69,10 +66,10 @@ func TestHedgingSubscriberHedgeDelayWorks(t *testing.T) {
 	defer wg.Wait()
 
 	wg.Go(func() {
-		receivedChunk, err := hedgedSub.RecvChunk(
+		receivedChunk, err := sub.RecvChunk(
 			ctx,
 			chunk.Slot,
-			SubscriptionTrigger{StreamHash: "s1"},
+			SubscriptionTrigger{StreamHash: "s1", Query: alwaysFails},
 			time.Second,
 		)
 		if err != nil {
@@ -96,9 +93,8 @@ func TestHedgingSubscriberHedgeDelayWorks(t *testing.T) {
 	}
 }
 
-func TestHedgingSubscriberHedgeWorks(t *testing.T) {
-	helper := NewHedgeHelper()
-	broker := NewChunkBroker(helper.OnChunkSent)
+func TestSubscriberHedgeWorks(t *testing.T) {
+	broker := NewChunkBroker()
 	pub := broker.Publisher()
 
 	sub1 := broker.NewSubscriber()
@@ -108,10 +104,6 @@ func TestHedgingSubscriberHedgeWorks(t *testing.T) {
 	defer sub1.Close()
 	defer sub2.Close()
 	defer sub3.Close()
-
-	hedgedSub1 := NewHedgingSubscriber(sub1, neverExists, helper)
-	hedgedSub2 := NewHedgingSubscriber(sub2, alwaysExists, helper)
-	hedgedSub3 := NewHedgingSubscriber(sub3, alwaysFails, helper)
 
 	chunk := database.Chunk{
 		Slot:             0,
@@ -136,10 +128,10 @@ func TestHedgingSubscriberHedgeWorks(t *testing.T) {
 		defer activeCount.Add(-1)
 
 		// Should fail immediately
-		_, err := hedgedSub1.RecvChunk(
+		_, err := sub1.RecvChunk(
 			ctx,
 			chunk.Slot,
-			SubscriptionTrigger{StreamHash: "s1"},
+			SubscriptionTrigger{StreamHash: "s1", Query: neverExists},
 			0,
 		)
 
@@ -154,10 +146,10 @@ func TestHedgingSubscriberHedgeWorks(t *testing.T) {
 		defer activeCount.Add(-1)
 
 		// Should succeed immediately
-		receivedChunk, err := hedgedSub2.RecvChunk(
+		receivedChunk, err := sub2.RecvChunk(
 			ctx,
 			chunk.Slot,
-			SubscriptionTrigger{StreamHash: "s1"},
+			SubscriptionTrigger{StreamHash: "s1", Query: alwaysExists},
 			0,
 		)
 
@@ -178,10 +170,10 @@ func TestHedgingSubscriberHedgeWorks(t *testing.T) {
 		defer activeCount.Add(-1)
 
 		// Should fail with errHedgeTest immediately
-		_, err := hedgedSub3.RecvChunk(
+		_, err := sub3.RecvChunk(
 			ctx,
 			chunk.Slot,
-			SubscriptionTrigger{StreamHash: "s1"},
+			SubscriptionTrigger{StreamHash: "s1", Query: alwaysFails},
 			0,
 		)
 
@@ -205,9 +197,8 @@ func TestHedgingSubscriberHedgeWorks(t *testing.T) {
 	}
 }
 
-func TestHedgingSubscriberRequeriesOnExpiration(t *testing.T) {
-	helper := NewHedgeHelper()
-	broker := NewChunkBroker(helper.OnChunkSent)
+func TestSubscriberRequeriesOnExpiration(t *testing.T) {
+	broker := NewChunkBroker()
 	pub := broker.Publisher()
 
 	chunk1 := database.Chunk{
@@ -240,14 +231,14 @@ func TestHedgingSubscriberRequeriesOnExpiration(t *testing.T) {
 	wg := sync.WaitGroup{}
 	defer wg.Wait()
 
-	sub := NewHedgingSubscriber(broker.NewSubscriber(), hedge, helper)
+	sub := broker.NewSubscriber()
 	defer sub.Close()
 
 	wg.Go(func() {
 		receivedChunk, err := sub.RecvChunk(
 			ctx,
 			chunk2.Slot,
-			SubscriptionTrigger{StreamHash: "s1"},
+			SubscriptionTrigger{StreamHash: "s1", Query: hedge},
 			10*time.Millisecond,
 		)
 		if err != nil {
@@ -259,7 +250,7 @@ func TestHedgingSubscriberRequeriesOnExpiration(t *testing.T) {
 		}
 	})
 
-	for helper.TotalSubscriptions() < 1 {
+	for broker.HedgeHelper().TotalSubscriptions() < 1 {
 		if ctx.Err() != nil {
 			t.Fatalf("context error: %v", context.Cause(ctx))
 		}
@@ -267,7 +258,7 @@ func TestHedgingSubscriberRequeriesOnExpiration(t *testing.T) {
 		time.Sleep(1 * time.Millisecond)
 	}
 
-	helper.OnChunkSent(&chunk1, types.ConversationReplayID(999))
+	broker.HedgeHelper().OnChunkSent(&chunk1, types.ConversationReplayID(999))
 
 	for range 500 {
 		if queryCalls.Load() >= 2 {

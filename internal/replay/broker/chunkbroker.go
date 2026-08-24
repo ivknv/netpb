@@ -27,22 +27,18 @@ type ChunkBroker struct {
 	bufferedChunk         *database.Chunk
 	publisherNotification chan struct{}
 
-	onChunkSent func(chunk *database.Chunk, replayID types.ConversationReplayID)
+	hedgeHelper *HedgeHelper
 }
 
 // NewChunkBroker creates a new [ChunkBroker] instance. onChunkSent will be
 // called every time a chunk is successfully sent. A nil onChunkSent callback
 // is equivalent to a no-op.
-func NewChunkBroker(onChunkSent OnChunkSentCallback) *ChunkBroker {
-	if onChunkSent == nil {
-		onChunkSent = func(*database.Chunk, types.ConversationReplayID) {}
-	}
-
+func NewChunkBroker() *ChunkBroker {
 	return &ChunkBroker{
 		subscriptions:         make(map[string]hashSubscription),
 		replayStates:          make(map[types.ConversationReplayID]string),
 		publisherNotification: make(chan struct{}, 1),
-		onChunkSent:           onChunkSent,
+		hedgeHelper:           NewHedgeHelper(),
 	}
 }
 
@@ -51,70 +47,10 @@ func (b *ChunkBroker) Publisher() Publisher {
 	return Publisher{broker: b}
 }
 
-// Publisher is a minimal broker handle that allows only to send chunks. No
-// more than one instance must be active at one time.
-type Publisher struct {
-	broker *ChunkBroker
-}
-
-// SendChunk sends the chunk to the appropriate subscriber. This method blocks
-// until either the chunk is delivered or the context is canceled. If there are
-// no subscribers for the chunk, the method will wait until there's at least
-// one. If unsuccessful, returns the context's cancellation cause.
-//
-// Context cancellation interrupts the method without breaking the internal
-// state. If an error is returned, the chunk has not been sent, but no
-// subscription was consumed either.
-func (p *Publisher) SendChunk(ctx context.Context, chunk database.Chunk) error {
-	return p.broker.sendChunk(ctx, chunk)
-}
-
 // NewSubscriber creates an instance of [Subscriber] that can be used to receive chunks.
 func (b *ChunkBroker) NewSubscriber() Subscriber {
 	replayID := b.startConversationReplay()
 	return Subscriber{broker: b, replayID: replayID}
-}
-
-// Subscriber is a minimal broker handle that allows only to receive chunks.
-// Each subscriber gets assigned a replay ID and can be used to subscribe to
-// multiple slots concurrently.
-type Subscriber struct {
-	broker   *ChunkBroker
-	replayID types.ConversationReplayID
-}
-
-// Close deletes the associated subscriptions and any state associated with them.
-func (s Subscriber) Close() {
-	s.broker.endConversationReplay(s.replayID)
-}
-
-// ReplayID returns the replay ID associated with the subscriber.
-func (s Subscriber) ReplayID() types.ConversationReplayID {
-	return s.replayID
-}
-
-// RecvChunk subscribes for receiving a single chunk with matching stream slot
-// that matches the provided trigger. This method blocks until either the
-// chunk was received from the broker or the provided context was canceled.
-// If successful, returns the received chunk. Otherwise, returns the context's
-// cancellation cause.
-//
-// Context cancellation leads to cancellation of the subscription, publisher
-// will look for another subscription instead.
-func (s Subscriber) RecvChunk(
-	ctx context.Context,
-	slot types.Slot,
-	trigger SubscriptionTrigger,
-) (*database.Chunk, error) {
-	return s.broker.recvChunk(ctx, s.replayID, slot, trigger)
-}
-
-// CurrentHash returns the current conversation hash that represents the
-// current state of this conversation replay. It should be noted that the hash
-// may get outdated by the time it is used (vulnerable to TOC-TOU bugs), it
-// must be used with caution.
-func (s Subscriber) CurrentHash() string {
-	return s.broker.getReplayState(s.replayID)
 }
 
 // TotalSubscriptions returns the total number of currently active subscriptions.
@@ -132,6 +68,12 @@ func (b *ChunkBroker) TotalSubscriptions() int {
 	}
 
 	return count
+}
+
+// HedgeHelper returns the broker's [HedgeHelper] instance. This method exists
+// primarily for testing.
+func (b *ChunkBroker) HedgeHelper() *HedgeHelper {
+	return b.hedgeHelper
 }
 
 // HasBufferedChunk returns true if the broker holds a buffered chunk that is
@@ -210,7 +152,7 @@ func (b *ChunkBroker) sendChunk(ctx context.Context, chunk database.Chunk) error
 			select {
 			case slotSub.chunkChannel <- chunk:
 				b.closeSubscription(replayID, slotSub, &chunk)
-				b.onChunkSent(&chunk, replayID)
+				b.hedgeHelper.OnChunkSent(&chunk, replayID)
 				return nil
 			case <-slotSub.cancelChannel:
 				continue

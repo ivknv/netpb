@@ -8,10 +8,10 @@ import (
 	"github.com/ivknv/netpb/pkg/types"
 )
 
-// HedgeHelper is responsible for notifying [HedgingSubscriber] when the chunk
-// that the subscriber is waiting for might no longer be reachable and a new
-// query must be executed to see if there's another matching chunk that can
-// still be delivered.
+// HedgeHelper is responsible for notifying [Subscriber] when the chunk that
+// the subscriber is waiting for might no longer be reachable and a new query
+// must be executed to see if there's another matching chunk that can still be
+// delivered.
 type HedgeHelper struct {
 	mutex sync.Mutex
 
@@ -29,12 +29,11 @@ func NewHedgeHelper() *HedgeHelper {
 	}
 }
 
-// Subscribe subscribes the given [HedgingSubscriber] associated with the
-// provided replay ID for a notification on the specified sequence number.
-// If the helper finds out that the chunk with this sequence number might not
-// be reachable (because it has already been consumed or because subscriber's
-// replay state has changed and requires a new query), it will close the
-// returned channel.
+// Subscribe subscribes the given [Subscriber] associated with the provided
+// replay ID for a notification on the specified sequence number. If the helper
+// finds out that the chunk with this sequence number might not be reachable
+// (because it has already been consumed or because subscriber's replay state
+// has changed and requires a new query), it will close the returned channel.
 func (h *HedgeHelper) Subscribe(
 	sequenceNumber types.SequenceNumber,
 	replayID types.ConversationReplayID,
@@ -77,7 +76,7 @@ func (h *HedgeHelper) Subscribe(
 }
 
 // Unsubscribe cancels the subscription on the specified sequence number for the
-// [HedgingSubscriber] with the provided replay ID.
+// [Subscriber] with the provided replay ID.
 func (h *HedgeHelper) Unsubscribe(sequenceNumber types.SequenceNumber, replayID types.ConversationReplayID) {
 	h.mutex.Lock()
 	defer h.mutex.Unlock()

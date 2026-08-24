@@ -12,7 +12,7 @@ import (
 )
 
 func TestChunkBrokerSendAfterRecv(t *testing.T) {
-	broker := NewChunkBroker(nil)
+	broker := NewChunkBroker()
 	pub, sub := broker.Publisher(), broker.NewSubscriber()
 	defer sub.Close()
 
@@ -49,6 +49,7 @@ func TestChunkBrokerSendAfterRecv(t *testing.T) {
 				ctx,
 				want.Slot,
 				SubscriptionTrigger{StreamHash: want.HashSoFar},
+				0,
 			)
 			if err != nil {
 				t.Errorf("RecvChunk failed: %v", err)
@@ -76,7 +77,7 @@ func TestChunkBrokerSendAfterRecv(t *testing.T) {
 }
 
 func TestChunkBrokerSendBeforeRecv(t *testing.T) {
-	broker := NewChunkBroker(nil)
+	broker := NewChunkBroker()
 	pub, sub := broker.Publisher(), broker.NewSubscriber()
 	defer sub.Close()
 
@@ -110,6 +111,7 @@ func TestChunkBrokerSendBeforeRecv(t *testing.T) {
 		ctx,
 		chunk.Slot,
 		SubscriptionTrigger{StreamHash: chunk.HashSoFar},
+		0,
 	)
 	if err != nil {
 		t.Fatalf("RecvChunk failed: %v", err)
@@ -173,7 +175,7 @@ func TestChunkBrokerPredicates(t *testing.T) {
 		ChunkNumber:      1,
 	}
 
-	broker := NewChunkBroker(nil)
+	broker := NewChunkBroker()
 	pub := broker.Publisher()
 	sub1 := broker.NewSubscriber()
 	sub2 := broker.NewSubscriber()
@@ -216,7 +218,7 @@ func TestChunkBrokerPredicates(t *testing.T) {
 				want := spec.chunks[i]
 				predicate := spec.triggers[i]
 
-				receivedChunk, err := spec.sub.RecvChunk(ctx, slot, predicate)
+				receivedChunk, err := spec.sub.RecvChunk(ctx, slot, predicate, 0)
 				if err != nil {
 					t.Errorf("RecvChunk failed: %v", err)
 					return
@@ -267,7 +269,7 @@ func TestChunkBrokerSlots(t *testing.T) {
 		Receiver:         "R",
 	}
 
-	broker := NewChunkBroker(nil)
+	broker := NewChunkBroker()
 	pub := broker.Publisher()
 	sub1 := broker.NewSubscriber()
 	sub2 := broker.NewSubscriber()
@@ -295,6 +297,7 @@ func TestChunkBrokerSlots(t *testing.T) {
 				ctx,
 				spec.want.Slot,
 				SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 0},
+				0,
 			)
 			if err != nil {
 				t.Errorf("RecvChunk failed: %v", err)
@@ -322,7 +325,7 @@ func TestChunkBrokerSlots(t *testing.T) {
 }
 
 func TestChunkBrokerNoSubscription(t *testing.T) {
-	broker := NewChunkBroker(nil)
+	broker := NewChunkBroker()
 	pub := broker.Publisher()
 
 	chunk := database.Chunk{
@@ -349,7 +352,7 @@ func TestChunkBrokerNoSubscription(t *testing.T) {
 }
 
 func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
-	broker := NewChunkBroker(nil)
+	broker := NewChunkBroker()
 	pub := broker.Publisher()
 
 	subs := []Subscriber{}
@@ -384,6 +387,7 @@ func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
 			ctx,
 			setupChunk.Slot,
 			SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 0},
+			0,
 		)
 		if err != nil {
 			t.Errorf("RecvChunk failed: %v", err)
@@ -400,19 +404,19 @@ func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
 
 	// Subscriptions the test chunk must not match: wrong hash, wrong slot, wrong predicate
 	wg.Go(func() {
-		_, err := subs[0].RecvChunk(ctx, slot, SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 1})
+		_, err := subs[0].RecvChunk(ctx, slot, SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 1}, 0)
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("expected err=%v, got %v instead", context.DeadlineExceeded, err)
 		}
 	})
 	wg.Go(func() {
-		_, err := subs[1].RecvChunk(ctx, slot+1, SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 1})
+		_, err := subs[1].RecvChunk(ctx, slot+1, SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 1}, 0)
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("expected err=%v, got %v instead", context.DeadlineExceeded, err)
 		}
 	})
 	wg.Go(func() {
-		_, err := subs[2].RecvChunk(ctx, slot, SubscriptionTrigger{StreamHash: "wrong"})
+		_, err := subs[2].RecvChunk(ctx, slot, SubscriptionTrigger{StreamHash: "wrong"}, 0)
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("expected err=%v, got %v instead", context.DeadlineExceeded, err)
 		}
@@ -457,7 +461,7 @@ func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
 }
 
 func TestChunkBrokerMultiSlotRelocation(t *testing.T) {
-	broker := NewChunkBroker(nil)
+	broker := NewChunkBroker()
 	pub, sub := broker.Publisher(), broker.NewSubscriber()
 	defer sub.Close()
 
@@ -500,6 +504,7 @@ func TestChunkBrokerMultiSlotRelocation(t *testing.T) {
 				ctx,
 				spec.slot,
 				SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 0},
+				0,
 			)
 			if err != nil {
 				t.Errorf("RecvChunk failed: %v", err)
@@ -528,7 +533,7 @@ func TestChunkBrokerMultiSlotRelocation(t *testing.T) {
 }
 
 func TestChunkBrokerSubscriptionLifecycle(t *testing.T) {
-	broker := NewChunkBroker(nil)
+	broker := NewChunkBroker()
 	pub, sub := broker.Publisher(), broker.NewSubscriber()
 	defer sub.Close()
 
@@ -553,6 +558,7 @@ func TestChunkBrokerSubscriptionLifecycle(t *testing.T) {
 			ctx,
 			chunk.Slot,
 			SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 0},
+			0,
 		)
 		if err != nil {
 			t.Errorf("RecvChunk failed: %v", err)
@@ -577,7 +583,7 @@ func TestChunkBrokerSubscriptionLifecycle(t *testing.T) {
 }
 
 func TestChunkBrokerCancellation(t *testing.T) {
-	broker := NewChunkBroker(nil)
+	broker := NewChunkBroker()
 	pub := broker.Publisher()
 
 	sub1 := broker.NewSubscriber()
@@ -607,14 +613,14 @@ func TestChunkBrokerCancellation(t *testing.T) {
 	trigger := SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 0}
 
 	wg.Go(func() {
-		_, err := sub1.RecvChunk(sub1Ctx, chunk.Slot, trigger)
+		_, err := sub1.RecvChunk(sub1Ctx, chunk.Slot, trigger, 0)
 		if !errors.Is(err, context.Canceled) {
 			t.Errorf("RecvChunk: expected err=context.Canceled, got %v instead", err)
 		}
 	})
 
 	wg.Go(func() {
-		receivedChunk, err := sub2.RecvChunk(ctx, chunk.Slot, trigger)
+		receivedChunk, err := sub2.RecvChunk(ctx, chunk.Slot, trigger, 0)
 		if err != nil {
 			t.Errorf("RecvChunk: %v", err)
 			return
@@ -654,49 +660,5 @@ func TestChunkBrokerCancellation(t *testing.T) {
 
 	if subCount := broker.TotalSubscriptions(); subCount != 0 {
 		t.Fatalf("expected 0 subscriptions, got %v instead", subCount)
-	}
-}
-
-func TestChunkBrokerChunkCallback(t *testing.T) {
-	callbackCallCount := 0
-	callback := func(chunk *database.Chunk, replayID types.ConversationReplayID) {
-		callbackCallCount++
-	}
-
-	broker := NewChunkBroker(callback)
-	pub, sub := broker.Publisher(), broker.NewSubscriber()
-	defer sub.Close()
-
-	slot := types.Slot(0)
-	chunk := database.Chunk{
-		Slot:             slot,
-		Data:             "first",
-		HashSoFar:        "s1",
-		PreviousHash:     "",
-		ConversationHash: "h1",
-		Sender:           "S",
-		Receiver:         "R",
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-
-	wg := sync.WaitGroup{}
-	defer wg.Wait()
-
-	wg.Go(func() {
-		_, err := sub.RecvChunk(ctx, slot, SubscriptionTrigger{StreamHash: "s1"})
-		if err != nil {
-			t.Errorf("RecvChunk: %v", err)
-		}
-	})
-
-	err := pub.SendChunk(ctx, chunk)
-	if err != nil {
-		t.Fatalf("SendChunk: %v", err)
-	}
-
-	if callbackCallCount != 1 {
-		t.Fatalf("callbackCallCount: expected %v, got %v instead", 1, callbackCallCount)
 	}
 }
