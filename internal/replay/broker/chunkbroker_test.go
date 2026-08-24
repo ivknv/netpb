@@ -11,18 +11,6 @@ import (
 	"github.com/ivknv/netpb/pkg/types"
 )
 
-func makeHashPredicate(hash string) ChunkPredicate {
-	return func(chunk *database.Chunk) bool {
-		return chunk.HashSoFar == hash
-	}
-}
-
-func makePeerPredicate(sender types.Sender, receiver types.Receiver) ChunkPredicate {
-	return func(chunk *database.Chunk) bool {
-		return chunk.Sender == sender && chunk.Receiver == receiver
-	}
-}
-
 func TestChunkBrokerSendAfterRecv(t *testing.T) {
 	broker := NewChunkBroker(nil)
 	pub, sub := broker.Publisher(), broker.NewSubscriber()
@@ -60,7 +48,7 @@ func TestChunkBrokerSendAfterRecv(t *testing.T) {
 			receivedChunk, err := sub.RecvChunk(
 				ctx,
 				want.Slot,
-				makeHashPredicate(want.HashSoFar),
+				SubscriptionTrigger{StreamHash: want.HashSoFar},
 			)
 			if err != nil {
 				t.Errorf("RecvChunk failed: %v", err)
@@ -121,7 +109,7 @@ func TestChunkBrokerSendBeforeRecv(t *testing.T) {
 	receivedChunk, err := sub.RecvChunk(
 		ctx,
 		chunk.Slot,
-		makeHashPredicate(chunk.HashSoFar),
+		SubscriptionTrigger{StreamHash: chunk.HashSoFar},
 	)
 	if err != nil {
 		t.Fatalf("RecvChunk failed: %v", err)
@@ -146,6 +134,8 @@ func TestChunkBrokerPredicates(t *testing.T) {
 		ConversationHash: "hA",
 		Sender:           "SA",
 		Receiver:         "RA",
+		MsgNumber:        0,
+		ChunkNumber:      0,
 	}
 	chunkB := database.Chunk{
 		Slot:             slot,
@@ -155,6 +145,8 @@ func TestChunkBrokerPredicates(t *testing.T) {
 		ConversationHash: "hB",
 		Sender:           "SB",
 		Receiver:         "RB",
+		MsgNumber:        0,
+		ChunkNumber:      0,
 	}
 
 	chunkC := database.Chunk{
@@ -165,6 +157,8 @@ func TestChunkBrokerPredicates(t *testing.T) {
 		ConversationHash: "hC",
 		Sender:           "SC",
 		Receiver:         "RC",
+		MsgNumber:        0,
+		ChunkNumber:      1,
 	}
 
 	chunkD := database.Chunk{
@@ -175,6 +169,8 @@ func TestChunkBrokerPredicates(t *testing.T) {
 		ConversationHash: "hD",
 		Sender:           "SD",
 		Receiver:         "RD",
+		MsgNumber:        0,
+		ChunkNumber:      1,
 	}
 
 	broker := NewChunkBroker(nil)
@@ -194,22 +190,22 @@ func TestChunkBrokerPredicates(t *testing.T) {
 	specs := []struct {
 		sub      Subscriber
 		chunks   []database.Chunk
-		predicates []ChunkPredicate
+		triggers []SubscriptionTrigger
 	}{
 		{
 			sub1,
 			[]database.Chunk{chunkB, chunkD},
-			[]ChunkPredicate{
-				makeHashPredicate("sB"),
-				makePeerPredicate("SD", "RD"),
+			[]SubscriptionTrigger{
+				{StreamHash: "sB"},
+				{Sender: "SD", Receiver: "RD", MsgNumber: 0, ChunkNumber: 1},
 			},
 		},
 		{
 			sub2,
 			[]database.Chunk{chunkA, chunkC},
-			[]ChunkPredicate{
-				makeHashPredicate("sA"),
-				makePeerPredicate("SC", "RC"),
+			[]SubscriptionTrigger{
+				{StreamHash: "sA"},
+				{Sender: "SC", Receiver: "RC", MsgNumber: 0, ChunkNumber: 1},
 			},
 		},
 	}
@@ -218,7 +214,7 @@ func TestChunkBrokerPredicates(t *testing.T) {
 		wg.Go(func() {
 			for i := range spec.chunks {
 				want := spec.chunks[i]
-				predicate := spec.predicates[i]
+				predicate := spec.triggers[i]
 
 				receivedChunk, err := spec.sub.RecvChunk(ctx, slot, predicate)
 				if err != nil {
@@ -298,7 +294,7 @@ func TestChunkBrokerSlots(t *testing.T) {
 			receivedChunk, err := spec.sub.RecvChunk(
 				ctx,
 				spec.want.Slot,
-				makePeerPredicate("S", "R"),
+				SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 0},
 			)
 			if err != nil {
 				t.Errorf("RecvChunk failed: %v", err)
@@ -387,7 +383,7 @@ func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
 		receivedChunk, err := subs[0].RecvChunk(
 			ctx,
 			setupChunk.Slot,
-			makePeerPredicate("S", "R"),
+			SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 0},
 		)
 		if err != nil {
 			t.Errorf("RecvChunk failed: %v", err)
@@ -404,19 +400,19 @@ func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
 
 	// Subscriptions the test chunk must not match: wrong hash, wrong slot, wrong predicate
 	wg.Go(func() {
-		_, err := subs[0].RecvChunk(ctx, slot, makePeerPredicate("S", "R"))
+		_, err := subs[0].RecvChunk(ctx, slot, SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 1})
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("expected err=%v, got %v instead", context.DeadlineExceeded, err)
 		}
 	})
 	wg.Go(func() {
-		_, err := subs[1].RecvChunk(ctx, slot+1, makePeerPredicate("S", "R"))
+		_, err := subs[1].RecvChunk(ctx, slot+1, SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 1})
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("expected err=%v, got %v instead", context.DeadlineExceeded, err)
 		}
 	})
 	wg.Go(func() {
-		_, err := subs[2].RecvChunk(ctx, slot, makeHashPredicate("wrong"))
+		_, err := subs[2].RecvChunk(ctx, slot, SubscriptionTrigger{StreamHash: "wrong"})
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("expected err=%v, got %v instead", context.DeadlineExceeded, err)
 		}
@@ -435,6 +431,8 @@ func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
 		ConversationHash: "hTest",
 		Sender:           "S",
 		Receiver:         "R",
+		MsgNumber:        0,
+		ChunkNumber:      1,
 	}
 
 	if err := pub.SendChunk(ctx, testChunk); err == nil {
@@ -499,7 +497,9 @@ func TestChunkBrokerMultiSlotRelocation(t *testing.T) {
 	for _, spec := range specs {
 		wg.Go(func() {
 			receivedChunk, err := sub.RecvChunk(
-				ctx, spec.slot, makePeerPredicate("S", "R"),
+				ctx,
+				spec.slot,
+				SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 0},
 			)
 			if err != nil {
 				t.Errorf("RecvChunk failed: %v", err)
@@ -549,7 +549,11 @@ func TestChunkBrokerSubscriptionLifecycle(t *testing.T) {
 	defer cancel()
 
 	wg.Go(func() {
-		receivedChunk, err := sub.RecvChunk(ctx, chunk.Slot, makePeerPredicate("S", "R"))
+		receivedChunk, err := sub.RecvChunk(
+			ctx,
+			chunk.Slot,
+			SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 0},
+		)
 		if err != nil {
 			t.Errorf("RecvChunk failed: %v", err)
 			return
@@ -600,17 +604,17 @@ func TestChunkBrokerCancellation(t *testing.T) {
 		Receiver:         "R",
 	}
 
-	predicate := makePeerPredicate("S", "R")
+	trigger := SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 0}
 
 	wg.Go(func() {
-		_, err := sub1.RecvChunk(sub1Ctx, chunk.Slot, predicate)
+		_, err := sub1.RecvChunk(sub1Ctx, chunk.Slot, trigger)
 		if !errors.Is(err, context.Canceled) {
 			t.Errorf("RecvChunk: expected err=context.Canceled, got %v instead", err)
 		}
 	})
 
 	wg.Go(func() {
-		receivedChunk, err := sub2.RecvChunk(ctx, chunk.Slot, predicate)
+		receivedChunk, err := sub2.RecvChunk(ctx, chunk.Slot, trigger)
 		if err != nil {
 			t.Errorf("RecvChunk: %v", err)
 			return
@@ -681,7 +685,7 @@ func TestChunkBrokerChunkCallback(t *testing.T) {
 	defer wg.Wait()
 
 	wg.Go(func() {
-		_, err := sub.RecvChunk(ctx, slot, func(chunk *database.Chunk) bool { return true })
+		_, err := sub.RecvChunk(ctx, slot, SubscriptionTrigger{StreamHash: "s1"})
 		if err != nil {
 			t.Errorf("RecvChunk: %v", err)
 		}

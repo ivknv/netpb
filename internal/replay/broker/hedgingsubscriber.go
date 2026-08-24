@@ -44,8 +44,13 @@ func NewHedgingSubscriber(
 	}
 }
 
+// Unwrap returns the original subscriber instance that is wrapped by this object.
+func (h HedgingSubscriber) Unwrap() Subscriber {
+	return h.subscriber
+}
+
 // Close closes the subscriber, does the same as [Subscriber.Close].
-func (h *HedgingSubscriber) Close() {
+func (h HedgingSubscriber) Close() {
 	h.subscriber.Close()
 }
 
@@ -53,10 +58,7 @@ func (h *HedgingSubscriber) Close() {
 // chunk it runs a query to check if the chunk exists in the first place to
 // avoid waiting forever. The query runs in a separate goroutine and starts
 // only after the specified hedge delay.
-//
-// Unlike [Subscriber.RecvChunk], it takes [SubscriptionTrigger] as a parameter
-// instead of a predicate.
-func (s *HedgingSubscriber) RecvChunk(
+func (s HedgingSubscriber) RecvChunk(
 	ctx context.Context,
 	slot types.Slot,
 	trigger SubscriptionTrigger,
@@ -114,7 +116,7 @@ func (s *HedgingSubscriber) RecvChunk(
 		}
 	})
 
-	chunk, err := s.subscriber.RecvChunk(internalCtx, slot, trigger.Check)
+	chunk, err := s.subscriber.RecvChunk(internalCtx, slot, trigger)
 	cancel(errHedgeCanceled)
 
 	return chunk, err
@@ -134,33 +136,3 @@ type ChunkQueryFunc func(
 	slot types.Slot,
 	trigger SubscriptionTrigger,
 ) (types.SequenceNumber, error)
-
-// SubscriptionTrigger is a declarative equivalent of [ChunkPredicate].
-// It can be used to match chunks based on either the stream hash or
-// sender/receiver pair.
-type SubscriptionTrigger struct {
-	// Stream hash that the chunk must match (if empty, will be ignored)
-	StreamHash string
-
-	Sender   types.Sender   // Sender that the chunk must match
-	Receiver types.Receiver // Receiver that the chunk must match
-
-	// Message number of the chunk within the stream (ignored when StreamHash is specified)
-	MsgNumber int64
-
-	// Chunk number within the message (ignored when StreamHash is specified)
-	ChunkNumber int64
-}
-
-// Check runs a check on the input chunk. Returns true if subscription can
-// trigger, false otherwise.
-func (t SubscriptionTrigger) Check(chunk *database.Chunk) bool {
-	if len(t.StreamHash) > 0 {
-		return t.StreamHash == chunk.HashSoFar
-	}
-
-	return t.MsgNumber == chunk.MsgNumber &&
-		t.ChunkNumber == chunk.ChunkNumber &&
-		t.Sender == chunk.Sender &&
-		t.Receiver == chunk.Receiver
-}

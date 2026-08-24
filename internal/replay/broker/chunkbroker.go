@@ -8,18 +8,14 @@ import (
 	"github.com/ivknv/netpb/pkg/types"
 )
 
-// ChunkPredicate is a function that checks if a chunk matches the desired
-// criteria. Input chunk is never nil.
-type ChunkPredicate func(chunk *database.Chunk) bool
-
 // OnChunkSentCallback is a function that is called every time a chunk is sent
 type OnChunkSentCallback func(chunk *database.Chunk, replayID types.ConversationReplayID)
 
 // ChunkBroker is the component responsible for delivering the replayed chunks
 // from the dispatcher to the appropriate conversation/stream replays. It uses
 // hashes ([database.Chunk.PreviousHash] and [database.Chunk.ConversationHash])
-// and predicates (supplied by the subscribers) to determine which replay ID is
-// the correct recipient for the given chunk.
+// and subscription triggers (supplied by the subscribers) to determine which
+// replay ID is the correct recipient for the given chunk.
 type ChunkBroker struct {
 	mutex sync.Mutex
 
@@ -88,36 +84,36 @@ type Subscriber struct {
 }
 
 // Close deletes the associated subscriptions and any state associated with them.
-func (s *Subscriber) Close() {
+func (s Subscriber) Close() {
 	s.broker.endConversationReplay(s.replayID)
 }
 
 // ReplayID returns the replay ID associated with the subscriber.
-func (s *Subscriber) ReplayID() types.ConversationReplayID {
+func (s Subscriber) ReplayID() types.ConversationReplayID {
 	return s.replayID
 }
 
 // RecvChunk subscribes for receiving a single chunk with matching stream slot
-// that matches the provided predicate. This method blocks until either the
+// that matches the provided trigger. This method blocks until either the
 // chunk was received from the broker or the provided context was canceled.
 // If successful, returns the received chunk. Otherwise, returns the context's
 // cancellation cause.
 //
 // Context cancellation leads to cancellation of the subscription, publisher
 // will look for another subscription instead.
-func (s *Subscriber) RecvChunk(
+func (s Subscriber) RecvChunk(
 	ctx context.Context,
 	slot types.Slot,
-	predicate ChunkPredicate,
+	trigger SubscriptionTrigger,
 ) (*database.Chunk, error) {
-	return s.broker.recvChunk(ctx, s.replayID, slot, predicate)
+	return s.broker.recvChunk(ctx, s.replayID, slot, trigger)
 }
 
 // CurrentHash returns the current conversation hash that represents the
 // current state of this conversation replay. It should be noted that the hash
 // may get outdated by the time it is used (vulnerable to TOC-TOU bugs), it
 // must be used with caution.
-func (s *Subscriber) CurrentHash() string {
+func (s Subscriber) CurrentHash() string {
 	return s.broker.getReplayState(s.replayID)
 }
 
@@ -152,7 +148,7 @@ type hashSubscription map[types.ConversationReplayID]conversationSubscription
 type conversationSubscription map[types.Slot]*slotSubscription
 
 type slotSubscription struct {
-	predicate     ChunkPredicate
+	trigger       SubscriptionTrigger
 	chunkChannel  chan database.Chunk
 	cancelChannel chan struct{}
 	once          sync.Once
@@ -195,9 +191,9 @@ func (b *ChunkBroker) recvChunk(
 	ctx context.Context,
 	replayID types.ConversationReplayID,
 	slot types.Slot,
-	predicate ChunkPredicate,
+	trigger SubscriptionTrigger,
 ) (*database.Chunk, error) {
-	slotSub := b.subscribe(replayID, slot, predicate)
+	slotSub := b.subscribe(replayID, slot, trigger)
 
 	select {
 	case chunk := <-slotSub.chunkChannel:
@@ -241,7 +237,7 @@ func (b *ChunkBroker) getSubscriptionForSend(chunk *database.Chunk) (types.Conve
 
 	for replayID, convSub := range hashSub {
 		slotSub, ok := convSub[chunk.Slot]
-		if ok && slotSub.predicate(chunk) {
+		if ok && slotSub.trigger.Check(chunk) {
 			return replayID, slotSub
 		}
 	}
@@ -342,7 +338,7 @@ func (b *ChunkBroker) waitForSubscription(ctx context.Context) error {
 func (b *ChunkBroker) subscribe(
 	replayID types.ConversationReplayID,
 	slot types.Slot,
-	predicate ChunkPredicate,
+	trigger SubscriptionTrigger,
 ) *slotSubscription {
 	b.mutex.Lock()
 	defer b.mutex.Unlock()
@@ -361,14 +357,14 @@ func (b *ChunkBroker) subscribe(
 	}
 
 	slotSub := &slotSubscription{
-		predicate:     predicate,
+		trigger:       trigger,
 		chunkChannel:  make(chan database.Chunk),
 		cancelChannel: make(chan struct{}),
 	}
 
 	convSub[slot] = slotSub
 
-	if b.bufferedChunk != nil && b.bufferedChunk.Slot == slot && predicate(b.bufferedChunk) {
+	if b.bufferedChunk != nil && b.bufferedChunk.Slot == slot && trigger.Check(b.bufferedChunk) {
 		select {
 		case b.publisherNotification <- struct{}{}:
 		default:
