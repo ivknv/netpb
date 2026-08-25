@@ -15,34 +15,34 @@ import (
 var errHedgeTest error = errors.New("test error from hedgeQuery")
 
 func neverExists(
-	ctx context.Context,
-	previousHash string,
-	minSequenceNumber types.SequenceNumber,
-	trigger SubscriptionTrigger,
-) (types.SequenceNumber, error) {
-	return 0, nil
+	context.Context,
+	string,
+	types.SequenceNumber,
+	SubscriptionTrigger,
+) (*database.Chunk, error) {
+	return nil, nil
 }
 
 func alwaysExists(
-	ctx context.Context,
-	previousHash string,
-	minSequenceNumber types.SequenceNumber,
-	trigger SubscriptionTrigger,
-) (types.SequenceNumber, error) {
-	return 123, nil
+	context.Context,
+	string,
+	types.SequenceNumber,
+	SubscriptionTrigger,
+) (*database.Chunk, error) {
+	return &database.Chunk{SequenceNumber: 123}, nil
 }
 
 func alwaysFails(
-	ctx context.Context,
-	previousHash string,
-	minSequenceNumber types.SequenceNumber,
-	trigger SubscriptionTrigger,
-) (types.SequenceNumber, error) {
-	return 0, errHedgeTest
+	context.Context,
+	string,
+	types.SequenceNumber,
+	SubscriptionTrigger,
+) (*database.Chunk, error) {
+	return nil, errHedgeTest
 }
 
 func TestSubscriberHedgeDelayWorks(t *testing.T) {
-	broker := NewChunkBroker()
+	broker := NewChunkBroker(alwaysFails)
 	pub, sub := broker.Publisher(), broker.NewSubscriber()
 	defer sub.Close()
 
@@ -64,7 +64,7 @@ func TestSubscriberHedgeDelayWorks(t *testing.T) {
 	wg.Go(func() {
 		receivedChunk, err := sub.RecvChunk(
 			ctx,
-			SubscriptionTrigger{StreamHash: "s1", Slot: chunk.Slot, Query: alwaysFails},
+			SubscriptionTrigger{StreamHash: "s1", Slot: chunk.Slot},
 			time.Second,
 		)
 		if err != nil {
@@ -89,7 +89,21 @@ func TestSubscriberHedgeDelayWorks(t *testing.T) {
 }
 
 func TestSubscriberHedgeWorks(t *testing.T) {
-	broker := NewChunkBroker()
+	broker := NewChunkBroker(func(
+		ctx context.Context,
+		previousHash string,
+		minSequenceNumber types.SequenceNumber,
+		trigger SubscriptionTrigger,
+	) (*database.Chunk, error) {
+		switch trigger.StreamHash {
+		case "s1":
+			return alwaysExists(ctx, previousHash, minSequenceNumber, trigger)
+		case "s2":
+			return neverExists(ctx, previousHash, minSequenceNumber, trigger)
+		default:
+			return alwaysFails(ctx, previousHash, minSequenceNumber, trigger)
+		}
+	})
 	pub := broker.Publisher()
 
 	sub1 := broker.NewSubscriber()
@@ -124,7 +138,7 @@ func TestSubscriberHedgeWorks(t *testing.T) {
 		// Should fail immediately
 		_, err := sub1.RecvChunk(
 			ctx,
-			SubscriptionTrigger{StreamHash: "s1", Slot: chunk.Slot, Query: neverExists},
+			SubscriptionTrigger{StreamHash: "s2", Slot: chunk.Slot},
 			0,
 		)
 
@@ -141,7 +155,7 @@ func TestSubscriberHedgeWorks(t *testing.T) {
 		// Should succeed immediately
 		receivedChunk, err := sub2.RecvChunk(
 			ctx,
-			SubscriptionTrigger{StreamHash: "s1", Slot: chunk.Slot, Query: alwaysExists},
+			SubscriptionTrigger{StreamHash: "s1", Slot: chunk.Slot},
 			0,
 		)
 
@@ -164,7 +178,7 @@ func TestSubscriberHedgeWorks(t *testing.T) {
 		// Should fail with errHedgeTest immediately
 		_, err := sub3.RecvChunk(
 			ctx,
-			SubscriptionTrigger{StreamHash: "s1", Slot: chunk.Slot, Query: alwaysFails},
+			SubscriptionTrigger{StreamHash: "s3", Slot: chunk.Slot},
 			0,
 		)
 
@@ -189,7 +203,17 @@ func TestSubscriberHedgeWorks(t *testing.T) {
 }
 
 func TestSubscriberRequeriesOnExpiration(t *testing.T) {
-	broker := NewChunkBroker()
+	var queryCalls atomic.Int32
+	hedge := func(
+		ctx context.Context,
+		previousHash string,
+		minSequenceNumber types.SequenceNumber,
+		trigger SubscriptionTrigger,
+	) (*database.Chunk, error) {
+		return &database.Chunk{SequenceNumber: types.SequenceNumber(queryCalls.Add(1))}, nil
+	}
+
+	broker := NewChunkBroker(hedge)
 	pub := broker.Publisher()
 
 	chunk1 := database.Chunk{
@@ -204,16 +228,6 @@ func TestSubscriberRequeriesOnExpiration(t *testing.T) {
 	chunk2 := chunk1
 	chunk2.SequenceNumber = 2
 
-	var queryCalls atomic.Int32
-	hedge := func(
-		ctx context.Context,
-		previousHash string,
-		minSequenceNumber types.SequenceNumber,
-		trigger SubscriptionTrigger,
-	) (types.SequenceNumber, error) {
-		return types.SequenceNumber(queryCalls.Add(1)), nil
-	}
-
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 
@@ -226,7 +240,7 @@ func TestSubscriberRequeriesOnExpiration(t *testing.T) {
 	wg.Go(func() {
 		receivedChunk, err := sub.RecvChunk(
 			ctx,
-			SubscriptionTrigger{StreamHash: "s1", Slot: chunk2.Slot, Query: hedge},
+			SubscriptionTrigger{StreamHash: "s1", Slot: chunk2.Slot},
 			10*time.Millisecond,
 		)
 		if err != nil {

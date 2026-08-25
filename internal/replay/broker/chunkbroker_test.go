@@ -12,7 +12,7 @@ import (
 )
 
 func TestChunkBrokerSendAfterRecv(t *testing.T) {
-	broker := NewChunkBroker()
+	broker := NewChunkBroker(nil)
 	pub, sub := broker.Publisher(), broker.NewSubscriber()
 	defer sub.Close()
 
@@ -74,7 +74,7 @@ func TestChunkBrokerSendAfterRecv(t *testing.T) {
 }
 
 func TestChunkBrokerSendBeforeRecv(t *testing.T) {
-	broker := NewChunkBroker()
+	broker := NewChunkBroker(nil)
 	pub, sub := broker.Publisher(), broker.NewSubscriber()
 	defer sub.Close()
 
@@ -166,7 +166,7 @@ func TestChunkBrokerPredicates(t *testing.T) {
 		ChunkNumber:  1,
 	}
 
-	broker := NewChunkBroker()
+	broker := NewChunkBroker(nil)
 	pub := broker.Publisher()
 	sub1 := broker.NewSubscriber()
 	sub2 := broker.NewSubscriber()
@@ -258,7 +258,7 @@ func TestChunkBrokerSlots(t *testing.T) {
 		Receiver:     "R",
 	}
 
-	broker := NewChunkBroker()
+	broker := NewChunkBroker(nil)
 	pub := broker.Publisher()
 	sub1 := broker.NewSubscriber()
 	sub2 := broker.NewSubscriber()
@@ -313,7 +313,7 @@ func TestChunkBrokerSlots(t *testing.T) {
 }
 
 func TestChunkBrokerNoSubscription(t *testing.T) {
-	broker := NewChunkBroker()
+	broker := NewChunkBroker(nil)
 	pub := broker.Publisher()
 
 	chunk := database.Chunk{
@@ -339,7 +339,7 @@ func TestChunkBrokerNoSubscription(t *testing.T) {
 }
 
 func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
-	broker := NewChunkBroker()
+	broker := NewChunkBroker(nil)
 	pub := broker.Publisher()
 
 	subs := []Subscriber{}
@@ -445,7 +445,7 @@ func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
 }
 
 func TestChunkBrokerSubscriptionLifecycle(t *testing.T) {
-	broker := NewChunkBroker()
+	broker := NewChunkBroker(nil)
 	pub, sub := broker.Publisher(), broker.NewSubscriber()
 	defer sub.Close()
 
@@ -493,7 +493,7 @@ func TestChunkBrokerSubscriptionLifecycle(t *testing.T) {
 }
 
 func TestChunkBrokerCancellation(t *testing.T) {
-	broker := NewChunkBroker()
+	broker := NewChunkBroker(nil)
 	pub := broker.Publisher()
 
 	sub1 := broker.NewSubscriber()

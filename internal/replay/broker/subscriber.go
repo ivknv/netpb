@@ -56,7 +56,7 @@ func (s Subscriber) RecvChunk(
 ) (*database.Chunk, error) {
 	internalCtx, cancel := context.WithCancelCause(ctx)
 
-	if trigger.Query != nil {
+	if s.broker.queryFunc != nil {
 		wg := sync.WaitGroup{}
 		defer wg.Wait()
 
@@ -81,20 +81,20 @@ func (s Subscriber) RecvChunk(
 
 				oldState := s.CurrentHash(trigger.Slot)
 				minSequenceNumber := hedgeHelper.LastSequenceNumber() + 1
-				sequenceNumber, err := trigger.Query(internalCtx, oldState, minSequenceNumber, trigger)
+				chunk, err := s.broker.queryFunc(internalCtx, oldState, minSequenceNumber, trigger)
 
 				if err != nil {
 					cancel(fmt.Errorf("%w: %w", errHedgeFailed, err))
 					return
-				} else if sequenceNumber == 0 {
+				} else if chunk == nil {
 					cancel(ErrHedgeNoMatch)
 					return
 				}
 
 				// Re-run the query if the previous result expires
 				func() {
-					expirationCh := hedgeHelper.Subscribe(sequenceNumber, s.ReplayID())
-					defer hedgeHelper.Unsubscribe(sequenceNumber, s.ReplayID())
+					expirationCh := hedgeHelper.Subscribe(chunk.SequenceNumber, s.ReplayID())
+					defer hedgeHelper.Unsubscribe(chunk.SequenceNumber, s.ReplayID())
 
 					newState := s.CurrentHash(trigger.Slot)
 					if oldState == newState {

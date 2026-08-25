@@ -9,9 +9,6 @@ import (
 	"github.com/ivknv/netpb/pkg/types"
 )
 
-// OnChunkSentCallback is a function that is called every time a chunk is sent
-type OnChunkSentCallback func(chunk *database.Chunk, replayID types.ConversationReplayID)
-
 // ChunkBroker is the component responsible for delivering the replayed chunks
 // from the dispatcher to the appropriate conversation/stream replays. It uses
 // hashes ([database.Chunk.PreviousHash] and [database.Chunk.ConversationHash])
@@ -29,17 +26,34 @@ type ChunkBroker struct {
 	publisherNotification chan struct{}
 
 	hedgeHelper *HedgeHelper
+
+	queryFunc ChunkQueryFunc
 }
 
-// NewChunkBroker creates a new [ChunkBroker] instance. onChunkSent will be
-// called every time a chunk is successfully sent. A nil onChunkSent callback
-// is equivalent to a no-op.
-func NewChunkBroker() *ChunkBroker {
+// ChunkQueryFunc is a function that should check if the chunk matching the
+// subscription trigger exists in the database. It must return the sequence
+// number of the matching chunk if it exists or 0 otherwise.
+//
+// previousHash is the conversation hash at the moment of the query.
+// minSequenceNumber is the minimum acceptable sequence number of the matching
+// chunk.
+type ChunkQueryFunc func(
+	ctx context.Context,
+	previousHash string,
+	minSequenceNumber types.SequenceNumber,
+	trigger SubscriptionTrigger,
+) (*database.Chunk, error)
+
+// NewChunkBroker creates a new [ChunkBroker] instance. queryFunc will be used
+// by the subscribers to find the matching chunk when checking if it can be
+// delivered. If queryFunc is nil, it will not be used.
+func NewChunkBroker(queryFunc ChunkQueryFunc) *ChunkBroker {
 	return &ChunkBroker{
 		subscriptions:         make(map[string]hashSubscription),
 		replayStates:          make(map[types.ConversationReplayID]*replayState),
 		publisherNotification: make(chan struct{}, 1),
 		hedgeHelper:           NewHedgeHelper(),
+		queryFunc:             queryFunc,
 	}
 }
 
