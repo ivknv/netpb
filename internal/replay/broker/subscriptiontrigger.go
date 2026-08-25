@@ -10,6 +10,9 @@ import (
 // SubscriptionTrigger is used to match chunks based on either the stream hash
 // or sender/receiver pair.
 type SubscriptionTrigger struct {
+	// Slot that the chunk must have
+	Slot types.Slot
+
 	// Stream hash that the chunk must match (if empty, will be ignored)
 	StreamHash string
 
@@ -29,6 +32,10 @@ type SubscriptionTrigger struct {
 // Check runs a check on the input chunk. Returns true if subscription can
 // trigger, false otherwise.
 func (t SubscriptionTrigger) Check(chunk *database.Chunk) bool {
+	if t.Slot != chunk.Slot {
+		return false
+	}
+
 	if len(t.StreamHash) > 0 {
 		return t.StreamHash == chunk.HashSoFar
 	}
@@ -40,8 +47,8 @@ func (t SubscriptionTrigger) Check(chunk *database.Chunk) bool {
 }
 
 // ChunkQueryFunc is a function that should check if the chunk matching the
-// slot number and the subscription trigger exists in the database. It must
-// return the sequence number of the matching chunk if it exists or 0 otherwise.
+// subscription trigger exists in the database. It must return the sequence
+// number of the matching chunk if it exists or 0 otherwise.
 //
 // previousHash is the conversation hash at the moment of the query.
 // minSequenceNumber is the minimum acceptable sequence number of the matching
@@ -50,6 +57,5 @@ type ChunkQueryFunc func(
 	ctx context.Context,
 	previousHash string,
 	minSequenceNumber types.SequenceNumber,
-	slot types.Slot,
 	trigger SubscriptionTrigger,
 ) (types.SequenceNumber, error)

@@ -2,6 +2,7 @@ package broker
 
 import (
 	"context"
+	"fmt"
 	"sync"
 
 	"github.com/ivknv/netpb/pkg/database"
@@ -22,7 +23,7 @@ type ChunkBroker struct {
 	lastReplayID types.ConversationReplayID
 
 	subscriptions map[string]hashSubscription
-	replayStates  map[types.ConversationReplayID]string
+	replayStates  map[types.ConversationReplayID]*replayState
 
 	bufferedChunk         *database.Chunk
 	publisherNotification chan struct{}
@@ -36,7 +37,7 @@ type ChunkBroker struct {
 func NewChunkBroker() *ChunkBroker {
 	return &ChunkBroker{
 		subscriptions:         make(map[string]hashSubscription),
-		replayStates:          make(map[types.ConversationReplayID]string),
+		replayStates:          make(map[types.ConversationReplayID]*replayState),
 		publisherNotification: make(chan struct{}, 1),
 		hedgeHelper:           NewHedgeHelper(),
 	}
@@ -62,9 +63,7 @@ func (b *ChunkBroker) TotalSubscriptions() int {
 	count := 0
 
 	for _, hashSub := range b.subscriptions {
-		for _, convSub := range hashSub {
-			count += len(convSub)
-		}
+		count += len(hashSub)
 	}
 
 	return count
@@ -86,8 +85,20 @@ func (b *ChunkBroker) HasBufferedChunk() bool {
 	return b.bufferedChunk != nil
 }
 
-type hashSubscription map[types.ConversationReplayID]conversationSubscription
-type conversationSubscription map[types.Slot]*slotSubscription
+type slotKey struct {
+	replayID types.ConversationReplayID
+	slot types.Slot
+}
+
+type hashSubscription map[slotKey]*slotSubscription
+
+type replayState struct {
+	slots map[types.Slot]*slotReplayState
+}
+
+type slotReplayState struct {
+	currentHash string
+}
 
 type slotSubscription struct {
 	trigger       SubscriptionTrigger
@@ -101,7 +112,7 @@ func (b *ChunkBroker) startConversationReplay() types.ConversationReplayID {
 	defer b.mutex.Unlock()
 
 	b.lastReplayID++
-	b.replayStates[b.lastReplayID] = ""
+	b.replayStates[b.lastReplayID] = &replayState{slots: make(map[types.Slot]*slotReplayState)}
 
 	return b.lastReplayID
 }
@@ -110,19 +121,23 @@ func (b *ChunkBroker) endConversationReplay(replayID types.ConversationReplayID)
 	b.mutex.Lock()
 	defer b.mutex.Unlock()
 
-	currentHash := b.replayStates[replayID]
+	state, ok := b.replayStates[replayID]
+	if !ok {
+		return
+	}
 
-	if hashSub, ok := b.subscriptions[currentHash]; ok {
-		delete(hashSub, replayID)
+	for slot, slotState := range state.slots {
+		if hashSub, ok := b.subscriptions[slotState.currentHash]; ok {
+			key := slotKey{replayID: replayID, slot: slot}
 
-		if convSub, ok := hashSub[replayID]; ok {
-			for _, slotSub := range convSub {
+			if slotSub, ok := hashSub[key]; ok {
 				slotSub.once.Do(func() { close(slotSub.cancelChannel) })
+				delete(hashSub, key)
 			}
-		}
 
-		if len(hashSub) == 0 {
-			delete(b.subscriptions, currentHash)
+			if len(hashSub) == 0 {
+				delete(b.subscriptions, slotState.currentHash)
+			}
 		}
 	}
 
@@ -132,16 +147,15 @@ func (b *ChunkBroker) endConversationReplay(replayID types.ConversationReplayID)
 func (b *ChunkBroker) recvChunk(
 	ctx context.Context,
 	replayID types.ConversationReplayID,
-	slot types.Slot,
 	trigger SubscriptionTrigger,
 ) (*database.Chunk, error) {
-	slotSub := b.subscribe(replayID, slot, trigger)
+	slotSub := b.subscribe(replayID, trigger)
 
 	select {
 	case chunk := <-slotSub.chunkChannel:
 		return &chunk, nil
 	case <-ctx.Done():
-		b.cancelSubscription(replayID, slot)
+		b.cancelSubscription(replayID, trigger.Slot)
 		return nil, context.Cause(ctx)
 	}
 }
@@ -177,10 +191,9 @@ func (b *ChunkBroker) getSubscriptionForSend(chunk *database.Chunk) (types.Conve
 		return 0, nil
 	}
 
-	for replayID, convSub := range hashSub {
-		slotSub, ok := convSub[chunk.Slot]
+	for key, slotSub := range hashSub {
 		if ok && slotSub.trigger.Check(chunk) {
-			return replayID, slotSub
+			return key.replayID, slotSub
 		}
 	}
 
@@ -202,69 +215,53 @@ func (b *ChunkBroker) closeSubscription(
 		return
 	}
 
-	convSub, ok := hashSub[replayID]
-	if !ok {
-		return
-	}
+	key := slotKey{replayID: replayID, slot: chunk.Slot}
 
-	if slotSub == convSub[chunk.Slot] {
-		delete(convSub, chunk.Slot)
+	if slotSub == hashSub[key] {
+		delete(hashSub, key)
 	}
-
-	delete(hashSub, replayID)
 
 	if len(hashSub) == 0 {
 		delete(b.subscriptions, chunk.PreviousHash)
 	}
 
-	if len(convSub) > 0 {
-		// Relocate the conversation subscription (along with all the
-		// slot subscriptions) to the new hash
-		newHashSub, ok := b.subscriptions[chunk.ConversationHash]
-		if !ok {
-			newHashSub = make(hashSubscription)
-			b.subscriptions[chunk.ConversationHash] = newHashSub
-		}
-
-		newHashSub[replayID] = convSub
-	}
-
 	// Update the conversation replay's new hash
-	b.replayStates[replayID] = chunk.ConversationHash
+	state, ok := b.replayStates[replayID]
+	if ok {
+		state.slots[chunk.Slot].currentHash = chunk.HashSoFar
+	}
 }
 
-func (b *ChunkBroker) cancelSubscription(
-	replayID types.ConversationReplayID,
-	slot types.Slot,
-) {
+func (b *ChunkBroker) cancelSubscription(replayID types.ConversationReplayID, slot types.Slot) {
 	b.mutex.Lock()
 	defer b.mutex.Unlock()
 
-	hash := b.replayStates[replayID]
-	hashSub, ok := b.subscriptions[hash]
+	state, ok := b.replayStates[replayID]
 	if !ok {
 		return
 	}
 
-	convSub, ok := hashSub[replayID]
+	slotState, ok := state.slots[slot]
 	if !ok {
 		return
 	}
 
-	slotSub, ok := convSub[slot]
+	hashSub, ok := b.subscriptions[slotState.currentHash]
+	if !ok {
+		return
+	}
+
+	key := slotKey{replayID: replayID, slot: slot}
+	slotSub, ok := hashSub[key]
 	if !ok {
 		return
 	}
 
 	slotSub.once.Do(func() { close(slotSub.cancelChannel) })
-	delete(convSub, slot)
-
-	if len(convSub) == 0 {
-		delete(hashSub, replayID)
-	}
+	delete(hashSub, key)
 
 	if len(hashSub) == 0 {
-		delete(b.subscriptions, hash)
+		delete(b.subscriptions, slotState.currentHash)
 	}
 }
 
@@ -279,34 +276,37 @@ func (b *ChunkBroker) waitForSubscription(ctx context.Context) error {
 
 func (b *ChunkBroker) subscribe(
 	replayID types.ConversationReplayID,
-	slot types.Slot,
 	trigger SubscriptionTrigger,
 ) *slotSubscription {
 	b.mutex.Lock()
 	defer b.mutex.Unlock()
 
-	currentHash := b.replayStates[replayID]
-	hashSub, ok := b.subscriptions[currentHash]
+	replayState, ok := b.replayStates[replayID]
+	if !ok {
+		panic(fmt.Errorf("replayID %v is not valid", replayID))
+	}
+
+	state, ok := replayState.slots[trigger.Slot]
+	if !ok {
+		state = &slotReplayState{currentHash: ""}
+		replayState.slots[trigger.Slot] = state
+	}
+
+	hashSub, ok := b.subscriptions[state.currentHash]
 	if !ok {
 		hashSub = make(hashSubscription)
-		b.subscriptions[currentHash] = hashSub
+		b.subscriptions[state.currentHash] = hashSub
 	}
 
-	convSub, ok := hashSub[replayID]
-	if !ok {
-		convSub = make(conversationSubscription)
-		hashSub[replayID] = convSub
-	}
-
+	key := slotKey{replayID: replayID, slot: trigger.Slot}
 	slotSub := &slotSubscription{
 		trigger:       trigger,
 		chunkChannel:  make(chan database.Chunk),
 		cancelChannel: make(chan struct{}),
 	}
+	hashSub[key] = slotSub
 
-	convSub[slot] = slotSub
-
-	if b.bufferedChunk != nil && b.bufferedChunk.Slot == slot && trigger.Check(b.bufferedChunk) {
+	if b.bufferedChunk != nil && trigger.Check(b.bufferedChunk) {
 		select {
 		case b.publisherNotification <- struct{}{}:
 		default:
@@ -318,9 +318,15 @@ func (b *ChunkBroker) subscribe(
 	return slotSub
 }
 
-func (b *ChunkBroker) getReplayState(replayID types.ConversationReplayID) string {
+func (b *ChunkBroker) getCurrentHash(replayID types.ConversationReplayID, slot types.Slot) string {
 	b.mutex.Lock()
 	defer b.mutex.Unlock()
 
-	return b.replayStates[replayID]
+	if replayState, ok := b.replayStates[replayID]; ok {
+		if slotState, ok := replayState.slots[slot]; ok {
+			return slotState.currentHash
+		}
+	}
+
+	return ""
 }

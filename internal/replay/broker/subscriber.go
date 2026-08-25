@@ -51,7 +51,6 @@ func (s Subscriber) ReplayID() types.ConversationReplayID {
 // will look for another subscription instead.
 func (s Subscriber) RecvChunk(
 	ctx context.Context,
-	slot types.Slot,
 	trigger SubscriptionTrigger,
 	hedgeDelay time.Duration,
 ) (*database.Chunk, error) {
@@ -80,9 +79,9 @@ func (s Subscriber) RecvChunk(
 				case <-timer.C:
 				}
 
-				oldState := s.CurrentHash()
+				oldState := s.CurrentHash(trigger.Slot)
 				minSequenceNumber := hedgeHelper.LastSequenceNumber() + 1
-				sequenceNumber, err := trigger.Query(internalCtx, oldState, minSequenceNumber, slot, trigger)
+				sequenceNumber, err := trigger.Query(internalCtx, oldState, minSequenceNumber, trigger)
 
 				if err != nil {
 					cancel(fmt.Errorf("%w: %w", errHedgeFailed, err))
@@ -97,7 +96,7 @@ func (s Subscriber) RecvChunk(
 					expirationCh := hedgeHelper.Subscribe(sequenceNumber, s.ReplayID())
 					defer hedgeHelper.Unsubscribe(sequenceNumber, s.ReplayID())
 
-					newState := s.CurrentHash()
+					newState := s.CurrentHash(trigger.Slot)
 					if oldState == newState {
 						select {
 						case <-expirationCh:
@@ -111,7 +110,7 @@ func (s Subscriber) RecvChunk(
 		})
 	}
 
-	chunk, err := s.broker.recvChunk(internalCtx, s.replayID, slot, trigger)
+	chunk, err := s.broker.recvChunk(internalCtx, s.replayID, trigger)
 	cancel(errHedgeCanceled)
 
 	return chunk, err
@@ -121,6 +120,6 @@ func (s Subscriber) RecvChunk(
 // current state of this conversation replay. It should be noted that the hash
 // may get outdated by the time it is used (vulnerable to TOC-TOU bugs), it
 // must be used with caution.
-func (s Subscriber) CurrentHash() string {
-	return s.broker.getReplayState(s.replayID)
+func (s Subscriber) CurrentHash(slot types.Slot) string {
+	return s.broker.getCurrentHash(s.replayID, slot)
 }

@@ -19,22 +19,20 @@ func TestChunkBrokerSendAfterRecv(t *testing.T) {
 	slot := types.Slot(0)
 
 	chunk1 := database.Chunk{
-		Slot:             slot,
-		Data:             "first",
-		HashSoFar:        "s1",
-		PreviousHash:     "",
-		ConversationHash: "h1",
-		Sender:           "S",
-		Receiver:         "R",
+		Slot:         slot,
+		Data:         "first",
+		HashSoFar:    "s1",
+		PreviousHash: "",
+		Sender:       "S",
+		Receiver:     "R",
 	}
 	chunk2 := database.Chunk{
-		Slot:             slot,
-		Data:             "second",
-		HashSoFar:        "s2",
-		PreviousHash:     "h1",
-		ConversationHash: "h2",
-		Sender:           "S",
-		Receiver:         "R",
+		Slot:         slot,
+		Data:         "second",
+		HashSoFar:    "s2",
+		PreviousHash: "s1",
+		Sender:       "S",
+		Receiver:     "R",
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -47,8 +45,7 @@ func TestChunkBrokerSendAfterRecv(t *testing.T) {
 		for _, want := range []database.Chunk{chunk1, chunk2} {
 			receivedChunk, err := sub.RecvChunk(
 				ctx,
-				want.Slot,
-				SubscriptionTrigger{StreamHash: want.HashSoFar},
+				SubscriptionTrigger{StreamHash: want.HashSoFar, Slot: want.Slot},
 				0,
 			)
 			if err != nil {
@@ -82,13 +79,12 @@ func TestChunkBrokerSendBeforeRecv(t *testing.T) {
 	defer sub.Close()
 
 	chunk := database.Chunk{
-		Slot:             3,
-		Data:             "first",
-		HashSoFar:        "s1",
-		PreviousHash:     "",
-		ConversationHash: "h1",
-		Sender:           "S",
-		Receiver:         "R",
+		Slot:         3,
+		Data:         "first",
+		HashSoFar:    "s1",
+		PreviousHash: "",
+		Sender:       "S",
+		Receiver:     "R",
 	}
 
 	wg := sync.WaitGroup{}
@@ -109,8 +105,7 @@ func TestChunkBrokerSendBeforeRecv(t *testing.T) {
 
 	receivedChunk, err := sub.RecvChunk(
 		ctx,
-		chunk.Slot,
-		SubscriptionTrigger{StreamHash: chunk.HashSoFar},
+		SubscriptionTrigger{StreamHash: chunk.HashSoFar, Slot: chunk.Slot},
 		0,
 	)
 	if err != nil {
@@ -129,50 +124,46 @@ func TestChunkBrokerPredicates(t *testing.T) {
 	slot := types.Slot(4)
 
 	chunkA := database.Chunk{
-		Slot:             slot,
-		Data:             "A",
-		HashSoFar:        "sA",
-		PreviousHash:     "",
-		ConversationHash: "hA",
-		Sender:           "SA",
-		Receiver:         "RA",
-		MsgNumber:        0,
-		ChunkNumber:      0,
+		Slot:         slot,
+		Data:         "A",
+		HashSoFar:    "sA",
+		PreviousHash: "",
+		Sender:       "SA",
+		Receiver:     "RA",
+		MsgNumber:    0,
+		ChunkNumber:  0,
 	}
 	chunkB := database.Chunk{
-		Slot:             slot,
-		Data:             "B",
-		HashSoFar:        "sB",
-		PreviousHash:     "",
-		ConversationHash: "hB",
-		Sender:           "SB",
-		Receiver:         "RB",
-		MsgNumber:        0,
-		ChunkNumber:      0,
+		Slot:         slot,
+		Data:         "B",
+		HashSoFar:    "sB",
+		PreviousHash: "",
+		Sender:       "SB",
+		Receiver:     "RB",
+		MsgNumber:    0,
+		ChunkNumber:  0,
 	}
 
 	chunkC := database.Chunk{
-		Slot:             slot,
-		Data:             "C",
-		HashSoFar:        "sC",
-		PreviousHash:     "hA",
-		ConversationHash: "hC",
-		Sender:           "SC",
-		Receiver:         "RC",
-		MsgNumber:        0,
-		ChunkNumber:      1,
+		Slot:         slot,
+		Data:         "C",
+		HashSoFar:    "sC",
+		PreviousHash: "sA",
+		Sender:       "SC",
+		Receiver:     "RC",
+		MsgNumber:    0,
+		ChunkNumber:  1,
 	}
 
 	chunkD := database.Chunk{
-		Slot:             slot,
-		Data:             "D",
-		HashSoFar:        "sD",
-		PreviousHash:     "hB",
-		ConversationHash: "hD",
-		Sender:           "SD",
-		Receiver:         "RD",
-		MsgNumber:        0,
-		ChunkNumber:      1,
+		Slot:         slot,
+		Data:         "D",
+		HashSoFar:    "sD",
+		PreviousHash: "sB",
+		Sender:       "SD",
+		Receiver:     "RD",
+		MsgNumber:    0,
+		ChunkNumber:  1,
 	}
 
 	broker := NewChunkBroker()
@@ -198,16 +189,16 @@ func TestChunkBrokerPredicates(t *testing.T) {
 			sub1,
 			[]database.Chunk{chunkB, chunkD},
 			[]SubscriptionTrigger{
-				{StreamHash: "sB"},
-				{Sender: "SD", Receiver: "RD", MsgNumber: 0, ChunkNumber: 1},
+				{StreamHash: "sB", Slot: slot},
+				{Sender: "SD", Receiver: "RD", MsgNumber: 0, ChunkNumber: 1, Slot: slot},
 			},
 		},
 		{
 			sub2,
 			[]database.Chunk{chunkA, chunkC},
 			[]SubscriptionTrigger{
-				{StreamHash: "sA"},
-				{Sender: "SC", Receiver: "RC", MsgNumber: 0, ChunkNumber: 1},
+				{StreamHash: "sA", Slot: slot},
+				{Sender: "SC", Receiver: "RC", MsgNumber: 0, ChunkNumber: 1, Slot: slot},
 			},
 		},
 	}
@@ -216,9 +207,9 @@ func TestChunkBrokerPredicates(t *testing.T) {
 		wg.Go(func() {
 			for i := range spec.chunks {
 				want := spec.chunks[i]
-				predicate := spec.triggers[i]
+				trigger := spec.triggers[i]
 
-				receivedChunk, err := spec.sub.RecvChunk(ctx, slot, predicate, 0)
+				receivedChunk, err := spec.sub.RecvChunk(ctx, trigger, 0)
 				if err != nil {
 					t.Errorf("RecvChunk failed: %v", err)
 					return
@@ -251,22 +242,20 @@ func TestChunkBrokerSlots(t *testing.T) {
 	slotB := types.Slot(1)
 
 	chunkA := database.Chunk{
-		Slot:             slotA,
-		Data:             "A",
-		HashSoFar:        "sA",
-		PreviousHash:     "",
-		ConversationHash: "hA",
-		Sender:           "S",
-		Receiver:         "R",
+		Slot:         slotA,
+		Data:         "A",
+		HashSoFar:    "sA",
+		PreviousHash: "",
+		Sender:       "S",
+		Receiver:     "R",
 	}
 	chunkB := database.Chunk{
-		Slot:             slotB,
-		Data:             "B",
-		HashSoFar:        "sB",
-		PreviousHash:     "",
-		ConversationHash: "hB",
-		Sender:           "S",
-		Receiver:         "R",
+		Slot:         slotB,
+		Data:         "B",
+		HashSoFar:    "sB",
+		PreviousHash: "",
+		Sender:       "S",
+		Receiver:     "R",
 	}
 
 	broker := NewChunkBroker()
@@ -295,8 +284,7 @@ func TestChunkBrokerSlots(t *testing.T) {
 		wg.Go(func() {
 			receivedChunk, err := spec.sub.RecvChunk(
 				ctx,
-				spec.want.Slot,
-				SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 0},
+				SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 0, Slot: spec.want.Slot},
 				0,
 			)
 			if err != nil {
@@ -329,13 +317,12 @@ func TestChunkBrokerNoSubscription(t *testing.T) {
 	pub := broker.Publisher()
 
 	chunk := database.Chunk{
-		Slot:             0,
-		Data:             "first",
-		HashSoFar:        "s1",
-		PreviousHash:     "",
-		ConversationHash: "h1",
-		Sender:           "S",
-		Receiver:         "R",
+		Slot:         0,
+		Data:         "first",
+		HashSoFar:    "s1",
+		PreviousHash: "",
+		Sender:       "S",
+		Receiver:     "R",
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
@@ -372,21 +359,19 @@ func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
 	slot := types.Slot(9)
 
 	setupChunk := database.Chunk{
-		Slot:             slot,
-		Data:             "setup",
-		HashSoFar:        "s1",
-		PreviousHash:     "",
-		ConversationHash: "hOther",
-		Sender:           "S",
-		Receiver:         "R",
+		Slot:         slot,
+		Data:         "setup",
+		HashSoFar:    "s1",
+		PreviousHash: "",
+		Sender:       "S",
+		Receiver:     "R",
 	}
 
 	// Receives the setup chunk so replayID1's subscription lands at hash "hOther"
 	wg.Go(func() {
 		receivedChunk, err := subs[0].RecvChunk(
 			ctx,
-			setupChunk.Slot,
-			SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 0},
+			SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 0, Slot: setupChunk.Slot},
 			0,
 		)
 		if err != nil {
@@ -404,19 +389,19 @@ func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
 
 	// Subscriptions the test chunk must not match: wrong hash, wrong slot, wrong predicate
 	wg.Go(func() {
-		_, err := subs[0].RecvChunk(ctx, slot, SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 1}, 0)
+		_, err := subs[0].RecvChunk(ctx, SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 1, Slot: slot}, 0)
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("expected err=%v, got %v instead", context.DeadlineExceeded, err)
 		}
 	})
 	wg.Go(func() {
-		_, err := subs[1].RecvChunk(ctx, slot+1, SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 1}, 0)
+		_, err := subs[1].RecvChunk(ctx, SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 1, Slot: slot + 1}, 0)
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("expected err=%v, got %v instead", context.DeadlineExceeded, err)
 		}
 	})
 	wg.Go(func() {
-		_, err := subs[2].RecvChunk(ctx, slot, SubscriptionTrigger{StreamHash: "wrong"}, 0)
+		_, err := subs[2].RecvChunk(ctx, SubscriptionTrigger{StreamHash: "wrong", Slot: slot}, 0)
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("expected err=%v, got %v instead", context.DeadlineExceeded, err)
 		}
@@ -428,15 +413,14 @@ func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
 	}
 
 	testChunk := database.Chunk{
-		Slot:             slot,
-		Data:             "unwanted",
-		HashSoFar:        "s2",
-		PreviousHash:     "",
-		ConversationHash: "hTest",
-		Sender:           "S",
-		Receiver:         "R",
-		MsgNumber:        0,
-		ChunkNumber:      1,
+		Slot:         slot,
+		Data:         "unwanted",
+		HashSoFar:    "s2",
+		PreviousHash: "",
+		Sender:       "S",
+		Receiver:     "R",
+		MsgNumber:    0,
+		ChunkNumber:  1,
 	}
 
 	if err := pub.SendChunk(ctx, testChunk); err == nil {
@@ -460,91 +444,18 @@ func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
 	}
 }
 
-func TestChunkBrokerMultiSlotRelocation(t *testing.T) {
-	broker := NewChunkBroker()
-	pub, sub := broker.Publisher(), broker.NewSubscriber()
-	defer sub.Close()
-
-	chunk1 := database.Chunk{
-		Slot:             0,
-		Data:             "first",
-		HashSoFar:        "s1",
-		PreviousHash:     "",
-		ConversationHash: "h1",
-		Sender:           "S",
-		Receiver:         "R",
-	}
-	chunk2 := database.Chunk{
-		Slot:             1,
-		Data:             "second",
-		HashSoFar:        "s2",
-		PreviousHash:     "h1",
-		ConversationHash: "h2",
-		Sender:           "S",
-		Receiver:         "R",
-	}
-
-	wg := sync.WaitGroup{}
-	defer wg.Wait()
-
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-
-	specs := []struct {
-		slot types.Slot
-		want database.Chunk
-	}{
-		{chunk1.Slot, chunk1},
-		{chunk2.Slot, chunk2},
-	}
-
-	for _, spec := range specs {
-		wg.Go(func() {
-			receivedChunk, err := sub.RecvChunk(
-				ctx,
-				spec.slot,
-				SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 0},
-				0,
-			)
-			if err != nil {
-				t.Errorf("RecvChunk failed: %v", err)
-				return
-			}
-			if !receivedChunk.Equal(spec.want) {
-				t.Errorf("received chunk mismatch: got %+v, want %+v", receivedChunk, spec.want)
-			}
-		})
-	}
-
-	for broker.TotalSubscriptions() < 1 {
-		time.Sleep(1 * time.Millisecond)
-	}
-
-	if err := pub.SendChunk(ctx, chunk1); err != nil {
-		t.Fatalf("SendChunk failed: %v", err)
-	}
-	if err := pub.SendChunk(ctx, chunk2); err != nil {
-		t.Fatalf("SendChunk failed: %v", err)
-	}
-
-	if subCount := broker.TotalSubscriptions(); subCount != 0 {
-		t.Fatalf("expected 0 total subscriptions at the end, got %v instead", subCount)
-	}
-}
-
 func TestChunkBrokerSubscriptionLifecycle(t *testing.T) {
 	broker := NewChunkBroker()
 	pub, sub := broker.Publisher(), broker.NewSubscriber()
 	defer sub.Close()
 
 	chunk := database.Chunk{
-		Slot:             0,
-		Data:             "first",
-		HashSoFar:        "s1",
-		PreviousHash:     "",
-		ConversationHash: "h1",
-		Sender:           "S",
-		Receiver:         "R",
+		Slot:         0,
+		Data:         "first",
+		HashSoFar:    "s1",
+		PreviousHash: "",
+		Sender:       "S",
+		Receiver:     "R",
 	}
 
 	wg := sync.WaitGroup{}
@@ -556,8 +467,7 @@ func TestChunkBrokerSubscriptionLifecycle(t *testing.T) {
 	wg.Go(func() {
 		receivedChunk, err := sub.RecvChunk(
 			ctx,
-			chunk.Slot,
-			SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 0},
+			SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 0, Slot: chunk.Slot},
 			0,
 		)
 		if err != nil {
@@ -601,26 +511,25 @@ func TestChunkBrokerCancellation(t *testing.T) {
 	defer wg.Wait()
 
 	chunk := database.Chunk{
-		Slot:             0,
-		Data:             "first",
-		HashSoFar:        "s1",
-		PreviousHash:     "",
-		ConversationHash: "h1",
-		Sender:           "S",
-		Receiver:         "R",
+		Slot:         0,
+		Data:         "first",
+		HashSoFar:    "s1",
+		PreviousHash: "",
+		Sender:       "S",
+		Receiver:     "R",
 	}
 
-	trigger := SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 0}
+	trigger := SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 0, Slot: chunk.Slot}
 
 	wg.Go(func() {
-		_, err := sub1.RecvChunk(sub1Ctx, chunk.Slot, trigger, 0)
+		_, err := sub1.RecvChunk(sub1Ctx, trigger, 0)
 		if !errors.Is(err, context.Canceled) {
 			t.Errorf("RecvChunk: expected err=context.Canceled, got %v instead", err)
 		}
 	})
 
 	wg.Go(func() {
-		receivedChunk, err := sub2.RecvChunk(ctx, chunk.Slot, trigger, 0)
+		receivedChunk, err := sub2.RecvChunk(ctx, trigger, 0)
 		if err != nil {
 			t.Errorf("RecvChunk: %v", err)
 			return

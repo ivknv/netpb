@@ -18,7 +18,6 @@ func neverExists(
 	ctx context.Context,
 	previousHash string,
 	minSequenceNumber types.SequenceNumber,
-	slot types.Slot,
 	trigger SubscriptionTrigger,
 ) (types.SequenceNumber, error) {
 	return 0, nil
@@ -28,7 +27,6 @@ func alwaysExists(
 	ctx context.Context,
 	previousHash string,
 	minSequenceNumber types.SequenceNumber,
-	slot types.Slot,
 	trigger SubscriptionTrigger,
 ) (types.SequenceNumber, error) {
 	return 123, nil
@@ -38,7 +36,6 @@ func alwaysFails(
 	ctx context.Context,
 	previousHash string,
 	minSequenceNumber types.SequenceNumber,
-	slot types.Slot,
 	trigger SubscriptionTrigger,
 ) (types.SequenceNumber, error) {
 	return 0, errHedgeTest
@@ -50,13 +47,12 @@ func TestSubscriberHedgeDelayWorks(t *testing.T) {
 	defer sub.Close()
 
 	chunk := database.Chunk{
-		Slot:             0,
-		Data:             "first",
-		HashSoFar:        "s1",
-		PreviousHash:     "",
-		ConversationHash: "h1",
-		Sender:           "S",
-		Receiver:         "R",
+		Slot:         0,
+		Data:         "first",
+		HashSoFar:    "s1",
+		PreviousHash: "",
+		Sender:       "S",
+		Receiver:     "R",
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -68,8 +64,7 @@ func TestSubscriberHedgeDelayWorks(t *testing.T) {
 	wg.Go(func() {
 		receivedChunk, err := sub.RecvChunk(
 			ctx,
-			chunk.Slot,
-			SubscriptionTrigger{StreamHash: "s1", Query: alwaysFails},
+			SubscriptionTrigger{StreamHash: "s1", Slot: chunk.Slot, Query: alwaysFails},
 			time.Second,
 		)
 		if err != nil {
@@ -106,13 +101,12 @@ func TestSubscriberHedgeWorks(t *testing.T) {
 	defer sub3.Close()
 
 	chunk := database.Chunk{
-		Slot:             0,
-		Data:             "first",
-		HashSoFar:        "s1",
-		PreviousHash:     "",
-		ConversationHash: "h1",
-		Sender:           "S",
-		Receiver:         "R",
+		Slot:         0,
+		Data:         "first",
+		HashSoFar:    "s1",
+		PreviousHash: "",
+		Sender:       "S",
+		Receiver:     "R",
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -130,8 +124,7 @@ func TestSubscriberHedgeWorks(t *testing.T) {
 		// Should fail immediately
 		_, err := sub1.RecvChunk(
 			ctx,
-			chunk.Slot,
-			SubscriptionTrigger{StreamHash: "s1", Query: neverExists},
+			SubscriptionTrigger{StreamHash: "s1", Slot: chunk.Slot, Query: neverExists},
 			0,
 		)
 
@@ -148,8 +141,7 @@ func TestSubscriberHedgeWorks(t *testing.T) {
 		// Should succeed immediately
 		receivedChunk, err := sub2.RecvChunk(
 			ctx,
-			chunk.Slot,
-			SubscriptionTrigger{StreamHash: "s1", Query: alwaysExists},
+			SubscriptionTrigger{StreamHash: "s1", Slot: chunk.Slot, Query: alwaysExists},
 			0,
 		)
 
@@ -172,8 +164,7 @@ func TestSubscriberHedgeWorks(t *testing.T) {
 		// Should fail with errHedgeTest immediately
 		_, err := sub3.RecvChunk(
 			ctx,
-			chunk.Slot,
-			SubscriptionTrigger{StreamHash: "s1", Query: alwaysFails},
+			SubscriptionTrigger{StreamHash: "s1", Slot: chunk.Slot, Query: alwaysFails},
 			0,
 		)
 
@@ -202,14 +193,13 @@ func TestSubscriberRequeriesOnExpiration(t *testing.T) {
 	pub := broker.Publisher()
 
 	chunk1 := database.Chunk{
-		SequenceNumber:   1,
-		Slot:             0,
-		Data:             "first",
-		HashSoFar:        "s1",
-		PreviousHash:     "",
-		ConversationHash: "h1",
-		Sender:           "S",
-		Receiver:         "R",
+		SequenceNumber: 1,
+		Slot:           0,
+		Data:           "first",
+		HashSoFar:      "s1",
+		PreviousHash:   "",
+		Sender:         "S",
+		Receiver:       "R",
 	}
 	chunk2 := chunk1
 	chunk2.SequenceNumber = 2
@@ -219,7 +209,6 @@ func TestSubscriberRequeriesOnExpiration(t *testing.T) {
 		ctx context.Context,
 		previousHash string,
 		minSequenceNumber types.SequenceNumber,
-		slot types.Slot,
 		trigger SubscriptionTrigger,
 	) (types.SequenceNumber, error) {
 		return types.SequenceNumber(queryCalls.Add(1)), nil
@@ -237,8 +226,7 @@ func TestSubscriberRequeriesOnExpiration(t *testing.T) {
 	wg.Go(func() {
 		receivedChunk, err := sub.RecvChunk(
 			ctx,
-			chunk2.Slot,
-			SubscriptionTrigger{StreamHash: "s1", Query: hedge},
+			SubscriptionTrigger{StreamHash: "s1", Slot: chunk2.Slot, Query: hedge},
 			10*time.Millisecond,
 		)
 		if err != nil {
@@ -279,16 +267,15 @@ func TestSubscriberRequeriesOnExpiration(t *testing.T) {
 
 func TestSubscriptionTriggerCheck(t *testing.T) {
 	chunk := database.Chunk{
-		SequenceNumber:   123,
-		Slot:             0,
-		MsgNumber:        3,
-		ChunkNumber:      7,
-		Data:             "data",
-		HashSoFar:        "s1",
-		PreviousHash:     "",
-		ConversationHash: "h1",
-		Sender:           "S",
-		Receiver:         "R",
+		SequenceNumber: 123,
+		Slot:           0,
+		MsgNumber:      3,
+		ChunkNumber:    7,
+		Data:           "data",
+		HashSoFar:      "s1",
+		PreviousHash:   "",
+		Sender:         "S",
+		Receiver:       "R",
 	}
 
 	tests := []struct {
@@ -298,17 +285,23 @@ func TestSubscriptionTriggerCheck(t *testing.T) {
 	}{
 		{
 			name:           "stream hash trigger",
-			trigger:        SubscriptionTrigger{StreamHash: "s1"},
+			trigger:        SubscriptionTrigger{StreamHash: "s1", Slot: chunk.Slot},
 			expectedResult: true,
 		},
 		{
 			name:           "stream hash trigger (wrong hash)",
-			trigger:        SubscriptionTrigger{StreamHash: "s999"},
+			trigger:        SubscriptionTrigger{StreamHash: "s999", Slot: chunk.Slot},
+			expectedResult: false,
+		},
+		{
+			name:           "stream hash trigger (wrong slot)",
+			trigger:        SubscriptionTrigger{StreamHash: "s1", Slot: chunk.Slot + 1},
 			expectedResult: false,
 		},
 		{
 			name: "sender/receiver trigger",
 			trigger: SubscriptionTrigger{
+				Slot:        chunk.Slot,
 				Sender:      "S",
 				Receiver:    "R",
 				MsgNumber:   3,
@@ -319,6 +312,7 @@ func TestSubscriptionTriggerCheck(t *testing.T) {
 		{
 			name: "sender/receiver trigger (wrong sender/receiver)",
 			trigger: SubscriptionTrigger{
+				Slot:        chunk.Slot,
 				Sender:      "R",
 				Receiver:    "S",
 				MsgNumber:   3,
@@ -329,6 +323,7 @@ func TestSubscriptionTriggerCheck(t *testing.T) {
 		{
 			name: "sender/receiver trigger (wrong chunk number)",
 			trigger: SubscriptionTrigger{
+				Slot:        chunk.Slot,
 				Sender:      "S",
 				Receiver:    "R",
 				MsgNumber:   3,
@@ -339,9 +334,21 @@ func TestSubscriptionTriggerCheck(t *testing.T) {
 		{
 			name: "sender/receiver trigger (wrong message number)",
 			trigger: SubscriptionTrigger{
+				Slot:        chunk.Slot,
 				Sender:      "S",
 				Receiver:    "R",
 				MsgNumber:   999,
+				ChunkNumber: 7,
+			},
+			expectedResult: false,
+		},
+		{
+			name: "sender/receiver trigger (wrong slot)",
+			trigger: SubscriptionTrigger{
+				Slot:        chunk.Slot + 1,
+				Sender:      "S",
+				Receiver:    "R",
+				MsgNumber:   3,
 				ChunkNumber: 7,
 			},
 			expectedResult: false,
