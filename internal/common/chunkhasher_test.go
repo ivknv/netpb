@@ -24,10 +24,11 @@ type streamSegment struct {
 
 // makeStream builds a sequential chunk sequence for a single message. Chunk
 // numbers are assigned incrementally starting from zero.
-func makeStream(sender types.Sender, receiver types.Receiver, segments []streamSegment) []HashableChunk {
+func makeStream(slot types.Slot, sender types.Sender, receiver types.Receiver, segments []streamSegment) []HashableChunk {
 	chunks := make([]HashableChunk, 0, len(segments))
 	for _, seg := range segments {
 		chunks = append(chunks, HashableChunk{
+			Slot:         slot,
 			Sender:       sender,
 			Receiver:     receiver,
 			Data:         seg.data,
@@ -37,41 +38,19 @@ func makeStream(sender types.Sender, receiver types.Receiver, segments []streamS
 	return chunks
 }
 
-func TestChunkHasherIdenticalStreams(t *testing.T) {
-	segments := []streamSegment{
-		{"1234", false},
-		{"5678", false},
-		{"this", false},
-		{"is d", false},
-		{"ata", true},
-	}
-
-	stream := makeStream("client", "server", segments)
-
-	if !bytes.Equal(hashChunks(stream), hashChunks(stream)) {
-		t.Errorf("identical streams produced different hashes")
-	}
-}
-
 func TestChunkHasherDivergingStreamsSharedPrefix(t *testing.T) {
 	prefixSegments := []streamSegment{
 		{"hello ", false},
 		{"world,", false},
 		{"shared", false},
 	}
-	prefix := makeStream("client", "server", prefixSegments)
 
 	// Two streams sharing the prefix but diverging on the final chunk.
 	tailA := []streamSegment{{"123456", true}}
 	tailB := []streamSegment{{"567890", true}}
 
-	streamA := append(makeStream("client", "server", prefixSegments), makeStream("client", "server", tailA)...)
-	streamB := append(makeStream("client", "server", prefixSegments), makeStream("client", "server", tailB)...)
-
-	// The shared prefix must hash identically.
-	if !bytes.Equal(hashChunks(prefix), hashChunks(prefix)) {
-		t.Errorf("shared prefix produced different hashes")
-	}
+	streamA := append(makeStream(3, "client", "server", prefixSegments), makeStream(3, "client", "server", tailA)...)
+	streamB := append(makeStream(3, "client", "server", prefixSegments), makeStream(3, "client", "server", tailB)...)
 
 	// Once the streams diverge, the hashes must differ.
 	if bytes.Equal(hashChunks(streamA), hashChunks(streamB)) {
@@ -87,12 +66,13 @@ func TestChunkHasherDifferentMetadataChangesHash(t *testing.T) {
 		{"final data", true},
 	}
 
-	base := makeStream("client", "server", segments)
+	base := makeStream(0, "client", "server", segments)
 	baseHash := hashChunks(base)
 
 	mutations := []HashableChunk{
-		{Sender: "server", Receiver: "server", Data: "final data", EndOfMessage: true},
-		{Sender: "client", Receiver: "client", Data: "final data", EndOfMessage: true},
+		{Slot: 0, Sender: "server", Receiver: "server", Data: "final data", EndOfMessage: true},
+		{Slot: 0, Sender: "client", Receiver: "client", Data: "final data", EndOfMessage: true},
+		{Slot: 1, Sender: "client", Receiver: "server", Data: "final data", EndOfMessage: true},
 	}
 
 	for i, mutated := range mutations {

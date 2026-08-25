@@ -113,9 +113,10 @@ func (w *MessageWriter) flush(buf []byte, endOfMsg bool) error {
 	}
 
 	w.hasher.Write(common.HashableChunk{
-		Sender: chunk.Sender,
-		Receiver: chunk.Receiver,
-		Data: chunk.Data,
+		Slot:         chunk.Slot,
+		Sender:       chunk.Sender,
+		Receiver:     chunk.Receiver,
+		Data:         chunk.Data,
 		EndOfMessage: chunk.EndOfMessage,
 	})
 

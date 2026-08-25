@@ -10,6 +10,7 @@ import (
 
 // Hashable chunk data
 type HashableChunk struct {
+	Slot         types.Slot
 	Sender       types.Sender
 	Receiver     types.Receiver
 	Data         string
@@ -36,6 +37,7 @@ func (h *ChunkHasher) Write(chunk HashableChunk) {
 		return
 	}
 
+	h.writeInt64(int64(chunk.Slot))
 	h.writeString(string(chunk.Sender))
 	h.writeString(string(chunk.Receiver))
 	h.writeString(chunk.Data)
