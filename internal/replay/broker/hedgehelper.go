@@ -116,6 +116,10 @@ func (h *HedgeHelper) OnChunkSent(chunk *database.Chunk, replayID types.Conversa
 	h.mutex.Lock()
 	defer h.mutex.Unlock()
 
+	if h.lastSequenceNumber >= chunk.SequenceNumber {
+		return
+	}
+
 	h.lastSequenceNumber = chunk.SequenceNumber
 	lastIdxToDelete := -1
 

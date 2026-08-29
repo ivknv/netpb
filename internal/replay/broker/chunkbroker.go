@@ -2,7 +2,6 @@ package broker
 
 import (
 	"context"
-	"fmt"
 	"sync"
 
 	"github.com/ivknv/netpb/pkg/database"
@@ -11,16 +10,14 @@ import (
 
 // ChunkBroker is the component responsible for delivering the replayed chunks
 // from the dispatcher to the appropriate conversation/stream replays. It uses
-// hashes ([database.Chunk.PreviousHash] and [database.Chunk.ConversationHash])
+// stream hashes ([database.Chunk.PreviousHash] and [database.Chunk.HashSoFar])
 // and subscription triggers (supplied by the subscribers) to determine which
 // replay ID is the correct recipient for the given chunk.
 type ChunkBroker struct {
 	mutex sync.Mutex
 
-	lastReplayID types.ConversationReplayID
-
-	subscriptions map[string]hashSubscription
-	replayStates  map[types.ConversationReplayID]*replayState
+	stateTracker StateTracker
+	router       ConversationRouter
 
 	bufferedChunk         *database.Chunk
 	publisherNotification chan struct{}
@@ -28,32 +25,45 @@ type ChunkBroker struct {
 	hedgeHelper *HedgeHelper
 
 	queryFunc ChunkQueryFunc
+	conversationQueryFunc ConversationQueryFunc
 }
 
 // ChunkQueryFunc is a function that should check if the chunk matching the
-// subscription trigger exists in the database. It must return the sequence
-// number of the matching chunk if it exists or 0 otherwise.
+// current conversation state and subscription trigger (unless it's nil) exists
+// in the database. It must return the sequence number of the matching chunk if
+// it exists or 0 otherwise.
 //
-// previousHash is the conversation hash at the moment of the query.
-// minSequenceNumber is the minimum acceptable sequence number of the matching
-// chunk.
+// currentHashes is a map of current stream hashes for each slot at the moment
+// of the query. minSequenceNumber is the minimum acceptable sequence number for
+// the matching chunk.
 type ChunkQueryFunc func(
 	ctx context.Context,
-	previousHash string,
+	currentHashes map[types.Slot]string,
 	minSequenceNumber types.SequenceNumber,
-	trigger SubscriptionTrigger,
+	trigger *SubscriptionTrigger,
 ) (*database.Chunk, error)
+
+
+// ConversationQueryFunc is a function that reads the conversation chunks from
+// the database up until it hits sentinelSequenceNumber or end of conversation.
+type ConversationQueryFunc func(
+	ctx context.Context,
+	conversationID types.ConversationID,
+	sentinelSequenceNumber types.SequenceNumber,
+) <-chan database.ChunkOrError
 
 // NewChunkBroker creates a new [ChunkBroker] instance. queryFunc will be used
 // by the subscribers to find the matching chunk when checking if it can be
-// delivered. If queryFunc is nil, it will not be used.
-func NewChunkBroker(queryFunc ChunkQueryFunc) *ChunkBroker {
+// delivered. If queryFunc is nil, it will not be used. conversationQueryFunc
+// is used for replaying conversation chunks on conversation mismatch.
+func NewChunkBroker(queryFunc ChunkQueryFunc, conversationQueryFunc ConversationQueryFunc) *ChunkBroker {
 	return &ChunkBroker{
-		subscriptions:         make(map[string]hashSubscription),
-		replayStates:          make(map[types.ConversationReplayID]*replayState),
+		stateTracker:          NewStateTracker(),
+		router:                NewConversationRouter(),
 		publisherNotification: make(chan struct{}, 1),
 		hedgeHelper:           NewHedgeHelper(),
 		queryFunc:             queryFunc,
+		conversationQueryFunc: conversationQueryFunc,
 	}
 }
 
@@ -74,13 +84,7 @@ func (b *ChunkBroker) TotalSubscriptions() int {
 	b.mutex.Lock()
 	defer b.mutex.Unlock()
 
-	count := 0
-
-	for _, hashSub := range b.subscriptions {
-		count += len(hashSub)
-	}
-
-	return count
+	return b.stateTracker.TotalSubscriptionCount()
 }
 
 // HedgeHelper returns the broker's [HedgeHelper] instance. This method exists
@@ -99,63 +103,25 @@ func (b *ChunkBroker) HasBufferedChunk() bool {
 	return b.bufferedChunk != nil
 }
 
-type slotKey struct {
-	replayID types.ConversationReplayID
-	slot types.Slot
-}
-
-type hashSubscription map[slotKey]*slotSubscription
-
-type replayState struct {
-	slots map[types.Slot]*slotReplayState
-}
-
-type slotReplayState struct {
-	currentHash string
-}
-
-type slotSubscription struct {
-	trigger       SubscriptionTrigger
-	chunkChannel  chan database.Chunk
-	cancelChannel chan struct{}
-	once          sync.Once
-}
-
 func (b *ChunkBroker) startConversationReplay() types.ConversationReplayID {
 	b.mutex.Lock()
 	defer b.mutex.Unlock()
 
-	b.lastReplayID++
-	b.replayStates[b.lastReplayID] = &replayState{slots: make(map[types.Slot]*slotReplayState)}
-
-	return b.lastReplayID
+	return b.stateTracker.AddConversation()
 }
 
 func (b *ChunkBroker) endConversationReplay(replayID types.ConversationReplayID) {
 	b.mutex.Lock()
 	defer b.mutex.Unlock()
 
-	state, ok := b.replayStates[replayID]
-	if !ok {
-		return
+	b.stateTracker.DeleteConversation(replayID)
+	b.router.DeleteRoute(replayID)
+
+	// Notify publisher due to possible route changes
+	select {
+	case b.publisherNotification <- struct{}{}:
+	default:
 	}
-
-	for slot, slotState := range state.slots {
-		if hashSub, ok := b.subscriptions[slotState.currentHash]; ok {
-			key := slotKey{replayID: replayID, slot: slot}
-
-			if slotSub, ok := hashSub[key]; ok {
-				slotSub.once.Do(func() { close(slotSub.cancelChannel) })
-				delete(hashSub, key)
-			}
-
-			if len(hashSub) == 0 {
-				delete(b.subscriptions, slotState.currentHash)
-			}
-		}
-	}
-
-	delete(b.replayStates, replayID)
 }
 
 func (b *ChunkBroker) recvChunk(
@@ -166,7 +132,7 @@ func (b *ChunkBroker) recvChunk(
 	slotSub := b.subscribe(replayID, trigger)
 
 	select {
-	case chunk := <-slotSub.chunkChannel:
+	case chunk := <-slotSub.ChunkChannel():
 		return &chunk, nil
 	case <-ctx.Done():
 		b.cancelSubscription(replayID, trigger.Slot)
@@ -176,107 +142,153 @@ func (b *ChunkBroker) recvChunk(
 
 func (b *ChunkBroker) sendChunk(ctx context.Context, chunk database.Chunk) error {
 	for {
-		if replayID, slotSub := b.getSubscriptionForSend(&chunk); slotSub != nil {
+		replayNeeded, err := b.sendChunkImpl(ctx, chunk)
+		if err != nil || !replayNeeded {
+			return err
+		}
+
+		for chunkOrError := range b.conversationQueryFunc(
+			ctx,
+			types.ConversationID(chunk.StreamID),
+			chunk.SequenceNumber,
+		) {
+			if chunkOrError.Err != nil {
+				return chunkOrError.Err
+			}
+
+			err := b.sendChunk(ctx, *chunkOrError.Chunk)
+			if err != nil {
+				return err
+			}
+		}
+	}
+}
+
+func (b *ChunkBroker) sendChunkImpl(ctx context.Context, chunk database.Chunk) (bool, error) {
+	for {
+		var replayID types.ConversationReplayID
+		var slotState *SlotState
+		var sub *Subscription
+		routeMismatch := false
+
+		func() {
+			b.mutex.Lock()
+			defer b.mutex.Unlock()
+
+			replayID = b.router.GetReplayID(types.ConversationID(chunk.StreamID))
+			if replayID != 0 {
+				slotState = b.stateTracker.GetSlotState(replayID, chunk.Slot)
+
+				if slotState != nil {
+					sub = slotState.Subscription
+					routeMismatch = (slotState.CurrentHash != chunk.PreviousHash) || (sub != nil && !sub.Trigger().Check(&chunk))
+				}
+			} else {
+				replayID, slotState = b.stateTracker.FindSubscription(&chunk)
+
+				if slotState != nil {
+					sub = slotState.Subscription
+					b.router.SetRoute(replayID, types.ConversationID(chunk.StreamID))
+				}
+			}
+
+			if sub == nil || routeMismatch {
+				b.bufferedChunk = &chunk
+			}
+		}()
+
+		if slotState != nil {
+			// Skip the chunk if it (or an equivalent chunk) was already sent
+			if slotState.LastMsgNumber > chunk.MsgNumber {
+				return false, nil
+			}
+
+			if slotState.LastMsgNumber == chunk.MsgNumber && slotState.LastChunkNumber >= chunk.ChunkNumber {
+				return false, nil
+			}
+		}
+
+		if routeMismatch && b.queryFunc != nil && b.conversationQueryFunc != nil {
+			// Find the chunk that the subscriber expected instead of what was sent
+			hashes := b.getCurrentHashes(replayID)
+			minSequenceNumber := max(b.hedgeHelper.LastSequenceNumber(), chunk.SequenceNumber) + 1
+
+			var trigger *SubscriptionTrigger
+			if sub != nil {
+				trigger = new(sub.Trigger())
+			}
+
+			expectedChunk, err := b.queryFunc(ctx, hashes, minSequenceNumber, trigger)
+			if err != nil {
+				return false, err
+			}
+
+			if expectedChunk != nil && expectedChunk.StreamID != chunk.StreamID {
+				// We found the expected chunk, we have to update the routes accordingly
+				func() {
+					b.mutex.Lock()
+					defer b.mutex.Unlock()
+
+					otherReplayID := b.router.GetReplayID(types.ConversationID(expectedChunk.StreamID))
+					b.router.SetRoute(replayID, types.ConversationID(expectedChunk.StreamID))
+
+					if otherReplayID != 0 {
+						b.router.SetRoute(otherReplayID, types.ConversationID(chunk.StreamID))
+					}
+				}()
+
+				// Signal that a switch has happened, the sent chunk's
+				// conversation needs to be replayed
+				return true, nil
+			} else {
+				sub = nil
+			}
+		} else if routeMismatch {
+			sub = nil
+		}
+
+		if sub != nil {
 			select {
-			case slotSub.chunkChannel <- chunk:
-				b.closeSubscription(replayID, slotSub, &chunk)
+			case sub.ChunkChannel() <- chunk:
+				b.closeSubscription(replayID, &chunk, sub)
 				b.hedgeHelper.OnChunkSent(&chunk, replayID)
-				return nil
-			case <-slotSub.cancelChannel:
+				return false, nil
+			case <-sub.CancelChannel():
 				continue
 			case <-ctx.Done():
-				return context.Cause(ctx)
+				return false, context.Cause(ctx)
 			}
 		}
 
 		if err := b.waitForSubscription(ctx); err != nil {
-			return err
+			return false, err
 		}
 	}
 }
 
-func (b *ChunkBroker) getSubscriptionForSend(chunk *database.Chunk) (types.ConversationReplayID, *slotSubscription) {
+func (b *ChunkBroker) closeSubscription(replayID types.ConversationReplayID, chunk *database.Chunk, sub *Subscription) {
 	b.mutex.Lock()
 	defer b.mutex.Unlock()
 
-	hashSub, ok := b.subscriptions[chunk.PreviousHash]
-	if !ok {
-		b.bufferedChunk = chunk
-		return 0, nil
-	}
-
-	for key, slotSub := range hashSub {
-		if ok && slotSub.trigger.Check(chunk) {
-			return key.replayID, slotSub
+	b.stateTracker.UpdateSlot(replayID, chunk.Slot, func(currentState SlotState) SlotState {
+		// Avoid overwriting a different subscription
+		if currentState.Subscription == sub {
+			currentState.Subscription = nil
 		}
-	}
 
-	b.bufferedChunk = chunk
+		currentState.CurrentHash = chunk.HashSoFar
+		currentState.LastMsgNumber = chunk.MsgNumber
+		currentState.LastChunkNumber = chunk.ChunkNumber
 
-	return 0, nil
-}
-
-func (b *ChunkBroker) closeSubscription(
-	replayID types.ConversationReplayID,
-	slotSub *slotSubscription,
-	chunk *database.Chunk,
-) {
-	b.mutex.Lock()
-	defer b.mutex.Unlock()
-
-	hashSub, ok := b.subscriptions[chunk.PreviousHash]
-	if !ok {
-		return
-	}
-
-	key := slotKey{replayID: replayID, slot: chunk.Slot}
-
-	if slotSub == hashSub[key] {
-		delete(hashSub, key)
-	}
-
-	if len(hashSub) == 0 {
-		delete(b.subscriptions, chunk.PreviousHash)
-	}
-
-	// Update the conversation replay's new hash
-	state, ok := b.replayStates[replayID]
-	if ok {
-		state.slots[chunk.Slot].currentHash = chunk.HashSoFar
-	}
+		return currentState
+	})
 }
 
 func (b *ChunkBroker) cancelSubscription(replayID types.ConversationReplayID, slot types.Slot) {
 	b.mutex.Lock()
 	defer b.mutex.Unlock()
 
-	state, ok := b.replayStates[replayID]
-	if !ok {
-		return
-	}
-
-	slotState, ok := state.slots[slot]
-	if !ok {
-		return
-	}
-
-	hashSub, ok := b.subscriptions[slotState.currentHash]
-	if !ok {
-		return
-	}
-
-	key := slotKey{replayID: replayID, slot: slot}
-	slotSub, ok := hashSub[key]
-	if !ok {
-		return
-	}
-
-	slotSub.once.Do(func() { close(slotSub.cancelChannel) })
-	delete(hashSub, key)
-
-	if len(hashSub) == 0 {
-		delete(b.subscriptions, slotState.currentHash)
-	}
+	b.stateTracker.CancelSubscription(replayID, slot)
 }
 
 func (b *ChunkBroker) waitForSubscription(ctx context.Context) error {
@@ -291,36 +303,30 @@ func (b *ChunkBroker) waitForSubscription(ctx context.Context) error {
 func (b *ChunkBroker) subscribe(
 	replayID types.ConversationReplayID,
 	trigger SubscriptionTrigger,
-) *slotSubscription {
+) *Subscription {
 	b.mutex.Lock()
 	defer b.mutex.Unlock()
 
-	replayState, ok := b.replayStates[replayID]
-	if !ok {
-		panic(fmt.Errorf("replayID %v is not valid", replayID))
+	slotSub := NewSubscription(trigger)
+	newState := b.stateTracker.UpdateSlot(replayID, trigger.Slot, func(currentState SlotState) SlotState {
+		currentState.Subscription = slotSub
+		return currentState
+	})
+
+	conversationID := b.router.GetConversationID(replayID)
+
+	notify := false
+	if b.bufferedChunk != nil {
+		if conversationID == 0 {
+			notify = (newState.CurrentHash == b.bufferedChunk.PreviousHash && trigger.Check(b.bufferedChunk))
+		} else {
+			// Wake up the publisher regardless of whether it actually matches
+			// to be able to detect mismatch and trigger a switch
+			notify = (types.ConversationID(b.bufferedChunk.StreamID) == conversationID)
+		}
 	}
 
-	state, ok := replayState.slots[trigger.Slot]
-	if !ok {
-		state = &slotReplayState{currentHash: ""}
-		replayState.slots[trigger.Slot] = state
-	}
-
-	hashSub, ok := b.subscriptions[state.currentHash]
-	if !ok {
-		hashSub = make(hashSubscription)
-		b.subscriptions[state.currentHash] = hashSub
-	}
-
-	key := slotKey{replayID: replayID, slot: trigger.Slot}
-	slotSub := &slotSubscription{
-		trigger:       trigger,
-		chunkChannel:  make(chan database.Chunk),
-		cancelChannel: make(chan struct{}),
-	}
-	hashSub[key] = slotSub
-
-	if b.bufferedChunk != nil && trigger.Check(b.bufferedChunk) {
+	if notify {
 		select {
 		case b.publisherNotification <- struct{}{}:
 		default:
@@ -332,15 +338,16 @@ func (b *ChunkBroker) subscribe(
 	return slotSub
 }
 
-func (b *ChunkBroker) getCurrentHash(replayID types.ConversationReplayID, slot types.Slot) string {
+func (b *ChunkBroker) getCurrentHashes(replayID types.ConversationReplayID) map[types.Slot]string {
 	b.mutex.Lock()
 	defer b.mutex.Unlock()
 
-	if replayState, ok := b.replayStates[replayID]; ok {
-		if slotState, ok := replayState.slots[slot]; ok {
-			return slotState.currentHash
+	hashes := make(map[types.Slot]string)
+	for slot, slotState := range b.stateTracker.GetActiveSlots(replayID) {
+		if slotState.CurrentHash != "" {
+			hashes[slot] = slotState.CurrentHash
 		}
 	}
 
-	return ""
+	return hashes
 }

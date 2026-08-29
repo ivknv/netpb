@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"runtime/debug"
 	"sync"
 	"time"
@@ -79,9 +80,9 @@ func (s Subscriber) RecvChunk(
 				case <-timer.C:
 				}
 
-				oldState := s.CurrentHash(trigger.Slot)
+				oldState := s.CurrentHashes()
 				minSequenceNumber := hedgeHelper.LastSequenceNumber() + 1
-				chunk, err := s.broker.queryFunc(internalCtx, oldState, minSequenceNumber, trigger)
+				chunk, err := s.broker.queryFunc(internalCtx, oldState, minSequenceNumber, &trigger)
 
 				if err != nil {
 					cancel(fmt.Errorf("%w: %w", errHedgeFailed, err))
@@ -96,8 +97,8 @@ func (s Subscriber) RecvChunk(
 					expirationCh := hedgeHelper.Subscribe(chunk.SequenceNumber, s.ReplayID())
 					defer hedgeHelper.Unsubscribe(chunk.SequenceNumber, s.ReplayID())
 
-					newState := s.CurrentHash(trigger.Slot)
-					if oldState == newState {
+					newState := s.CurrentHashes()
+					if maps.Equal(oldState, newState) {
 						select {
 						case <-expirationCh:
 						case <-internalCtx.Done():
@@ -116,10 +117,10 @@ func (s Subscriber) RecvChunk(
 	return chunk, err
 }
 
-// CurrentHash returns the current conversation hash that represents the
-// current state of this conversation replay. It should be noted that the hash
-// may get outdated by the time it is used (vulnerable to TOC-TOU bugs), it
+// CurrentHashes returns a map of the current strem hashes that represents the
+// current state of this conversation replay. It should be noted that the hashes
+// may get outdated by the time they are used (vulnerable to TOC-TOU bugs), it
 // must be used with caution.
-func (s Subscriber) CurrentHash(slot types.Slot) string {
-	return s.broker.getCurrentHash(s.replayID, slot)
+func (s Subscriber) CurrentHashes() map[types.Slot]string {
+	return s.broker.getCurrentHashes(s.replayID)
 }

@@ -16,33 +16,33 @@ var errHedgeTest error = errors.New("test error from hedgeQuery")
 
 func neverExists(
 	context.Context,
-	string,
+	map[types.Slot]string,
 	types.SequenceNumber,
-	SubscriptionTrigger,
+	*SubscriptionTrigger,
 ) (*database.Chunk, error) {
 	return nil, nil
 }
 
 func alwaysExists(
 	context.Context,
-	string,
+	map[types.Slot]string,
 	types.SequenceNumber,
-	SubscriptionTrigger,
+	*SubscriptionTrigger,
 ) (*database.Chunk, error) {
 	return &database.Chunk{SequenceNumber: 123}, nil
 }
 
 func alwaysFails(
 	context.Context,
-	string,
+	map[types.Slot]string,
 	types.SequenceNumber,
-	SubscriptionTrigger,
+	*SubscriptionTrigger,
 ) (*database.Chunk, error) {
 	return nil, errHedgeTest
 }
 
 func TestSubscriberHedgeDelayWorks(t *testing.T) {
-	broker := NewChunkBroker(alwaysFails)
+	broker := NewChunkBroker(alwaysFails, nil)
 	pub, sub := broker.Publisher(), broker.NewSubscriber()
 	defer sub.Close()
 
@@ -91,19 +91,23 @@ func TestSubscriberHedgeDelayWorks(t *testing.T) {
 func TestSubscriberHedgeWorks(t *testing.T) {
 	broker := NewChunkBroker(func(
 		ctx context.Context,
-		previousHash string,
+		currentHashes map[types.Slot]string,
 		minSequenceNumber types.SequenceNumber,
-		trigger SubscriptionTrigger,
+		trigger *SubscriptionTrigger,
 	) (*database.Chunk, error) {
+		if trigger == nil {
+			return nil, errors.New("unexpected nil trigger")
+		}
+
 		switch trigger.StreamHash {
 		case "s1":
-			return alwaysExists(ctx, previousHash, minSequenceNumber, trigger)
+			return alwaysExists(ctx, currentHashes, minSequenceNumber, trigger)
 		case "s2":
-			return neverExists(ctx, previousHash, minSequenceNumber, trigger)
+			return neverExists(ctx, currentHashes, minSequenceNumber, trigger)
 		default:
-			return alwaysFails(ctx, previousHash, minSequenceNumber, trigger)
+			return alwaysFails(ctx, currentHashes, minSequenceNumber, trigger)
 		}
-	})
+	}, nil)
 	pub := broker.Publisher()
 
 	sub1 := broker.NewSubscriber()
@@ -206,14 +210,18 @@ func TestSubscriberRequeriesOnExpiration(t *testing.T) {
 	var queryCalls atomic.Int32
 	hedge := func(
 		ctx context.Context,
-		previousHash string,
+		currentHashes map[types.Slot]string,
 		minSequenceNumber types.SequenceNumber,
-		trigger SubscriptionTrigger,
+		trigger *SubscriptionTrigger,
 	) (*database.Chunk, error) {
+		if trigger == nil {
+			return nil, errors.New("unexpected nil trigger")
+		}
+
 		return &database.Chunk{SequenceNumber: types.SequenceNumber(queryCalls.Add(1))}, nil
 	}
 
-	broker := NewChunkBroker(hedge)
+	broker := NewChunkBroker(hedge, nil)
 	pub := broker.Publisher()
 
 	chunk1 := database.Chunk{
