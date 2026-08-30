@@ -95,6 +95,11 @@ func (h *HedgeHelper) Unsubscribe(sequenceNumber types.SequenceNumber, replayID 
 
 	if len(seqNumSub) == 0 {
 		delete(h.seqNumSubs, sequenceNumber)
+
+		idx, found := slices.BinarySearch(h.sequenceNumbers, sequenceNumber)
+		if found {
+			h.sequenceNumbers = slices.Delete(h.sequenceNumbers, idx, idx+1)
+		}
 	}
 
 	replaySub, ok := h.replayIDSubs[replayID]
