@@ -696,7 +696,90 @@ func TestChunkBrokerIdempotent(t *testing.T) {
 	}
 }
 
+func makeChunkQueryFunc(chunks []database.Chunk) ChunkQueryFunc {
+	return func(
+		ctx context.Context,
+		currentHashes map[types.Slot]string,
+		minSequenceNumber types.SequenceNumber,
+		trigger *SubscriptionTrigger,
+	) (*database.Chunk, error) {
+	outerLoop:
+		for _, chunk := range chunks {
+			if trigger != nil {
+				if chunk.Slot != trigger.Slot {
+					continue
+				}
+
+				if chunk.HashSoFar != trigger.StreamHash {
+					continue
+				}
+			}
+
+			if chunk.SequenceNumber < minSequenceNumber {
+				continue
+			}
+
+			foundHash := make(map[types.Slot]bool)
+			for _, otherChunk := range chunks {
+				if otherChunk.StreamID != chunk.StreamID {
+					continue
+				}
+
+				hash := currentHashes[otherChunk.Slot]
+				if otherChunk.HashSoFar == hash {
+					foundHash[otherChunk.Slot] = true
+				}
+			}
+
+			for slot := range currentHashes {
+				if !foundHash[slot] && currentHashes[slot] != "" {
+					continue outerLoop
+				}
+			}
+
+			return new(chunk), nil
+		}
+
+		return nil, nil
+	}
+}
+
+func makeConversationQueryFunc(chunks []database.Chunk) ConversationQueryFunc {
+	return func(
+		ctx context.Context,
+		conversationID types.ConversationID,
+		sentinelSequenceNumber types.SequenceNumber,
+	) <-chan database.ChunkOrError {
+		ch := make(chan database.ChunkOrError)
+
+		go func() {
+			defer close(ch)
+
+			for _, chunk := range chunks {
+				if types.ConversationID(chunk.StreamID) != conversationID {
+					continue
+				}
+
+				if chunk.SequenceNumber >= sentinelSequenceNumber {
+					break
+				}
+
+				select {
+				case ch <- database.ChunkOrError{Chunk: new(chunk)}:
+				case <-ctx.Done():
+					return
+				}
+			}
+		}()
+
+		return ch
+	}
+}
+
 func TestChunkBrokerSwitching(t *testing.T) {
+	// [ChunkBroker] should support automatically detecting conversation
+	// mismatches and reroute conversations to the correct subscribers
+
 	chunks := []database.Chunk{
 		{
 			SequenceNumber: 1,
@@ -784,86 +867,7 @@ func TestChunkBrokerSwitching(t *testing.T) {
 		},
 	}
 
-	var queryFunc ChunkQueryFunc
-	queryFunc = func(
-		ctx context.Context,
-		currentHashes map[types.Slot]string,
-		minSequenceNumber types.SequenceNumber,
-		trigger *SubscriptionTrigger,
-	) (*database.Chunk, error) {
-		outerLoop:
-		for _, chunk := range chunks {
-			if trigger != nil {
-				if chunk.Slot != trigger.Slot {
-					continue
-				}
-
-				if chunk.HashSoFar != trigger.StreamHash {
-					continue
-				}
-			}
-
-			if chunk.SequenceNumber < minSequenceNumber {
-				continue
-			}
-
-			foundHash := make(map[types.Slot]bool)
-			for _, otherChunk := range chunks {
-				if otherChunk.StreamID != chunk.StreamID {
-					continue
-				}
-
-				hash := currentHashes[otherChunk.Slot]
-				if otherChunk.HashSoFar == hash {
-					foundHash[otherChunk.Slot] = true
-				}
-			}
-
-			for slot := range currentHashes {
-				if !foundHash[slot] && currentHashes[slot] != "" {
-					continue outerLoop
-				}
-			}
-
-			return new(chunk), nil
-		}
-
-		return nil, nil
-	}
-
-	var convQueryFunc ConversationQueryFunc
-	convQueryFunc = func(
-		ctx context.Context,
-		conversationID types.ConversationID,
-		sentinelSequenceNumber types.SequenceNumber,
-	) <-chan database.ChunkOrError {
-		ch := make(chan database.ChunkOrError)
-
-		go func() {
-			defer close(ch)
-
-			for _, chunk := range chunks {
-				if types.ConversationID(chunk.StreamID) != conversationID {
-					continue
-				}
-
-				if chunk.SequenceNumber >= sentinelSequenceNumber {
-					break
-				}
-
-				select {
-				case ch <- database.ChunkOrError{Chunk: new(chunk)}:
-				case <-ctx.Done():
-					t.Errorf("convQueryFunc: %v", context.Cause(ctx))
-					return
-				}
-			}
-		}()
-
-		return ch
-	}
-
-	broker := NewChunkBroker(queryFunc, convQueryFunc)
+	broker := NewChunkBroker(makeChunkQueryFunc(chunks), makeConversationQueryFunc(chunks))
 	pub := broker.Publisher()
 
 	subs := []Subscriber{}
@@ -879,20 +883,20 @@ func TestChunkBrokerSwitching(t *testing.T) {
 	wg := sync.WaitGroup{}
 	defer wg.Wait()
 
-	specs := []struct{
-		sub Subscriber
+	specs := []struct {
+		sub    Subscriber
 		chunks []database.Chunk
 	}{
 		{
-			sub: subs[0],
+			sub:    subs[0],
 			chunks: chunks[0:2],
 		},
 		{
-			sub: subs[1],
+			sub:    subs[1],
 			chunks: chunks[2:4],
 		},
 		{
-			sub: subs[2],
+			sub:    subs[2],
 			chunks: chunks[4:7],
 		},
 	}
@@ -919,6 +923,130 @@ func TestChunkBrokerSwitching(t *testing.T) {
 				} else if receivedChunk.Data != expectedChunk.Data {
 					t.Errorf("RecvChunk: got %+v, expected %+v", receivedChunk, expectedChunk)
 					return
+				}
+			}
+		})
+	}
+
+	for _, chunk := range chunks {
+		err := pub.SendChunk(ctx, chunk)
+		if err != nil {
+			cancel()
+			t.Fatalf("SendChunk: %v", err)
+		}
+	}
+
+	wg.Wait()
+
+	if subCount := broker.TotalSubscriptions(); subCount != 0 {
+		t.Fatalf("expected 0 subscriptions, got %v instead", subCount)
+	}
+}
+
+func TestChunkBrokerSlotClosing(t *testing.T) {
+	// [ChunkBroker] should correctly acknowledge end of stream and reroute if
+	// a chunk is sent to a subscriber with a closed slot (i.e. it expects no
+	// more chunks).
+
+	chunks := []database.Chunk{
+		{
+			SequenceNumber: 1,
+			StreamID:       1,
+			MsgNumber:      0,
+			ChunkNumber:    0,
+			Slot:           0,
+			Data:           "first",
+			HashSoFar:      "s1",
+			PreviousHash:   "",
+			Sender:         "S",
+			Receiver:       "R",
+		},
+		{
+			SequenceNumber: 2,
+			StreamID:       1,
+			MsgNumber:      0,
+			ChunkNumber:    1,
+			Slot:           0,
+			Data:           "second",
+			HashSoFar:      "s2",
+			PreviousHash:   "s1",
+			Sender:         "S",
+			Receiver:       "R",
+			EndOfMessage:   true,
+			EndOfStream:    true,
+		},
+		{
+			SequenceNumber: 3,
+			StreamID:       2,
+			MsgNumber:      0,
+			ChunkNumber:    0,
+			Slot:           0,
+			Data:           "first",
+			HashSoFar:      "s1",
+			PreviousHash:   "",
+			Sender:         "S",
+			Receiver:       "R",
+			EndOfMessage:   true,
+			EndOfStream:    true,
+		},
+	}
+
+	broker := NewChunkBroker(makeChunkQueryFunc(chunks), makeConversationQueryFunc(chunks))
+	pub := broker.Publisher()
+
+	subs := []Subscriber{}
+	for range 2 {
+		sub := broker.NewSubscriber()
+		subs = append(subs, sub)
+		defer sub.Close()
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+
+	wg := sync.WaitGroup{}
+	defer wg.Wait()
+
+	specs := []struct {
+		sub    Subscriber
+		chunks []database.Chunk
+	}{
+		{
+			sub:    subs[0],
+			chunks: chunks[0:2],
+		},
+		{
+			sub:    subs[1],
+			chunks: chunks[2:],
+		},
+	}
+
+	for _, spec := range specs {
+		wg.Go(func() {
+			for _, expectedChunk := range spec.chunks {
+				receivedChunk, err := spec.sub.RecvChunk(
+					ctx,
+					SubscriptionTrigger{
+						StreamHash: expectedChunk.HashSoFar,
+						Slot:       expectedChunk.Slot,
+					},
+					0,
+				)
+				if err != nil {
+					t.Errorf("RecvChunk: %v", err)
+					return
+				}
+
+				if receivedChunk == nil {
+					t.Errorf("RecvChunk: got nil chunk")
+					return
+				} else if receivedChunk.Data != expectedChunk.Data {
+					t.Errorf("RecvChunk: got %+v, expected %+v", receivedChunk, expectedChunk)
+					return
+				}
+
+				if expectedChunk.EndOfStream {
+					spec.sub.CloseSlot(expectedChunk.Slot)
 				}
 			}
 		})

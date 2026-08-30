@@ -114,13 +114,20 @@ func (b *ChunkBroker) endConversationReplay(replayID types.ConversationReplayID)
 	b.mutex.Lock()
 	defer b.mutex.Unlock()
 
+	conversationID := b.router.GetConversationID(replayID)
+
 	b.stateTracker.DeleteConversation(replayID)
 	b.router.DeleteRoute(replayID)
 
 	// Notify publisher due to possible route changes
-	select {
-	case b.publisherNotification <- struct{}{}:
-	default:
+	notify := b.bufferedChunk != nil &&
+		types.ConversationID(b.bufferedChunk.StreamID) == conversationID
+
+	if notify {
+		select {
+		case b.publisherNotification <- struct{}{}:
+		default:
+		}
 	}
 }
 
@@ -181,7 +188,9 @@ func (b *ChunkBroker) sendChunkImpl(ctx context.Context, chunk database.Chunk) (
 
 				if slotState != nil {
 					sub = slotState.Subscription
-					routeMismatch = (slotState.CurrentHash != chunk.PreviousHash) || (sub != nil && !sub.Trigger().Check(&chunk))
+					routeMismatch = slotState.Closed ||
+						slotState.CurrentHash != chunk.PreviousHash ||
+						(sub != nil && !sub.Trigger().Check(&chunk))
 				}
 			} else {
 				replayID, slotState = b.stateTracker.FindSubscription(&chunk)
@@ -289,6 +298,28 @@ func (b *ChunkBroker) cancelSubscription(replayID types.ConversationReplayID, sl
 	defer b.mutex.Unlock()
 
 	b.stateTracker.CancelSubscription(replayID, slot)
+}
+
+func (b *ChunkBroker) closeSlot(replayID types.ConversationReplayID, slot types.Slot) {
+	b.mutex.Lock()
+	defer b.mutex.Unlock()
+
+	b.stateTracker.UpdateSlot(replayID, slot, func(currentState SlotState) SlotState {
+		currentState.Closed = true
+		return currentState
+	})
+
+	currentConversationID := b.router.GetConversationID(replayID)
+	notify := b.bufferedChunk != nil &&
+		types.ConversationID(b.bufferedChunk.StreamID) == currentConversationID &&
+		b.bufferedChunk.Slot == slot
+
+	if notify {
+		select {
+		case b.publisherNotification <- struct{}{}:
+		default:
+		}
+	}
 }
 
 func (b *ChunkBroker) waitForSubscription(ctx context.Context) error {

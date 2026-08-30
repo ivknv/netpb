@@ -31,6 +31,7 @@ type SlotState struct {
 	CurrentHash     string        // Current stream hash (represents current state)
 	LastMsgNumber   int64         // Last message number that was received
 	LastChunkNumber int64         // Last chunk number that was received
+	Closed          bool          // If true, the slot does not expect any more chunks
 	Subscription    *Subscription // Active subscription (nil if no active subscription)
 }
 
@@ -175,7 +176,7 @@ func (t *StateTracker) FindSubscription(chunk *database.Chunk) (types.Conversati
 
 	for key := range hashIndex {
 		slotState := t.getSlotStateDirect(key.replayID, key.slot)
-		if slotState.Subscription == nil {
+		if slotState.Subscription == nil || slotState.Closed {
 			continue
 		}
 
