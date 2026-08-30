@@ -43,16 +43,20 @@ func alwaysFails(
 
 func TestSubscriberHedgeDelayWorks(t *testing.T) {
 	broker := NewChunkBroker(alwaysFails, nil)
+	broker.SetSwitchingEnabled(false)
+
 	pub, sub := broker.Publisher(), broker.NewSubscriber()
 	defer sub.Close()
 
 	chunk := database.Chunk{
-		Slot:         0,
-		Data:         "first",
-		HashSoFar:    "s1",
-		PreviousHash: "",
-		Sender:       "S",
-		Receiver:     "R",
+		SequenceNumber: 1,
+		Slot:           0,
+		StreamID:       1,
+		Data:           "first",
+		HashSoFar:      "s1",
+		PreviousHash:   "",
+		Sender:         "S",
+		Receiver:       "R",
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -108,6 +112,8 @@ func TestSubscriberHedgeWorks(t *testing.T) {
 			return alwaysFails(ctx, currentHashes, minSequenceNumber, trigger)
 		}
 	}, nil)
+	broker.SetSwitchingEnabled(false)
+
 	pub := broker.Publisher()
 
 	sub1 := broker.NewSubscriber()
@@ -119,12 +125,14 @@ func TestSubscriberHedgeWorks(t *testing.T) {
 	defer sub3.Close()
 
 	chunk := database.Chunk{
-		Slot:         0,
-		Data:         "first",
-		HashSoFar:    "s1",
-		PreviousHash: "",
-		Sender:       "S",
-		Receiver:     "R",
+		SequenceNumber: 1,
+		StreamID:       1,
+		Slot:           0,
+		Data:           "first",
+		HashSoFar:      "s1",
+		PreviousHash:   "",
+		Sender:         "S",
+		Receiver:       "R",
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -222,10 +230,13 @@ func TestSubscriberRequeriesOnExpiration(t *testing.T) {
 	}
 
 	broker := NewChunkBroker(hedge, nil)
+	broker.SetSwitchingEnabled(false)
+
 	pub := broker.Publisher()
 
 	chunk1 := database.Chunk{
 		SequenceNumber: 1,
+		StreamID:       1,
 		Slot:           0,
 		Data:           "first",
 		HashSoFar:      "s1",
@@ -290,6 +301,7 @@ func TestSubscriberRequeriesOnExpiration(t *testing.T) {
 func TestSubscriptionTriggerCheck(t *testing.T) {
 	chunk := database.Chunk{
 		SequenceNumber: 123,
+		StreamID:       1,
 		Slot:           0,
 		MsgNumber:      3,
 		ChunkNumber:    7,

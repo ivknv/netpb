@@ -3,6 +3,7 @@ package broker
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 
 	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
@@ -26,6 +27,8 @@ type ChunkBroker struct {
 
 	queryFunc ChunkQueryFunc
 	conversationQueryFunc ConversationQueryFunc
+
+	switchingEnabled atomic.Bool
 }
 
 // ChunkQueryFunc is a function that should check if the chunk matching the
@@ -57,7 +60,7 @@ type ConversationQueryFunc func(
 // delivered. If queryFunc is nil, it will not be used. conversationQueryFunc
 // is used for replaying conversation chunks on conversation mismatch.
 func NewChunkBroker(queryFunc ChunkQueryFunc, conversationQueryFunc ConversationQueryFunc) *ChunkBroker {
-	return &ChunkBroker{
+	broker := ChunkBroker{
 		stateTracker:          NewStateTracker(),
 		router:                NewConversationRouter(),
 		publisherNotification: make(chan struct{}, 1),
@@ -65,6 +68,9 @@ func NewChunkBroker(queryFunc ChunkQueryFunc, conversationQueryFunc Conversation
 		queryFunc:             queryFunc,
 		conversationQueryFunc: conversationQueryFunc,
 	}
+	broker.switchingEnabled.Store(true)
+
+	return &broker
 }
 
 // Publisher returns a instance of [Publisher] that can be used to publish chunks.
@@ -101,6 +107,16 @@ func (b *ChunkBroker) HasBufferedChunk() bool {
 	defer b.mutex.Unlock()
 
 	return b.bufferedChunk != nil
+}
+
+// SwitchingEnabled returns true if conversation switching is enabled (true by default).
+func (b *ChunkBroker) SwitchingEnabled() bool {
+	return b.switchingEnabled.Load()
+}
+
+// SetSwitchingEnabled enables/disables conversation switching.
+func (b *ChunkBroker) SetSwitchingEnabled(enabled bool) {
+	b.switchingEnabled.Store(enabled)
 }
 
 func (b *ChunkBroker) startConversationReplay() types.ConversationReplayID {
@@ -217,7 +233,7 @@ func (b *ChunkBroker) sendChunkImpl(ctx context.Context, chunk database.Chunk) (
 			}
 		}
 
-		if routeMismatch && b.queryFunc != nil && b.conversationQueryFunc != nil {
+		if routeMismatch && b.SwitchingEnabled() {
 			// Find the chunk that the subscriber expected instead of what was sent
 			hashes := b.getCurrentHashes(replayID)
 			minSequenceNumber := max(b.hedgeHelper.LastSequenceNumber(), chunk.SequenceNumber) + 1
