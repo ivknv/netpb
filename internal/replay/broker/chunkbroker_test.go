@@ -3,6 +3,8 @@ package broker
 import (
 	"context"
 	"errors"
+	"iter"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -721,14 +723,8 @@ func makeChunkQueryFunc(chunks []database.Chunk) ChunkQueryFunc {
 	) (*database.Chunk, error) {
 	outerLoop:
 		for _, chunk := range chunks {
-			if trigger != nil {
-				if chunk.Slot != trigger.Slot {
-					continue
-				}
-
-				if chunk.HashSoFar != trigger.StreamHash {
-					continue
-				}
+			if trigger != nil && !trigger.Check(&chunk) {
+				continue
 			}
 
 			if chunk.SequenceNumber < minSequenceNumber {
@@ -792,11 +788,151 @@ func makeConversationQueryFunc(chunks []database.Chunk) ConversationQueryFunc {
 	}
 }
 
-func TestChunkBrokerSwitching(t *testing.T) {
-	// [ChunkBroker] should support automatically detecting conversation
-	// mismatches and reroute conversations to the correct subscribers
+type hashIndex struct {
+	hash2Conversation map[string]map[types.ConversationID]database.Chunk
+}
 
-	chunks := []database.Chunk{
+func newHashIndex() hashIndex {
+	return hashIndex{
+		hash2Conversation: make(map[string]map[types.ConversationID]database.Chunk),
+	}
+}
+
+func (i *hashIndex) GetChunkByHash(hash string) (database.Chunk, bool) {
+	chunks, ok := i.hash2Conversation[hash]
+	if !ok {
+		return database.Chunk{}, false
+	}
+
+	for _, chunk := range chunks {
+		return chunk, true
+	}
+
+	return database.Chunk{}, false
+}
+
+func (i *hashIndex) DeleteChunk(hash string, sequenceNumber types.SequenceNumber) {
+	chunks, ok := i.hash2Conversation[hash]
+	if !ok {
+		return
+	}
+
+	for id, chunk := range chunks {
+		if chunk.SequenceNumber != sequenceNumber {
+			continue
+		}
+
+		delete(chunks, id)
+		return
+	}
+}
+
+func (i *hashIndex) AddChunk(hash string, chunk database.Chunk) {
+	chunks, ok := i.hash2Conversation[hash]
+	if !ok {
+		chunks = make(map[types.ConversationID]database.Chunk)
+		i.hash2Conversation[hash] = chunks
+	}
+
+	chunks[types.ConversationID(chunk.StreamID)] = chunk
+}
+
+type hashStateMap struct {
+	states map[types.ConversationReplayID]map[types.Slot]string
+}
+
+func newHashStateMap() hashStateMap {
+	return hashStateMap{
+		states: make(map[types.ConversationReplayID]map[types.Slot]string),
+	}
+}
+
+func (m *hashStateMap) UpdateSlot(replayID types.ConversationReplayID, slot types.Slot, currentHash string) {
+	replayState, ok := m.states[replayID]
+	if !ok {
+		replayState = make(map[types.Slot]string)
+		m.states[replayID] = replayState
+	}
+
+	replayState[slot] = currentHash
+}
+
+func (m *hashStateMap) GetCurrentHash(replayID types.ConversationReplayID, slot types.Slot) string {
+	replayState, ok := m.states[replayID]
+	if !ok {
+		return ""
+	}
+
+	return replayState[slot]
+}
+
+func (m *hashStateMap) GetActiveSlots(replayID types.ConversationReplayID) iter.Seq2[types.Slot, string] {
+	return func(yield func(types.Slot, string) bool) {
+		replayState, ok := m.states[replayID]
+		if !ok {
+			return
+		}
+
+		for slot, state := range replayState {
+			if state == "" {
+				continue
+			}
+
+			if !yield(slot, state) {
+				break
+			}
+		}
+	}
+}
+
+func TestChunkBrokerReplay(t *testing.T) {
+	chunkList1 := []database.Chunk{
+		{
+			SequenceNumber: 1,
+			StreamID:       1,
+			MsgNumber:      0,
+			ChunkNumber:    0,
+			Slot:           0,
+			Data:           "first",
+			HashSoFar:      "s1",
+			PreviousHash:   "",
+			Sender:         "S",
+			Receiver:       "R",
+			EndOfMessage:   true,
+		},
+		{
+			SequenceNumber:    2,
+			StreamID:          1,
+			MsgNumber:         0,
+			ChunkNumber:       1,
+			Slot:              0,
+			Data:              "second",
+			HashSoFar:         "s2",
+			PreviousHash:      "s1",
+			Sender:            "S",
+			Receiver:          "R",
+			EndOfMessage:      true,
+			EndOfStream:       true,
+			EndOfConversation: true,
+		},
+		{
+			SequenceNumber:    3,
+			StreamID:          2,
+			MsgNumber:         0,
+			ChunkNumber:       0,
+			Slot:              0,
+			Data:              "first",
+			HashSoFar:         "s1",
+			PreviousHash:      "",
+			Sender:            "S",
+			Receiver:          "R",
+			EndOfMessage:      true,
+			EndOfStream:       true,
+			EndOfConversation: true,
+		},
+	}
+
+	chunkList2 := []database.Chunk{
 		{
 			SequenceNumber: 1,
 			StreamID:       1,
@@ -810,16 +946,18 @@ func TestChunkBrokerSwitching(t *testing.T) {
 			Receiver:       "R",
 		},
 		{
-			SequenceNumber: 2,
-			StreamID:       1,
-			MsgNumber:      0,
-			ChunkNumber:    1,
-			Slot:           0,
-			Data:           "second",
-			HashSoFar:      "s2",
-			PreviousHash:   "s1",
-			Sender:         "S",
-			Receiver:       "R",
+			SequenceNumber:    2,
+			StreamID:          1,
+			MsgNumber:         0,
+			ChunkNumber:       1,
+			Slot:              0,
+			Data:              "second",
+			HashSoFar:         "s2",
+			PreviousHash:      "s1",
+			Sender:            "S",
+			Receiver:          "R",
+			EndOfStream:       true,
+			EndOfConversation: true,
 		},
 		{
 			SequenceNumber: 3,
@@ -834,16 +972,18 @@ func TestChunkBrokerSwitching(t *testing.T) {
 			Receiver:       "R",
 		},
 		{
-			SequenceNumber: 4,
-			StreamID:       2,
-			MsgNumber:      0,
-			ChunkNumber:    1,
-			Slot:           0,
-			Data:           "third",
-			HashSoFar:      "s3",
-			PreviousHash:   "s1",
-			Sender:         "S",
-			Receiver:       "R",
+			SequenceNumber:    4,
+			StreamID:          2,
+			MsgNumber:         0,
+			ChunkNumber:       1,
+			Slot:              0,
+			Data:              "third",
+			HashSoFar:         "s3",
+			PreviousHash:      "s1",
+			Sender:            "S",
+			Receiver:          "R",
+			EndOfStream:       true,
+			EndOfConversation: true,
 		},
 		{
 			SequenceNumber: 5,
@@ -870,215 +1010,200 @@ func TestChunkBrokerSwitching(t *testing.T) {
 			Receiver:       "R",
 		},
 		{
-			SequenceNumber: 7,
-			StreamID:       3,
-			MsgNumber:      0,
-			ChunkNumber:    2,
-			Slot:           0,
-			Data:           "fifth",
-			HashSoFar:      "s5",
-			PreviousHash:   "s4",
-			Sender:         "S",
-			Receiver:       "R",
+			SequenceNumber:    7,
+			StreamID:          3,
+			MsgNumber:         0,
+			ChunkNumber:       2,
+			Slot:              0,
+			Data:              "fifth",
+			HashSoFar:         "s5",
+			PreviousHash:      "s4",
+			Sender:            "S",
+			Receiver:          "R",
+			EndOfStream:       true,
+			EndOfConversation: true,
 		},
 	}
 
-	broker := NewChunkBroker(makeChunkQueryFunc(chunks), makeConversationQueryFunc(chunks))
-	pub := broker.Publisher()
-
-	subs := []Subscriber{}
-	for range 3 {
-		sub := broker.NewSubscriber()
-		subs = append(subs, sub)
-		defer sub.Close()
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-
-	wg := sync.WaitGroup{}
-	defer wg.Wait()
-
-	specs := []struct {
-		sub    Subscriber
-		chunks []database.Chunk
+	tests := []struct {
+		name        string
+		senderRoles []types.Sender
+		chunks      []database.Chunk
 	}{
 		{
-			sub:    subs[0],
-			chunks: chunks[0:2],
+			name:        "close_slot",
+			senderRoles: []types.Sender{"S"},
+			chunks:      chunkList1,
 		},
 		{
-			sub:    subs[1],
-			chunks: chunks[2:4],
+			name:        "close_slot_reverse",
+			senderRoles: []types.Sender{"R"},
+			chunks:      chunkList1,
 		},
 		{
-			sub:    subs[2],
-			chunks: chunks[4:7],
+			name:        "conversation_switching",
+			senderRoles: []types.Sender{"S"},
+			chunks:      chunkList2,
+		},
+		{
+			name:        "conversation_switching_reverse",
+			senderRoles: []types.Sender{"R"},
+			chunks:      chunkList2,
 		},
 	}
 
-	for _, spec := range specs {
-		wg.Go(func() {
-			for _, expectedChunk := range spec.chunks {
-				receivedChunk, err := spec.sub.RecvChunk(
-					ctx,
-					SubscriptionTrigger{
-						StreamHash: expectedChunk.HashSoFar,
-						Slot:       expectedChunk.Slot,
-					},
-					0,
-				)
-				if err != nil {
-					t.Errorf("RecvChunk: %v", err)
-					return
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			mutex := sync.Mutex{}
+
+			hashIndex := newHashIndex()
+			prevHashIndex := newHashIndex()
+
+			hashStates := newHashStateMap()
+			conversations := make(map[types.ConversationID]map[types.Slot][]database.Chunk)
+
+			for _, chunk := range test.chunks {
+				conv, ok := conversations[types.ConversationID(chunk.StreamID)]
+				if !ok {
+					conv = make(map[types.Slot][]database.Chunk)
+					conversations[types.ConversationID(chunk.StreamID)] = conv
 				}
 
-				if receivedChunk == nil {
-					t.Errorf("RecvChunk: got nil chunk")
-					return
-				} else if receivedChunk.Data != expectedChunk.Data {
-					t.Errorf("RecvChunk: got %+v, expected %+v", receivedChunk, expectedChunk)
-					return
+				conv[chunk.Slot] = append(conv[chunk.Slot], chunk)
+
+				hashIndex.AddChunk(chunk.HashSoFar, chunk)
+				prevHashIndex.AddChunk(chunk.PreviousHash, chunk)
+			}
+
+			broker := NewChunkBroker(makeChunkQueryFunc(test.chunks), makeConversationQueryFunc(test.chunks))
+			pub := broker.Publisher()
+
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+
+			wg := sync.WaitGroup{}
+			defer wg.Wait()
+
+			for _, conv := range conversations {
+				sub := broker.NewSubscriber()
+
+				for slot := range conv {
+					wg.Go(func() {
+						for {
+							chunk, ok := func() (database.Chunk, bool) {
+								mutex.Lock()
+								defer mutex.Unlock()
+
+								currentHash := hashStates.GetCurrentHash(sub.ReplayID(), slot)
+
+							outer:
+								for {
+									candidate, ok := prevHashIndex.GetChunkByHash(currentHash)
+									if !ok {
+										t.Errorf("no continuation for hash %v", currentHash)
+										return candidate, false
+									}
+
+									for _, slotState := range hashStates.GetActiveSlots(sub.ReplayID()) {
+										if _, ok := hashIndex.GetChunkByHash(slotState); !ok {
+											continue outer
+										}
+									}
+
+									prevHashIndex.DeleteChunk(currentHash, candidate.SequenceNumber)
+									return candidate, true
+								}
+							}()
+
+							if !ok {
+								return
+							}
+
+							trigger := SubscriptionTrigger{
+								Slot:        chunk.Slot,
+								Sender:      chunk.Sender,
+								Receiver:    chunk.Receiver,
+								MsgNumber:   chunk.MsgNumber,
+								ChunkNumber: chunk.ChunkNumber,
+							}
+
+							if slices.Contains(test.senderRoles, chunk.Sender) {
+								trigger.StreamHash = chunk.HashSoFar
+							}
+
+
+							receivedChunk, err := sub.RecvChunk(ctx, trigger, 0)
+							if err != nil {
+								t.Errorf("RecvChunk: %v", err)
+								return
+							}
+
+							if !trigger.Check(receivedChunk) {
+								t.Errorf(
+									"got unexpected chunk: %+v, expected %+v",
+									*receivedChunk,
+									chunk,
+								)
+								return
+							}
+
+							ok = func() bool {
+								mutex.Lock()
+								defer mutex.Unlock()
+
+								hashStates.UpdateSlot(sub.ReplayID(), receivedChunk.Slot, receivedChunk.HashSoFar)
+								for _, slotState := range hashStates.GetActiveSlots(sub.ReplayID()) {
+									if _, ok := hashIndex.GetChunkByHash(slotState); !ok {
+										t.Errorf("invalid state %v for %v", slotState, chunk.StreamID)
+										return false
+									}
+								}
+
+								return true
+							}()
+
+							if !ok {
+								return
+							}
+
+							var endOfStream bool
+							var endOfConversation bool
+
+							if slices.Contains(test.senderRoles, chunk.Sender) {
+								endOfStream = chunk.EndOfStream
+								endOfConversation = chunk.EndOfConversation
+							} else {
+								endOfStream = receivedChunk.EndOfStream
+								endOfConversation = receivedChunk.EndOfConversation
+							}
+
+							if endOfStream {
+								sub.CloseSlot(slot)
+
+								if endOfConversation {
+									sub.Close()
+								}
+
+								break
+							}
+						}
+					})
 				}
 			}
-		})
-	}
 
-	for _, chunk := range chunks {
-		err := pub.SendChunk(ctx, chunk)
-		if err != nil {
-			cancel()
-			t.Fatalf("SendChunk: %v", err)
-		}
-	}
-
-	wg.Wait()
-
-	if subCount := broker.TotalSubscriptions(); subCount != 0 {
-		t.Fatalf("expected 0 subscriptions, got %v instead", subCount)
-	}
-}
-
-func TestChunkBrokerSlotClosing(t *testing.T) {
-	// [ChunkBroker] should correctly acknowledge end of stream and reroute if
-	// a chunk is sent to a subscriber with a closed slot (i.e. it expects no
-	// more chunks).
-
-	chunks := []database.Chunk{
-		{
-			SequenceNumber: 1,
-			StreamID:       1,
-			MsgNumber:      0,
-			ChunkNumber:    0,
-			Slot:           0,
-			Data:           "first",
-			HashSoFar:      "s1",
-			PreviousHash:   "",
-			Sender:         "S",
-			Receiver:       "R",
-		},
-		{
-			SequenceNumber: 2,
-			StreamID:       1,
-			MsgNumber:      0,
-			ChunkNumber:    1,
-			Slot:           0,
-			Data:           "second",
-			HashSoFar:      "s2",
-			PreviousHash:   "s1",
-			Sender:         "S",
-			Receiver:       "R",
-			EndOfMessage:   true,
-			EndOfStream:    true,
-		},
-		{
-			SequenceNumber: 3,
-			StreamID:       2,
-			MsgNumber:      0,
-			ChunkNumber:    0,
-			Slot:           0,
-			Data:           "first",
-			HashSoFar:      "s1",
-			PreviousHash:   "",
-			Sender:         "S",
-			Receiver:       "R",
-			EndOfMessage:   true,
-			EndOfStream:    true,
-		},
-	}
-
-	broker := NewChunkBroker(makeChunkQueryFunc(chunks), makeConversationQueryFunc(chunks))
-	pub := broker.Publisher()
-
-	subs := []Subscriber{}
-	for range 2 {
-		sub := broker.NewSubscriber()
-		subs = append(subs, sub)
-		defer sub.Close()
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-
-	wg := sync.WaitGroup{}
-	defer wg.Wait()
-
-	specs := []struct {
-		sub    Subscriber
-		chunks []database.Chunk
-	}{
-		{
-			sub:    subs[0],
-			chunks: chunks[0:2],
-		},
-		{
-			sub:    subs[1],
-			chunks: chunks[2:],
-		},
-	}
-
-	for _, spec := range specs {
-		wg.Go(func() {
-			for _, expectedChunk := range spec.chunks {
-				receivedChunk, err := spec.sub.RecvChunk(
-					ctx,
-					SubscriptionTrigger{
-						StreamHash: expectedChunk.HashSoFar,
-						Slot:       expectedChunk.Slot,
-					},
-					0,
-				)
+			for _, chunk := range test.chunks {
+				err := pub.SendChunk(ctx, chunk)
 				if err != nil {
-					t.Errorf("RecvChunk: %v", err)
-					return
-				}
-
-				if receivedChunk == nil {
-					t.Errorf("RecvChunk: got nil chunk")
-					return
-				} else if receivedChunk.Data != expectedChunk.Data {
-					t.Errorf("RecvChunk: got %+v, expected %+v", receivedChunk, expectedChunk)
-					return
-				}
-
-				if expectedChunk.EndOfStream {
-					spec.sub.CloseSlot(expectedChunk.Slot)
+					cancel()
+					t.Fatalf("SendChunk: %v", err)
 				}
 			}
+
+			wg.Wait()
+
+			if subCount := broker.TotalSubscriptions(); subCount != 0 {
+				t.Fatalf("expected 0 subscriptions, got %v instead", subCount)
+			}
 		})
-	}
-
-	for _, chunk := range chunks {
-		err := pub.SendChunk(ctx, chunk)
-		if err != nil {
-			cancel()
-			t.Fatalf("SendChunk: %v", err)
-		}
-	}
-
-	wg.Wait()
-
-	if subCount := broker.TotalSubscriptions(); subCount != 0 {
-		t.Fatalf("expected 0 subscriptions, got %v instead", subCount)
 	}
 }

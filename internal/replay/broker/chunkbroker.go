@@ -132,8 +132,10 @@ func (b *ChunkBroker) endConversationReplay(replayID types.ConversationReplayID)
 
 	conversationID := b.router.GetConversationID(replayID)
 
-	b.stateTracker.DeleteConversation(replayID)
-	b.router.DeleteRoute(replayID)
+	if b.stateTracker.CloseConversation(replayID) {
+		b.stateTracker.DeleteConversation(replayID)
+		b.router.DeleteRoute(replayID)
+	}
 
 	// Notify publisher due to possible route changes
 	notify := b.bufferedChunk != nil &&
@@ -295,18 +297,28 @@ func (b *ChunkBroker) closeSubscription(replayID types.ConversationReplayID, chu
 	b.mutex.Lock()
 	defer b.mutex.Unlock()
 
-	b.stateTracker.UpdateSlot(replayID, chunk.Slot, func(currentState SlotState) SlotState {
-		// Avoid overwriting a different subscription
-		if currentState.Subscription == sub {
-			currentState.Subscription = nil
-		}
+	_, conversationState := b.stateTracker.UpdateSlot(
+		replayID,
+		chunk.Slot,
+		func(s SlotState, c ConversationState) (SlotState, ConversationState) {
+			// Avoid overwriting a different subscription
+			if s.Subscription == sub {
+				s.Subscription = nil
+			}
 
-		currentState.CurrentHash = chunk.HashSoFar
-		currentState.LastMsgNumber = chunk.MsgNumber
-		currentState.LastChunkNumber = chunk.ChunkNumber
+			s.CurrentHash = chunk.HashSoFar
+			s.LastMsgNumber = chunk.MsgNumber
+			s.LastChunkNumber = chunk.ChunkNumber
+			c.EndOfConversation = chunk.EndOfConversation
 
-		return currentState
-	})
+			return s, c
+		},
+	)
+
+	if conversationState.EndOfConversation && conversationState.Closed {
+		b.stateTracker.DeleteConversation(replayID)
+		b.router.DeleteRoute(replayID)
+	}
 }
 
 func (b *ChunkBroker) cancelSubscription(replayID types.ConversationReplayID, slot types.Slot) {
@@ -320,10 +332,14 @@ func (b *ChunkBroker) closeSlot(replayID types.ConversationReplayID, slot types.
 	b.mutex.Lock()
 	defer b.mutex.Unlock()
 
-	b.stateTracker.UpdateSlot(replayID, slot, func(currentState SlotState) SlotState {
-		currentState.Closed = true
-		return currentState
-	})
+	b.stateTracker.UpdateSlot(
+		replayID,
+		slot,
+		func(s SlotState, c ConversationState) (SlotState, ConversationState) {
+			s.Closed = true
+			return s, c
+		},
+	)
 
 	currentConversationID := b.router.GetConversationID(replayID)
 	notify := b.bufferedChunk != nil &&
@@ -355,10 +371,14 @@ func (b *ChunkBroker) subscribe(
 	defer b.mutex.Unlock()
 
 	slotSub := NewSubscription(trigger)
-	newState := b.stateTracker.UpdateSlot(replayID, trigger.Slot, func(currentState SlotState) SlotState {
-		currentState.Subscription = slotSub
-		return currentState
-	})
+	newState, _ := b.stateTracker.UpdateSlot(
+		replayID,
+		trigger.Slot,
+		func(s SlotState, c ConversationState) (SlotState, ConversationState) {
+			s.Subscription = slotSub
+			return s, c
+		},
+	)
 
 	conversationID := b.router.GetConversationID(replayID)
 

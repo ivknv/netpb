@@ -88,7 +88,7 @@ func (s Subscriber) RecvChunk(
 					cancel(fmt.Errorf("%w: %w", errHedgeFailed, err))
 					return
 				} else if chunk == nil {
-					cancel(ErrHedgeNoMatch)
+					cancel(fmt.Errorf("%w (replayID: %v, trigger: %+v, states: %v, minSequenceNumber: %v)", ErrHedgeNoMatch, s.ReplayID(), trigger, oldState, minSequenceNumber))
 					return
 				}
 

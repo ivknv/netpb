@@ -12,13 +12,34 @@ import (
 // state for each conversation replay and its stream slots, this includes basic
 // subscription management as well.
 type StateTracker struct {
-	replayStates    map[types.ConversationReplayID]*conversationState
+	replayStates    map[types.ConversationReplayID]*internalConversationState
 	hashLookupTable map[string]map[slotKey]struct{}
 	lastReplayID    types.ConversationReplayID
 }
 
-type conversationState struct {
+type internalConversationState struct {
+	ConversationState
 	Slots map[types.Slot]*SlotState
+}
+
+// ConversationState represents the current state of a conversation replay
+// (not including the states of its individual stream slots).
+type ConversationState struct {
+	// If true, conversation replay has been closed by the subscriber. This
+	// alone does not mean the conversation state is no longer needed (it may
+	// be needed to drain some of the chunks due to rerouting).
+	Closed bool
+
+	// If true, conversation replay has received a chunk with
+	// EndOfConversation=true. If both Closed and EndOfConversation are set to
+	// true, the conversation replay definitely cannot participate in flow of
+	// chunks any more. Only in that case can the state associated with the
+	// conversation replay be safely removed from the map.
+	EndOfConversation bool
+}
+
+func newInternalConversationState() internalConversationState {
+	return internalConversationState{Slots: make(map[types.Slot]*SlotState)}
 }
 
 type slotKey struct {
@@ -43,7 +64,7 @@ func NewSlotState() SlotState {
 // NewStateTracker creates a new [StateTracker] instance.
 func NewStateTracker() StateTracker {
 	return StateTracker{
-		replayStates:    make(map[types.ConversationReplayID]*conversationState),
+		replayStates:    make(map[types.ConversationReplayID]*internalConversationState),
 		hashLookupTable: make(map[string]map[slotKey]struct{}),
 	}
 }
@@ -93,20 +114,22 @@ func (t *StateTracker) GetActiveSlots(replayID types.ConversationReplayID) iter.
 
 // UpdateSlot updates the slot state for the given replayID and slot number.
 // Old state is replaced with the result of calling the update function, which
-// must return the new modified state. Returns a copy of the new slot state.
+// must return the new modified state. Returns a copy of the new slot and
+// conversation states.
 func (t *StateTracker) UpdateSlot(
 	replayID types.ConversationReplayID,
 	slot types.Slot,
-	update func(currentState SlotState) SlotState,
-) SlotState {
-	state, ok := t.replayStates[replayID]
+	update func(currentState SlotState, conversationState ConversationState) (SlotState, ConversationState),
+) (SlotState, ConversationState) {
+	conversationState, ok := t.replayStates[replayID]
 	if !ok {
 		panic(fmt.Errorf("replayID=%v does not exist", replayID))
 	}
 
-	oldState, ok := state.Slots[slot]
+	oldState, ok := conversationState.Slots[slot]
 	if !ok {
 		oldState = new(NewSlotState())
+		oldState.Closed = conversationState.Closed
 	}
 
 	if hashIndex, ok := t.hashLookupTable[oldState.CurrentHash]; ok {
@@ -117,8 +140,9 @@ func (t *StateTracker) UpdateSlot(
 		}
 	}
 
-	newState := new(update(*oldState))
-	state.Slots[slot] = newState
+	newState, newConversationState := update(*oldState, conversationState.ConversationState)
+	conversationState.Slots[slot] = new(newState)
+	conversationState.ConversationState = newConversationState
 
 	hashIndex, ok := t.hashLookupTable[newState.CurrentHash]
 	if !ok {
@@ -128,13 +152,13 @@ func (t *StateTracker) UpdateSlot(
 
 	hashIndex[slotKey{replayID: replayID, slot: slot}] = struct{}{}
 
-	return *newState
+	return newState, newConversationState
 }
 
 // AddConversation adds a new conversation replay and returns its ID.
 func (t *StateTracker) AddConversation() types.ConversationReplayID {
 	t.lastReplayID++
-	t.replayStates[t.lastReplayID] = &conversationState{Slots: make(map[types.Slot]*SlotState)}
+	t.replayStates[t.lastReplayID] = new(newInternalConversationState())
 
 	return t.lastReplayID
 }
@@ -162,6 +186,26 @@ func (t *StateTracker) DeleteConversation(replayID types.ConversationReplayID) {
 	}
 
 	delete(t.replayStates, replayID)
+}
+
+// CloseConversation marks the conversation replay as closed and propagates
+// this to all the slot states as well.
+//
+// Returns true if the conversation replay's state can be safely deleted from
+// the map.
+func (t *StateTracker) CloseConversation(replayID types.ConversationReplayID) bool {
+	state, ok := t.replayStates[replayID]
+	if !ok {
+		panic(fmt.Errorf("replayID=%v does not exist", replayID))
+	}
+
+	state.Closed = true
+
+	for _, slotState := range state.Slots {
+		slotState.Closed = true
+	}
+
+	return state.EndOfConversation
 }
 
 // FindSubscription finds the first subscription that matches the chunk based
