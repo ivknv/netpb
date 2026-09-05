@@ -53,7 +53,7 @@ type SlotState struct {
 	LastMsgNumber   int64         // Last message number that was received
 	LastChunkNumber int64         // Last chunk number that was received
 	Closed          bool          // If true, the slot does not expect any more chunks
-	Subscription    *Subscription // Active subscription (nil if no active subscription)
+	Subscription    *InternalSubscription // Active subscription (nil if no active subscription)
 }
 
 // NewSlotState creates a new [SlotState] instance.
@@ -120,10 +120,10 @@ func (t *StateTracker) UpdateSlot(
 	replayID types.ConversationReplayID,
 	slot types.Slot,
 	update func(currentState SlotState, conversationState ConversationState) (SlotState, ConversationState),
-) (SlotState, ConversationState) {
+) (*SlotState, *ConversationState) {
 	conversationState, ok := t.replayStates[replayID]
 	if !ok {
-		panic(fmt.Errorf("replayID=%v does not exist", replayID))
+		return nil, nil
 	}
 
 	oldState, ok := conversationState.Slots[slot]
@@ -152,7 +152,7 @@ func (t *StateTracker) UpdateSlot(
 
 	hashIndex[slotKey{replayID: replayID, slot: slot}] = struct{}{}
 
-	return newState, newConversationState
+	return &newState, &newConversationState
 }
 
 // AddConversation adds a new conversation replay and returns its ID.
@@ -172,7 +172,7 @@ func (t *StateTracker) DeleteConversation(replayID types.ConversationReplayID) {
 
 	for slot, slotState := range state.Slots {
 		if slotState.Subscription != nil {
-			slotState.Subscription.Close()
+			slotState.Subscription.Cancel()
 		}
 
 		hashIndex, ok := t.hashLookupTable[slotState.CurrentHash]
@@ -236,7 +236,7 @@ func (t *StateTracker) FindSubscription(chunk *database.Chunk) (types.Conversati
 func (t *StateTracker) CancelSubscription(replayID types.ConversationReplayID, slot types.Slot) {
 	slotState := t.getSlotStateDirect(replayID, slot)
 	if slotState != nil && slotState.Subscription != nil {
-		slotState.Subscription.Close()
+		slotState.Subscription.Cancel()
 		slotState.Subscription = nil
 	}
 }

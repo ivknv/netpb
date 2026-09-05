@@ -1,38 +1,20 @@
 package broker
 
-import (
-	"sync"
+import "github.com/ivknv/netpb/pkg/database"
 
-	"github.com/ivknv/netpb/pkg/database"
-)
+// Subscription provides control over an active broker subscription.
+type Subscription interface {
+	// Recv blocks until either the chunk was received from the broker or the
+	// provided context was canceled. If successful, returns the received chunk.
+	// Otherwise, returns the cancellation cause.
+	Recv() (*database.Chunk, error)
 
-type Subscription struct {
-	trigger       SubscriptionTrigger
-	chunkChannel  chan database.Chunk
-	cancelChannel chan struct{}
-	once          sync.Once
-}
+	// Accept notifies the broker that the chunk has been accepted by the
+	// subscriber and unblocks the flow of chunks.
+	Accept()
 
-func NewSubscription(trigger SubscriptionTrigger) *Subscription {
-	return &Subscription{
-		trigger: trigger,
-		chunkChannel: make(chan database.Chunk),
-		cancelChannel: make(chan struct{}),
-	}
-}
-
-func (s *Subscription) Trigger() SubscriptionTrigger {
-	return s.trigger
-}
-
-func (s *Subscription) ChunkChannel() chan database.Chunk {
-	return s.chunkChannel
-}
-
-func (s *Subscription) CancelChannel() <-chan struct{} {
-	return s.cancelChannel
-}
-
-func (s *Subscription) Close() {
-	s.once.Do(func() { close(s.cancelChannel) })
+	// Reject cancels the subscription or rejects an already received but not
+	// accepted yet chunk. This will cause the broker to look for a different
+	// subscription to deliver the chunk to.
+	Reject()
 }

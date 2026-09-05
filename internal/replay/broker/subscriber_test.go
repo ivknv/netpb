@@ -66,21 +66,23 @@ func TestSubscriberHedgeDelayWorks(t *testing.T) {
 	defer wg.Wait()
 
 	wg.Go(func() {
-		receivedChunk, err := sub.RecvChunk(
+		subscription := sub.Subscribe(
 			ctx,
 			SubscriptionTrigger{StreamHash: "s1", Slot: chunk.Slot},
 			time.Second,
 		)
+		receivedChunk, err := subscription.Recv()
 		if err != nil {
 			t.Errorf("RecvChunk: %v", err)
 			return
 		}
 
-		if receivedChunk == nil {
-			t.Error("RecvChunk: got nil chunk")
-		} else if *receivedChunk != chunk {
+		if *receivedChunk != chunk {
 			t.Errorf("RecvChunk: got %v, expected %v", *receivedChunk, chunk)
+			return
 		}
+
+		subscription.Accept()
 	})
 
 	// Give the query a chance to fire and fail if it doesn't delay properly
@@ -147,12 +149,14 @@ func TestSubscriberHedgeWorks(t *testing.T) {
 	wg.Go(func() {
 		defer activeCount.Add(-1)
 
-		// Should fail immediately
-		_, err := sub1.RecvChunk(
+		subscription := sub1.Subscribe(
 			ctx,
 			SubscriptionTrigger{StreamHash: "s2", Slot: chunk.Slot},
 			0,
 		)
+
+		// Should fail immediately
+		_, err := subscription.Recv()
 
 		if !errors.Is(err, ErrHedgeNoMatch) {
 			t.Errorf("RecvChunk: expected err=%v, got %v instead", ErrHedgeNoMatch, err)
@@ -164,23 +168,26 @@ func TestSubscriberHedgeWorks(t *testing.T) {
 	wg.Go(func() {
 		defer activeCount.Add(-1)
 
-		// Should succeed immediately
-		receivedChunk, err := sub2.RecvChunk(
+		subscription := sub2.Subscribe(
 			ctx,
 			SubscriptionTrigger{StreamHash: "s1", Slot: chunk.Slot},
 			0,
 		)
+
+		// Should succeed immediately
+		receivedChunk, err := subscription.Recv()
 
 		if err != nil {
 			t.Errorf("RecvChunk: %v", err)
 			return
 		}
 
-		if receivedChunk == nil {
-			t.Error("RecvChunk: got nil chunk")
-		} else if *receivedChunk != chunk {
+		if *receivedChunk != chunk {
 			t.Errorf("RecvChunk: got %v, expected %v", *receivedChunk, chunk)
+			return
 		}
+
+		subscription.Accept()
 	})
 
 	activeCount.Add(1)
@@ -188,11 +195,11 @@ func TestSubscriberHedgeWorks(t *testing.T) {
 		defer activeCount.Add(-1)
 
 		// Should fail with errHedgeTest immediately
-		_, err := sub3.RecvChunk(
+		_, err := sub3.Subscribe(
 			ctx,
 			SubscriptionTrigger{StreamHash: "s3", Slot: chunk.Slot},
 			0,
-		)
+		).Recv()
 
 		if !errors.Is(err, errHedgeTest) {
 			t.Errorf("RecvChunk: expected err=%v, got %v instead", errHedgeTest, err)
@@ -257,18 +264,23 @@ func TestSubscriberRequeriesOnExpiration(t *testing.T) {
 	defer sub.Close()
 
 	wg.Go(func() {
-		receivedChunk, err := sub.RecvChunk(
+		subscription := sub.Subscribe(
 			ctx,
 			SubscriptionTrigger{StreamHash: "s1", Slot: chunk2.Slot},
 			10*time.Millisecond,
 		)
+
+		receivedChunk, err := subscription.Recv()
 		if err != nil {
 			t.Errorf("RecvChunk: %v", err)
 			return
 		}
-		if receivedChunk == nil || !receivedChunk.Equal(chunk2) {
-			t.Errorf("RecvChunk: got %v, want %v", receivedChunk, chunk2)
+		if !receivedChunk.Equal(chunk2) {
+			t.Errorf("RecvChunk: got %+v, want %+v", *receivedChunk, chunk2)
+			return
 		}
+
+		subscription.Accept()
 	})
 
 	for broker.HedgeHelper().TotalSubscriptions() < 1 {

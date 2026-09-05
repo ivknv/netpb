@@ -38,29 +38,26 @@ func (s Subscriber) ReplayID() types.ConversationReplayID {
 	return s.replayID
 }
 
-// RecvChunk subscribes for receiving a single chunk with matching stream slot
-// that matches the provided trigger. This method blocks until either the
-// chunk was received from the broker or the provided context was canceled.
-// If successful, returns the received chunk. Otherwise, returns the context's
-// cancellation cause.
+// RecvChunk subscribes for receiving a single chunk that matches the provided
+// trigger. Returns a [Subscription] instance that can be used to wait for and
+// receive the chunk or cancel the subscription.
 //
-// While waiting for the chunk, it runs a query to check if the chunk exists in
-// the first place to avoid waiting forever. The query runs in a separate
-// goroutine and starts only after the specified hedge delay.
+// It runs a query in a background goroutine to check if the chunk exists in
+// the first place to avoid waiting forever. The query runs only after the
+// specified hedge delay.
 //
-// Context cancellation leads to cancellation of the subscription, publisher
-// will look for another subscription instead.
-func (s Subscriber) RecvChunk(
+// Context cancellation leads to cancellation of the query but might not
+// immediately affect the subscription. The subscription will remain active
+// until [Subscription.Recv] or [Subscription.Reject] are called.
+func (s Subscriber) Subscribe(
 	ctx context.Context,
 	trigger SubscriptionTrigger,
 	hedgeDelay time.Duration,
-) (*database.Chunk, error) {
+) Subscription {
 	internalCtx, cancel := context.WithCancelCause(ctx)
+	wg := sync.WaitGroup{}
 
 	if s.broker.queryFunc != nil {
-		wg := sync.WaitGroup{}
-		defer wg.Wait()
-
 		wg.Go(func() {
 			defer func() {
 				if err := recover(); err != nil {
@@ -111,11 +108,39 @@ func (s Subscriber) RecvChunk(
 		})
 	}
 
-	chunk, err := s.broker.recvChunk(internalCtx, s.replayID, trigger)
-	cancel(errHedgeCanceled)
+	internalSubscription := s.broker.subscribe(s.replayID, trigger)
+	return &subscriptionImpl{
+		onRecv: func() (*database.Chunk, error) {
+			defer wg.Wait()
+			defer cancel(errHedgeCanceled)
 
-	return chunk, err
+			select {
+			case chunk := <-internalSubscription.ChunkChannel():
+				return &chunk, nil
+			case <-internalCtx.Done():
+				s.broker.cancelSubscription(s.replayID, trigger.Slot)
+				return nil, context.Cause(internalCtx)
+			}
+		},
+		onAccept: internalSubscription.Accept,
+		onReject: func() {
+			defer wg.Wait()
+			defer cancel(errHedgeCanceled)
+
+			s.broker.cancelSubscription(s.replayID, trigger.Slot)
+		},
+	}
 }
+
+type subscriptionImpl struct {
+	onRecv   func() (*database.Chunk, error)
+	onAccept func()
+	onReject func()
+}
+
+func (s *subscriptionImpl) Recv() (*database.Chunk, error) { return s.onRecv() }
+func (s *subscriptionImpl) Accept()                        { s.onAccept() }
+func (s *subscriptionImpl) Reject()                        { s.onReject() }
 
 // CloseSlot marks the stream slot as closed (i.e. it expects no more chunks
 // after hitting end of stream).
