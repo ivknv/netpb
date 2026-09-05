@@ -8,6 +8,8 @@ import (
 )
 
 func TestHedgeHelperNotification(t *testing.T) {
+	t.Parallel()
+
 	helper := NewHedgeHelper()
 
 	chunk := database.Chunk{
@@ -61,6 +63,8 @@ func TestHedgeHelperNotification(t *testing.T) {
 }
 
 func TestHedgeHelperReplayIDWideNotification(t *testing.T) {
+	t.Parallel()
+
 	helper := NewHedgeHelper()
 
 	chunk := database.Chunk{

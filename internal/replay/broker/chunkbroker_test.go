@@ -15,6 +15,8 @@ import (
 )
 
 func TestChunkBrokerSendAfterRecv(t *testing.T) {
+	t.Parallel()
+
 	broker := NewChunkBroker(nil, nil)
 	broker.SetSwitchingEnabled(false)
 
@@ -90,6 +92,8 @@ func TestChunkBrokerSendAfterRecv(t *testing.T) {
 }
 
 func TestChunkBrokerSendBeforeRecv(t *testing.T) {
+	t.Parallel()
+
 	broker := NewChunkBroker(nil, nil)
 	broker.SetSwitchingEnabled(false)
 
@@ -149,6 +153,8 @@ func TestChunkBrokerSendBeforeRecv(t *testing.T) {
 }
 
 func TestChunkBrokerPredicates(t *testing.T) {
+	t.Parallel()
+
 	slot := types.Slot(4)
 
 	chunkA := database.Chunk{
@@ -279,6 +285,8 @@ func TestChunkBrokerPredicates(t *testing.T) {
 }
 
 func TestChunkBrokerSlots(t *testing.T) {
+	t.Parallel()
+
 	slotA := types.Slot(0)
 	slotB := types.Slot(1)
 
@@ -368,6 +376,8 @@ func TestChunkBrokerSlots(t *testing.T) {
 }
 
 func TestChunkBrokerNoSubscription(t *testing.T) {
+	t.Parallel()
+
 	broker := NewChunkBroker(nil, nil)
 	broker.SetSwitchingEnabled(false)
 	pub := broker.Publisher()
@@ -398,6 +408,8 @@ func TestChunkBrokerNoSubscription(t *testing.T) {
 }
 
 func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
+	t.Parallel()
+
 	broker := NewChunkBroker(nil, nil)
 	broker.SetSwitchingEnabled(false)
 	pub := broker.Publisher()
@@ -516,6 +528,8 @@ func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
 }
 
 func TestChunkBrokerSubscriptionLifecycle(t *testing.T) {
+	t.Parallel()
+
 	broker := NewChunkBroker(nil, nil)
 	broker.SetSwitchingEnabled(false)
 
@@ -574,6 +588,8 @@ func TestChunkBrokerSubscriptionLifecycle(t *testing.T) {
 }
 
 func TestChunkBrokerCancellation(t *testing.T) {
+	t.Parallel()
+
 	broker := NewChunkBroker(nil, nil)
 	broker.SetSwitchingEnabled(false)
 
@@ -663,6 +679,8 @@ func TestChunkBrokerCancellation(t *testing.T) {
 }
 
 func TestChunkBrokerIdempotent(t *testing.T) {
+	t.Parallel()
+
 	broker := NewChunkBroker(nil, nil)
 	broker.SetSwitchingEnabled(false)
 
@@ -1147,6 +1165,8 @@ var (
 )
 
 func TestChunkBrokerReplay(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		name        string
 		senderRoles []types.Sender

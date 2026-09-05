@@ -42,6 +42,8 @@ func alwaysFails(
 }
 
 func TestSubscriberHedgeDelayWorks(t *testing.T) {
+	t.Parallel()
+
 	broker := NewChunkBroker(alwaysFails, nil)
 	broker.SetSwitchingEnabled(false)
 
@@ -95,6 +97,8 @@ func TestSubscriberHedgeDelayWorks(t *testing.T) {
 }
 
 func TestSubscriberHedgeWorks(t *testing.T) {
+	t.Parallel()
+
 	broker := NewChunkBroker(func(
 		ctx context.Context,
 		currentHashes map[types.Slot]string,
@@ -222,6 +226,8 @@ func TestSubscriberHedgeWorks(t *testing.T) {
 }
 
 func TestSubscriberRequeriesOnExpiration(t *testing.T) {
+	t.Parallel()
+
 	var queryCalls atomic.Int32
 	hedge := func(
 		ctx context.Context,
@@ -311,6 +317,8 @@ func TestSubscriberRequeriesOnExpiration(t *testing.T) {
 }
 
 func TestSubscriptionTriggerCheck(t *testing.T) {
+	t.Parallel()
+
 	chunk := database.Chunk{
 		SequenceNumber: 123,
 		StreamID:       1,
