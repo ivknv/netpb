@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/ivknv/netpb/internal/replay/broker/internal"
 	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
 )
@@ -18,13 +19,13 @@ import (
 type ChunkBroker struct {
 	mutex sync.Mutex
 
-	stateTracker StateTracker
-	router       ConversationRouter
+	stateTracker internal.StateTracker
+	router       internal.ConversationRouter
 
 	bufferedChunk         *database.Chunk
 	publisherNotification chan struct{}
 
-	hedgeHelper *HedgeHelper
+	hedgeHelper *internal.HedgeHelper
 
 	queryFunc ChunkQueryFunc
 	conversationQueryFunc ConversationQueryFunc
@@ -44,7 +45,7 @@ type ChunkQueryFunc func(
 	ctx context.Context,
 	currentHashes map[types.Slot]string,
 	minSequenceNumber types.SequenceNumber,
-	trigger *SubscriptionTrigger,
+	trigger *internal.SubscriptionTrigger,
 ) (*database.Chunk, error)
 
 
@@ -62,10 +63,10 @@ type ConversationQueryFunc func(
 // is used for replaying conversation chunks on conversation mismatch.
 func NewChunkBroker(queryFunc ChunkQueryFunc, conversationQueryFunc ConversationQueryFunc) *ChunkBroker {
 	broker := ChunkBroker{
-		stateTracker:          NewStateTracker(),
-		router:                NewConversationRouter(),
+		stateTracker:          internal.NewStateTracker(),
+		router:                internal.NewConversationRouter(),
 		publisherNotification: make(chan struct{}, 1),
-		hedgeHelper:           NewHedgeHelper(),
+		hedgeHelper:           internal.NewHedgeHelper(),
 		queryFunc:             queryFunc,
 		conversationQueryFunc: conversationQueryFunc,
 	}
@@ -96,7 +97,7 @@ func (b *ChunkBroker) TotalSubscriptions() int {
 
 // HedgeHelper returns the broker's [HedgeHelper] instance. This method exists
 // primarily for testing.
-func (b *ChunkBroker) HedgeHelper() *HedgeHelper {
+func (b *ChunkBroker) HedgeHelper() *internal.HedgeHelper {
 	return b.hedgeHelper
 }
 
@@ -177,8 +178,8 @@ func (b *ChunkBroker) sendChunk(ctx context.Context, chunk database.Chunk) error
 func (b *ChunkBroker) sendChunkImpl(ctx context.Context, chunk database.Chunk) (bool, error) {
 	for {
 		var replayID types.ConversationReplayID
-		var slotState *SlotState
-		var sub *InternalSubscription
+		var slotState *internal.SlotState
+		var sub *internal.InternalSubscription
 		routeMismatch := false
 
 		func() {
@@ -365,14 +366,18 @@ func (b *ChunkBroker) displaceRoute(
 	}
 }
 
-func (b *ChunkBroker) closeSubscription(replayID types.ConversationReplayID, chunk *database.Chunk, sub *InternalSubscription) {
+func (b *ChunkBroker) closeSubscription(
+	replayID types.ConversationReplayID,
+	chunk *database.Chunk,
+	sub *internal.InternalSubscription,
+) {
 	b.mutex.Lock()
 	defer b.mutex.Unlock()
 
 	_, conversationState := b.stateTracker.UpdateSlot(
 		replayID,
 		chunk.Slot,
-		func(s SlotState, c ConversationState) (SlotState, ConversationState) {
+		func(s internal.SlotState, c internal.ConversationState) (internal.SlotState, internal.ConversationState) {
 			// Avoid overwriting a different subscription
 			if s.Subscription == sub {
 				s.Subscription = nil
@@ -411,7 +416,7 @@ func (b *ChunkBroker) closeSlot(replayID types.ConversationReplayID, slot types.
 	b.stateTracker.UpdateSlot(
 		replayID,
 		slot,
-		func(s SlotState, c ConversationState) (SlotState, ConversationState) {
+		func(s internal.SlotState, c internal.ConversationState) (internal.SlotState, internal.ConversationState) {
 			s.Closed = true
 			return s, c
 		},
@@ -442,15 +447,15 @@ func (b *ChunkBroker) waitForSubscription(ctx context.Context) error {
 func (b *ChunkBroker) subscribe(
 	replayID types.ConversationReplayID,
 	trigger SubscriptionTrigger,
-) *InternalSubscription {
+) *internal.InternalSubscription {
 	b.mutex.Lock()
 	defer b.mutex.Unlock()
 
-	slotSub := NewInternalSubscription(trigger)
+	slotSub := internal.NewInternalSubscription(trigger)
 	newState, _ := b.stateTracker.UpdateSlot(
 		replayID,
 		trigger.Slot,
-		func(s SlotState, c ConversationState) (SlotState, ConversationState) {
+		func(s internal.SlotState, c internal.ConversationState) (internal.SlotState, internal.ConversationState) {
 			s.Subscription = slotSub
 			return s, c
 		},
