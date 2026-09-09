@@ -172,6 +172,10 @@ func (b *ChunkBroker) sendChunk(ctx context.Context, chunk database.Chunk) error
 				return err
 			}
 		}
+
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
+		}
 	}
 }
 
@@ -413,7 +417,7 @@ func (b *ChunkBroker) closeSlot(replayID types.ConversationReplayID, slot types.
 	b.mutex.Lock()
 	defer b.mutex.Unlock()
 
-	b.stateTracker.UpdateSlot(
+	_, _ = b.stateTracker.UpdateSlot(
 		replayID,
 		slot,
 		func(s internal.SlotState, c internal.ConversationState) (internal.SlotState, internal.ConversationState) {
