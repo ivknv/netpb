@@ -161,6 +161,7 @@ func (b *ChunkBroker) endConversationReplay(replayID types.ConversationReplayID)
 	if b.stateTracker.CloseConversation(replayID) {
 		b.stateTracker.DeleteConversation(replayID)
 		b.router.DeleteRoute(replayID)
+		delete(b.conversationStates, conversationID)
 	}
 
 	// Notify publisher due to possible route changes
@@ -183,15 +184,14 @@ func (b *ChunkBroker) sendChunk(ctx context.Context, chunk database.Chunk) error
 		}
 
 		if success {
-			lastSequenceNumber := b.conversationStates[types.ConversationID(chunk.StreamID)]
-			b.conversationStates[types.ConversationID(chunk.StreamID)] = max(lastSequenceNumber, chunk.SequenceNumber)
+			b.updateLastSentSequenceNumber(types.ConversationID(chunk.StreamID), chunk.SequenceNumber)
 			return nil
 		}
 
 		for len(b.replayQueue) > 0 {
 			conversationID := b.replayQueue[len(b.replayQueue) - 1]
 
-			lastSequenceNumber := b.conversationStates[conversationID]
+			lastSequenceNumber := b.getLastSentSequenceNumber(conversationID)
 			failed := false
 
 			for chunk, err := range b.conversationQueryFunc(ctx, conversationID) {
@@ -531,4 +531,19 @@ func (b *ChunkBroker) getCurrentHashes(replayID types.ConversationReplayID) map[
 	}
 
 	return hashes
+}
+
+func (b *ChunkBroker) getLastSentSequenceNumber(conversationID types.ConversationID) types.SequenceNumber {
+	b.mutex.Lock()
+	defer b.mutex.Unlock()
+
+	return b.conversationStates[conversationID]
+}
+
+func (b *ChunkBroker) updateLastSentSequenceNumber(conversationID types.ConversationID, sequenceNumber types.SequenceNumber) {
+	b.mutex.Lock()
+	defer b.mutex.Unlock()
+
+	lastSequenceNumber := b.conversationStates[conversationID]
+	b.conversationStates[conversationID] = max(lastSequenceNumber, sequenceNumber)
 }
