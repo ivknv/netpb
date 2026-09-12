@@ -428,6 +428,7 @@ func (b *ChunkBroker) closeSubscription(
 	if conversationState.EndOfConversation && conversationState.Closed {
 		b.stateTracker.DeleteConversation(replayID)
 		b.router.DeleteRoute(replayID)
+		delete(b.conversationStates, types.ConversationID(chunk.StreamID))
 	}
 }
 
