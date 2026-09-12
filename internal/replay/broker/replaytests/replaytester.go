@@ -22,6 +22,7 @@ type ReplayTester struct {
 
 	chunkQueryFunc broker.ChunkQueryFunc
 	convQueryFunc  broker.ConversationQueryFunc
+	checkStateFunc broker.CheckStateQueryFunc
 
 	senderRoles []types.Sender
 }
@@ -35,6 +36,7 @@ func NewReplayTester(chunks []database.Chunk, senderRoles []types.Sender) *Repla
 		hashStates:      NewHashStateMap(),
 		chunkQueryFunc:  MakeChunkQueryFunc(chunks),
 		convQueryFunc:   MakeConversationQueryFunc(chunks),
+		checkStateFunc:  MakeCheckStateQueryFunc(chunks),
 		senderRoles:     senderRoles,
 	}
 
@@ -61,7 +63,11 @@ func NewReplayTester(chunks []database.Chunk, senderRoles []types.Sender) *Repla
 		)
 	}
 
-	replay.broker = broker.NewChunkBroker(replay.chunkQueryFunc, replay.convQueryFunc)
+	replay.broker = broker.NewChunkBroker(
+		replay.chunkQueryFunc,
+		replay.convQueryFunc,
+		replay.checkStateFunc,
+	)
 
 	return &replay
 }

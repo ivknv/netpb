@@ -14,7 +14,7 @@ import (
 func TestChunkBrokerSendAfterRecv(t *testing.T) {
 	t.Parallel()
 
-	broker := NewChunkBroker(nil, nil)
+	broker := NewChunkBroker(nil, nil, nil)
 	broker.SetSwitchingEnabled(false)
 
 	pub, sub := broker.Publisher(), broker.NewSubscriber()
@@ -91,7 +91,7 @@ func TestChunkBrokerSendAfterRecv(t *testing.T) {
 func TestChunkBrokerSendBeforeRecv(t *testing.T) {
 	t.Parallel()
 
-	broker := NewChunkBroker(nil, nil)
+	broker := NewChunkBroker(nil, nil, nil)
 	broker.SetSwitchingEnabled(false)
 
 	pub, sub := broker.Publisher(), broker.NewSubscriber()
@@ -205,7 +205,7 @@ func TestChunkBrokerPredicates(t *testing.T) {
 		ChunkNumber:    1,
 	}
 
-	broker := NewChunkBroker(nil, nil)
+	broker := NewChunkBroker(nil, nil, nil)
 	broker.SetSwitchingEnabled(false)
 
 	pub := broker.Publisher()
@@ -312,7 +312,7 @@ func TestChunkBrokerSlots(t *testing.T) {
 		Receiver:       "R",
 	}
 
-	broker := NewChunkBroker(nil, nil)
+	broker := NewChunkBroker(nil, nil, nil)
 	broker.SetSwitchingEnabled(false)
 
 	pub := broker.Publisher()
@@ -375,7 +375,7 @@ func TestChunkBrokerSlots(t *testing.T) {
 func TestChunkBrokerNoSubscription(t *testing.T) {
 	t.Parallel()
 
-	broker := NewChunkBroker(nil, nil)
+	broker := NewChunkBroker(nil, nil, nil)
 	broker.SetSwitchingEnabled(false)
 	pub := broker.Publisher()
 
@@ -407,7 +407,7 @@ func TestChunkBrokerNoSubscription(t *testing.T) {
 func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
 	t.Parallel()
 
-	broker := NewChunkBroker(nil, nil)
+	broker := NewChunkBroker(nil, nil, nil)
 	broker.SetSwitchingEnabled(false)
 	pub := broker.Publisher()
 
@@ -527,7 +527,7 @@ func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
 func TestChunkBrokerSubscriptionLifecycle(t *testing.T) {
 	t.Parallel()
 
-	broker := NewChunkBroker(nil, nil)
+	broker := NewChunkBroker(nil, nil, nil)
 	broker.SetSwitchingEnabled(false)
 
 	pub, sub := broker.Publisher(), broker.NewSubscriber()
@@ -587,7 +587,7 @@ func TestChunkBrokerSubscriptionLifecycle(t *testing.T) {
 func TestChunkBrokerCancellation(t *testing.T) {
 	t.Parallel()
 
-	broker := NewChunkBroker(nil, nil)
+	broker := NewChunkBroker(nil, nil, nil)
 	broker.SetSwitchingEnabled(false)
 
 	pub := broker.Publisher()
@@ -678,7 +678,7 @@ func TestChunkBrokerCancellation(t *testing.T) {
 func TestChunkBrokerIdempotent(t *testing.T) {
 	t.Parallel()
 
-	broker := NewChunkBroker(nil, nil)
+	broker := NewChunkBroker(nil, nil, nil)
 	broker.SetSwitchingEnabled(false)
 
 	pub := broker.Publisher()

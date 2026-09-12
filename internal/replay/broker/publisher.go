@@ -15,7 +15,11 @@ type Publisher struct {
 // SendChunk sends the chunk to the appropriate subscriber. This method blocks
 // until either the chunk is delivered or the context is canceled. If there are
 // no subscribers for the chunk, the method will wait until there's at least
-// one. If unsuccessful, returns the context's cancellation cause.
+// one. If unsuccessful, returns the error.
+//
+// Possible error codes:
+// - [ErrUndeliverable]: it's definitely not possible to deliver the chunk.
+// - Context cancellation cause.
 //
 // Context cancellation interrupts the method without breaking the internal
 // state. If an error is returned, the chunk has not been sent, but no

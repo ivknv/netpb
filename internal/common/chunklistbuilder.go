@@ -74,9 +74,37 @@ func (b ChunkListBuilder) To(receiver types.Receiver) ChunkListBuilder {
 	return b
 }
 
-// EndOfStream marks the last chunk as end of stream.
+// EndOfStream marks the end of stream by adding a special empty chunk at the end.
 func (b ChunkListBuilder) EndOfStream() ChunkListBuilder {
-	b.state.chunks[len(b.state.chunks) - 1].EndOfStream = true
+	state := b.getOrMakeSlotState()
+
+	hashableChunk := HashableChunk{
+		Slot:         b.state.slot,
+		Data:         "",
+		Sender:       "",
+		Receiver:     "",
+		EndOfMessage: true,
+	}
+
+	previousHash := state.hasher.HexSum()
+	state.hasher.Write(hashableChunk)
+
+	b.state.chunks = append(b.state.chunks, database.Chunk{
+		SequenceNumber:    b.state.sequenceNumber,
+		StreamID:          types.StreamID(b.state.conversationID),
+		Slot:              hashableChunk.Slot,
+		MsgNumber:         state.msgNumber,
+		ChunkNumber:       0,
+		Data:              "",
+		HashSoFar:         state.hasher.HexSum(),
+		PreviousHash:      previousHash,
+		Sender:            state.sender,
+		Receiver:          state.receiver,
+		EndOfMessage:      true,
+		EndOfStream:       true,
+	})
+
+	b.state.sequenceNumber++
 	return b
 }
 

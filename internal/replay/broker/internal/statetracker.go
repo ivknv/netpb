@@ -19,7 +19,8 @@ type StateTracker struct {
 
 type internalConversationState struct {
 	ConversationState
-	Slots map[types.Slot]*SlotState
+	Slots            map[types.Slot]*SlotState
+	PreviousSwitches map[types.ConversationID]struct{}
 }
 
 // ConversationState represents the current state of a conversation replay
@@ -49,10 +50,10 @@ type slotKey struct {
 
 // SlotState represents the current state of a conversation replay's stream slot.
 type SlotState struct {
-	CurrentHash     string        // Current stream hash (represents current state)
-	LastMsgNumber   int64         // Last message number that was received
-	LastChunkNumber int64         // Last chunk number that was received
-	Closed          bool          // If true, the slot does not expect any more chunks
+	CurrentHash     string                // Current stream hash (represents current state)
+	LastMsgNumber   int64                 // Last message number that was received
+	LastChunkNumber int64                 // Last chunk number that was received
+	Closed          bool                  // If true, the slot does not expect any more chunks
 	Subscription    *InternalSubscription // Active subscription (nil if no active subscription)
 }
 
@@ -78,6 +79,42 @@ func (t *StateTracker) GetSlotState(replayID types.ConversationReplayID, slot ty
 	}
 
 	return new(*slotState)
+}
+
+// CheckIfSwappedBefore returns true if replayID has previously been switched to
+// and had conversationID assigned to. If so, conversation switching must not
+// be done with provided conversationID as it may cause a loop.
+func (t *StateTracker) HasSwitchedBefore(
+	replayID types.ConversationReplayID,
+	conversationID types.ConversationID,
+) bool {
+	state, ok := t.replayStates[replayID]
+	if !ok {
+		panic(fmt.Errorf("replayID=%v does not exist", replayID))
+	}
+
+	if state.PreviousSwitches == nil {
+		return false
+	}
+
+	_, ok = state.PreviousSwitches[conversationID]
+	return ok
+}
+
+// RecordSwitch records that a conversation switch has occurred that involves
+// replayID and conversationID. This method should be used to avoid conversation
+// switching loops.
+func (t *StateTracker) RecordSwitch(replayID types.ConversationReplayID, conversationID types.ConversationID) {
+	state, ok := t.replayStates[replayID]
+	if !ok {
+		panic(fmt.Errorf("replayID=%v does not exist", replayID))
+	}
+
+	if state.PreviousSwitches == nil {
+		state.PreviousSwitches = make(map[types.ConversationID]struct{})
+	}
+
+	state.PreviousSwitches[conversationID] = struct{}{}
 }
 
 // TotalSubscriptionCount returns the total number of active subscriptions.

@@ -51,6 +51,34 @@ func (r ConversationRouter) SetRoute(replayID types.ConversationReplayID, conver
 	r.reverseRoutingTable[replayID] = conversationID
 }
 
+// SwapRoutes swaps the routes for the two replay IDs. Both must be already
+// present in the routing tables.
+func (r ConversationRouter) SwapRoutes(replayID1 types.ConversationReplayID, replayID2 types.ConversationReplayID) {
+	if replayID1 == 0 {
+		panic(errors.New("replayID1 is 0"))
+	}
+
+	if replayID2 == 0 {
+		panic(errors.New("replayID2 is 0"))
+	}
+
+	conversationID1 := r.GetConversationID(replayID1)
+	conversationID2 := r.GetConversationID(replayID2)
+
+	if conversationID1 == 0 {
+		panic(errors.New("conversationID1 is 0"))
+	}
+
+	if conversationID2 == 0 {
+		panic(errors.New("conversationID2 is 0"))
+	}
+
+	r.routingTable[conversationID1] = replayID2
+	r.routingTable[conversationID2] = replayID1
+	r.reverseRoutingTable[replayID1] = conversationID2
+	r.reverseRoutingTable[replayID2] = conversationID1
+}
+
 // DeleteRoute deletes the route for the specified replay ID.
 func (r ConversationRouter) DeleteRoute(replayID types.ConversationReplayID) {
 	delete(r.routingTable, r.GetConversationID(replayID))

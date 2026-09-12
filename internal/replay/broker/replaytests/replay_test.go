@@ -2,10 +2,14 @@ package replaytests
 
 import (
 	"context"
+	"fmt"
+	"math/rand/v2"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/ivknv/netpb/internal/common"
+	"github.com/ivknv/netpb/internal/common/playbookgenerator"
 	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
 )
@@ -234,6 +238,55 @@ var (
 			EndOfStream().
 		EndOfConversation().
 		List()
+
+	testPlaybookError1 = common.NewChunkListBuilder().
+		ConversationID(1).Slot(0).From("peer2").To("peer1").Chunk("A", true).
+		ConversationID(2).Slot(0).From("peer2").To("peer1").Chunk("A", true).
+		ConversationID(1).Slot(0).From("peer1").To("peer2").Chunk("B", true).EndOfStream().EndOfConversation().
+		ConversationID(2).Slot(0).From("peer1").To("peer2").Chunk("C", true).EndOfStream().EndOfConversation().
+		List()
+
+	testPlaybookError2 = common.NewChunkListBuilder().
+		ConversationID(1).Slot(0).From("peer2").To("peer1").Chunk("A", true).
+		ConversationID(2).Slot(0).From("peer2").To("peer1").Chunk("A", true).
+		ConversationID(3).Slot(0).From("peer2").To("peer1").Chunk("A", true).
+		ConversationID(3).Slot(0).From("peer1").To("peer2").Chunk("B1", true).EndOfStream().EndOfConversation().
+		ConversationID(2).Slot(0).From("peer1").To("peer2").Chunk("B2", true).EndOfStream().EndOfConversation().
+		ConversationID(1).Slot(0).From("peer1").To("peer2").Chunk("B2", true).EndOfStream().EndOfConversation().
+		List()
+
+	testPlaybookError3 = common.NewChunkListBuilder().
+		ConversationID(1).Slot(0).From("peer2").To("peer1").Chunk("A", true).
+		ConversationID(2).Slot(0).From("peer2").To("peer1").Chunk("A", true).
+		ConversationID(3).Slot(0).From("peer2").To("peer1").Chunk("A", true).
+		ConversationID(3).Slot(0).From("peer2").To("peer1").Chunk("B", true).
+		ConversationID(2).Slot(0).From("peer2").To("peer1").Chunk("B", true).
+		ConversationID(1).Slot(0).From("peer2").To("peer1").Chunk("B", true).
+		ConversationID(1).Slot(0).From("peer1").To("peer2").Chunk("1", true).EndOfStream().EndOfConversation().
+		ConversationID(3).Slot(0).From("peer1").To("peer2").Chunk("2", true).EndOfStream().EndOfConversation().
+		ConversationID(2).Slot(0).From("peer1").To("peer2").Chunk("3", true).EndOfStream().EndOfConversation().
+		List()
+
+	testPlaybookError4 = common.NewChunkListBuilder().
+		ConversationID(1).Slot(0).From("peer1").To("peer2").Chunk("A", true).
+		ConversationID(2).Slot(0).From("peer1").To("peer2").Chunk("A", true).EndOfStream().EndOfConversation().
+		ConversationID(1).Slot(0).From("peer1").To("peer2").Chunk("B", true).EndOfStream().EndOfConversation().
+		List()
+
+	testPlaybookError5 = common.NewChunkListBuilder().
+		ConversationID(1).Slot(0).From("peer2").To("peer1").Chunk("A", true).
+		ConversationID(2).Slot(0).From("peer2").To("peer1").Chunk("A", true).
+		ConversationID(3).Slot(0).From("peer2").To("peer1").Chunk("A", true).
+		ConversationID(3).Slot(0).From("peer1").To("peer2").Chunk("B1", true).
+		ConversationID(3).Slot(0).From("peer1").To("peer2").Chunk("C1", true).
+		ConversationID(2).Slot(0).From("peer1").To("peer2").Chunk("B2", true).
+		ConversationID(2).Slot(0).From("peer1").To("peer2").Chunk("C1", true).
+		ConversationID(2).Slot(0).EndOfStream().EndOfConversation().
+		ConversationID(1).Slot(0).From("peer1").To("peer2").Chunk("B2", true).
+		ConversationID(1).Slot(0).From("peer1").To("peer2").Chunk("C2", true).
+		ConversationID(3).Slot(0).EndOfStream().EndOfConversation().
+		ConversationID(1).Slot(0).EndOfStream().EndOfConversation().
+		List()
 )
 
 func TestChunkBrokerHalfDuplexReplay(t *testing.T) {
@@ -294,13 +347,63 @@ func TestChunkBrokerHalfDuplexReplay(t *testing.T) {
 			senderRoles: []types.Sender{"server"},
 			chunks:      testPlaybook3,
 		},
+		{
+			name:        "error1",
+			senderRoles: []types.Sender{"peer1"},
+			chunks:      testPlaybookError1,
+		},
+		{
+			name:        "error1_reverse",
+			senderRoles: []types.Sender{"peer2"},
+			chunks:      testPlaybookError1,
+		},
+		{
+			name:        "error2",
+			senderRoles: []types.Sender{"peer1"},
+			chunks:      testPlaybookError2,
+		},
+		{
+			name:        "error2_reverse",
+			senderRoles: []types.Sender{"peer2"},
+			chunks:      testPlaybookError2,
+		},
+		{
+			name:        "error3",
+			senderRoles: []types.Sender{"peer1"},
+			chunks:      testPlaybookError3,
+		},
+		{
+			name:        "error3_reverse",
+			senderRoles: []types.Sender{"peer2"},
+			chunks:      testPlaybookError3,
+		},
+		{
+			name:        "error4",
+			senderRoles: []types.Sender{"peer1"},
+			chunks:      testPlaybookError4,
+		},
+		{
+			name:        "error4_reverse",
+			senderRoles: []types.Sender{"peer2"},
+			chunks:      testPlaybookError4,
+		},
+		{
+			name:        "error5",
+			senderRoles: []types.Sender{"peer1"},
+			chunks:      testPlaybookError5,
+		},
+		{
+			name:        "error5_reverse",
+			senderRoles: []types.Sender{"peer2"},
+			chunks:      testPlaybookError5,
+		},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 
-			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), 1 * time.Second)
 			defer cancel()
 
 			tester := NewReplayTester(test.chunks, test.senderRoles)
@@ -308,6 +411,96 @@ func TestChunkBrokerHalfDuplexReplay(t *testing.T) {
 		})
 	}
 }
+
+func TestChunkBrokerGeneratedHalfDuplexReplay(t *testing.T) {
+	t.Parallel()
+
+	seeds := make([][2]uint64, 10000)
+	for i := range seeds {
+		seeds[i][0] = uint64(i)
+		seeds[i][1] = uint64(i + 1)
+	}
+
+	charset := "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
+	specs := []playbookgenerator.HalfDuplexPlaybookSpec{
+		playbookgenerator.HalfDuplexPlaybookSpec{
+			ChunkSize:         16,
+			ConversationCount: 200,
+			MinMsgCount:       1,
+			MaxMsgCount:       10,
+			MinMsgLength:      2,
+			MaxMsgLength:      32,
+			MinSlot:           0,
+			MaxSlot:           0,
+			MixStreams:        true,
+			PeerCount:         4,
+			CloneCount:        50,
+			Charset:           charset,
+		},
+		playbookgenerator.HalfDuplexPlaybookSpec{
+			ChunkSize:         16,
+			ConversationCount: 50,
+			MinMsgCount:       1,
+			MaxMsgCount:       10,
+			MinMsgLength:      2,
+			MaxMsgLength:      32,
+			MinSlot:           0,
+			MaxSlot:           0,
+			MixStreams:        false,
+			PeerCount:         4,
+			CloneCount:        50,
+			Charset:           charset,
+		},
+		playbookgenerator.HalfDuplexPlaybookSpec{
+			ChunkSize:         16,
+			ConversationCount: 5,
+			MinMsgCount:       1,
+			MaxMsgCount:       10,
+			MinMsgLength:      2,
+			MaxMsgLength:      32,
+			MinSlot:           0,
+			MaxSlot:           0,
+			MixStreams:        true,
+			PeerCount:         4,
+			CloneCount:        5,
+			Charset:           charset,
+		},
+	}
+
+	for i, spec := range specs {
+		batchIndex := 0
+		for seedBatch := range slices.Chunk(seeds, 50) {
+			t.Run(fmt.Sprintf("%d_batch_%d", i+1, batchIndex+1), func(t *testing.T) {
+				for _, seed := range seedBatch {
+					t.Run(fmt.Sprintf("seed_%d_%d", seed[0], seed[1]), func(t *testing.T) {
+						t.Parallel()
+
+						rng := rand.New(rand.NewPCG(seed[0], seed[1]))
+
+						playbook := playbookgenerator.GenerateHalfDuplexPlaybook(rng, spec)
+						playbookgenerator.FinalizeChunks(playbook)
+
+						// Consider only odd peers as senders for the test
+						senderRoles := make([]types.Sender, spec.PeerCount / 2)
+						for j := range senderRoles {
+							senderRoles[j] = types.Sender(fmt.Sprintf("peer%d", 2 * j + 1))
+						}
+
+						ctx, cancel := context.WithTimeout(context.Background(), 5 * time.Second)
+						defer cancel()
+
+						tester := NewReplayTester(playbook, senderRoles)
+						tester.Run(ctx, t)
+					})
+				}
+			})
+
+			batchIndex++
+		}
+	}
+}
+
 
 func TestChunkBrokerFullDuplexReplay(t *testing.T) {
 	t.Parallel()
@@ -333,7 +526,7 @@ func TestChunkBrokerFullDuplexReplay(t *testing.T) {
 			chunks:      multiSlotTestPlaybook,
 		},
 		{
-			name:        "multi_slot_playbook",
+			name:        "multi_slot_playbook_reverse",
 			senderRoles: []types.Sender{"server"},
 			chunks:      multiSlotTestPlaybook,
 		},

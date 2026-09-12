@@ -2,7 +2,6 @@ package broker
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"runtime/debug"
@@ -12,13 +11,6 @@ import (
 	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
 )
-
-// ErrHedgeNoMatch is returned when the hedging query has determined that the
-// chunk does not exist.
-var ErrHedgeNoMatch error = errors.New("no matching chunk exists")
-
-var errHedgeCanceled error = errors.New("HedgingSubscriber's hedge has been cancelled")
-var errHedgeFailed error = errors.New("HedgingSubscriber's hedge has failed")
 
 // Subscriber is a broker handle that allows only to receive chunks.
 // Each subscriber gets assigned a replay ID and can be used to subscribe to
@@ -85,7 +77,7 @@ func (s Subscriber) Subscribe(
 					cancel(fmt.Errorf("%w: %w", errHedgeFailed, err))
 					return
 				} else if chunk == nil {
-					cancel(fmt.Errorf("%w (replayID: %v, trigger: %+v, states: %v, minSequenceNumber: %v)", ErrHedgeNoMatch, s.ReplayID(), trigger, oldState, minSequenceNumber))
+					cancel(fmt.Errorf("%w (replayID: %v, trigger: %+v, states: %v, minSequenceNumber: %v)", ErrUndeliverable, s.ReplayID(), trigger, oldState, minSequenceNumber))
 					return
 				}
 

@@ -44,7 +44,7 @@ func alwaysFails(
 func TestSubscriberHedgeDelayWorks(t *testing.T) {
 	t.Parallel()
 
-	broker := NewChunkBroker(alwaysFails, nil)
+	broker := NewChunkBroker(alwaysFails, nil, nil)
 	broker.SetSwitchingEnabled(false)
 
 	pub, sub := broker.Publisher(), broker.NewSubscriber()
@@ -117,7 +117,7 @@ func TestSubscriberHedgeWorks(t *testing.T) {
 		default:
 			return alwaysFails(ctx, currentHashes, minSequenceNumber, trigger)
 		}
-	}, nil)
+	}, nil, nil)
 	broker.SetSwitchingEnabled(false)
 
 	pub := broker.Publisher()
@@ -162,8 +162,8 @@ func TestSubscriberHedgeWorks(t *testing.T) {
 		// Should fail immediately
 		_, err := subscription.Recv()
 
-		if !errors.Is(err, ErrHedgeNoMatch) {
-			t.Errorf("RecvChunk: expected err=%v, got %v instead", ErrHedgeNoMatch, err)
+		if !errors.Is(err, ErrUndeliverable) {
+			t.Errorf("RecvChunk: expected err=%v, got %v instead", ErrUndeliverable, err)
 			return
 		}
 	})
@@ -242,7 +242,7 @@ func TestSubscriberRequeriesOnExpiration(t *testing.T) {
 		return &database.Chunk{SequenceNumber: types.SequenceNumber(queryCalls.Add(1))}, nil
 	}
 
-	broker := NewChunkBroker(hedge, nil)
+	broker := NewChunkBroker(hedge, nil, nil)
 	broker.SetSwitchingEnabled(false)
 
 	pub := broker.Publisher()
