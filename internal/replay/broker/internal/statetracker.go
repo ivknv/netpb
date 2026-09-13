@@ -12,9 +12,13 @@ import (
 // state for each conversation replay and its stream slots, this includes basic
 // subscription management as well.
 type StateTracker struct {
-	replayStates    map[types.ConversationReplayID]*internalConversationState
-	hashLookupTable map[string]map[slotKey]struct{}
-	lastReplayID    types.ConversationReplayID
+	replayStates map[types.ConversationReplayID]*internalConversationState
+
+	// This an index of subscriptions that are looking for the first chunk
+	// in the stream and might have no routes assigned to them.
+	unassignedSubs map[types.Slot]map[types.ConversationReplayID]struct{}
+
+	lastReplayID types.ConversationReplayID
 }
 
 type internalConversationState struct {
@@ -43,11 +47,6 @@ func newInternalConversationState() internalConversationState {
 	return internalConversationState{Slots: make(map[types.Slot]*SlotState)}
 }
 
-type slotKey struct {
-	replayID types.ConversationReplayID
-	slot     types.Slot
-}
-
 // SlotState represents the current state of a conversation replay's stream slot.
 type SlotState struct {
 	CurrentHash     string                // Current stream hash (represents current state)
@@ -65,8 +64,8 @@ func NewSlotState() SlotState {
 // NewStateTracker creates a new [StateTracker] instance.
 func NewStateTracker() StateTracker {
 	return StateTracker{
-		replayStates:    make(map[types.ConversationReplayID]*internalConversationState),
-		hashLookupTable: make(map[string]map[slotKey]struct{}),
+		replayStates:   make(map[types.ConversationReplayID]*internalConversationState),
+		unassignedSubs: make(map[types.Slot]map[types.ConversationReplayID]struct{}),
 	}
 }
 
@@ -169,25 +168,27 @@ func (t *StateTracker) UpdateSlot(
 		oldState.Closed = conversationState.Closed
 	}
 
-	if hashIndex, ok := t.hashLookupTable[oldState.CurrentHash]; ok {
-		delete(hashIndex, slotKey{replayID: replayID, slot: slot})
-
-		if len(hashIndex) == 0 {
-			delete(t.hashLookupTable, oldState.CurrentHash)
-		}
-	}
-
 	newState, newConversationState := update(*oldState, conversationState.ConversationState)
 	conversationState.Slots[slot] = new(newState)
 	conversationState.ConversationState = newConversationState
 
-	hashIndex, ok := t.hashLookupTable[newState.CurrentHash]
-	if !ok {
-		hashIndex = make(map[slotKey]struct{})
-		t.hashLookupTable[newState.CurrentHash] = hashIndex
-	}
+	if newState.CurrentHash == "" && newState.Subscription != nil && !newState.Closed {
+		index, ok := t.unassignedSubs[slot]
+		if !ok {
+			index = make(map[types.ConversationReplayID]struct{})
+			t.unassignedSubs[slot] = index
+		}
 
-	hashIndex[slotKey{replayID: replayID, slot: slot}] = struct{}{}
+		index[replayID] = struct{}{}
+	} else if oldState.Subscription != nil && oldState.CurrentHash == "" {
+		if index, ok := t.unassignedSubs[slot]; ok {
+			delete(index, replayID)
+
+			if len(index) == 0 {
+				delete(t.unassignedSubs, slot)
+			}
+		}
+	}
 
 	return &newState, &newConversationState
 }
@@ -212,12 +213,12 @@ func (t *StateTracker) DeleteConversation(replayID types.ConversationReplayID) {
 			slotState.Subscription.Cancel()
 		}
 
-		hashIndex, ok := t.hashLookupTable[slotState.CurrentHash]
+		index, ok := t.unassignedSubs[slot]
 		if ok {
-			delete(hashIndex, slotKey{replayID: replayID, slot: slot})
+			delete(index, replayID)
 
-			if len(hashIndex) == 0 {
-				delete(t.hashLookupTable, slotState.CurrentHash)
+			if len(index) == 0 {
+				delete(t.unassignedSubs, slot)
 			}
 		}
 	}
@@ -250,19 +251,18 @@ func (t *StateTracker) CloseConversation(replayID types.ConversationReplayID) bo
 // If successful, returns the matching replay ID and a copy of its slot state.
 // Otherwise, returns 0 and nil.
 func (t *StateTracker) FindSubscription(chunk *database.Chunk) (types.ConversationReplayID, *SlotState) {
-	hashIndex, ok := t.hashLookupTable[chunk.PreviousHash]
+	subsWithoutRoutes, ok := t.unassignedSubs[chunk.Slot]
 	if !ok {
 		return 0, nil
 	}
-
-	for key := range hashIndex {
-		slotState := t.getSlotStateDirect(key.replayID, key.slot)
+	for replayID, _ := range subsWithoutRoutes {
+		slotState := t.getSlotStateDirect(replayID, chunk.Slot)
 		if slotState.Subscription == nil || slotState.Closed {
 			continue
 		}
 
 		if slotState.Subscription.Trigger().Check(chunk) {
-			return key.replayID, new(*slotState)
+			return replayID, new(*slotState)
 		}
 	}
 

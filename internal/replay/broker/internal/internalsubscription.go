@@ -19,7 +19,7 @@ type InternalSubscription struct {
 func NewInternalSubscription(trigger SubscriptionTrigger) *InternalSubscription {
 	return &InternalSubscription{
 		trigger: trigger,
-		chunkChannel: make(chan database.Chunk),
+		chunkChannel:  make(chan database.Chunk),
 		acceptChannel: make(chan struct{}),
 		cancelChannel: make(chan struct{}),
 	}
