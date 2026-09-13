@@ -9,45 +9,62 @@ import (
 	"github.com/ivknv/netpb/pkg/types"
 )
 
-func MakeChunkQueryFunc(chunks []database.Chunk) broker.ChunkQueryFunc {
+func MakeChunkQueryFunc(chunks []database.Chunk, checkState broker.CheckStateQueryFunc) broker.ChunkQueryFunc {
+	hashIndex := make(map[string][]database.Chunk)
+	for _, chunk := range chunks {
+		hashIndex[chunk.HashSoFar] = append(hashIndex[chunk.HashSoFar], chunk)
+	}
+
 	return func(
 		ctx context.Context,
 		currentHashes map[types.Slot]string,
 		minSequenceNumber types.SequenceNumber,
 		trigger *broker.SubscriptionTrigger,
 	) (*database.Chunk, error) {
-		if int(minSequenceNumber) > len(chunks) {
-			return nil, nil
+		var candidates iter.Seq[*database.Chunk]
+		if trigger != nil && trigger.StreamHash != "" {
+			candidates = func(yield func(*database.Chunk) bool) {
+				bucket := hashIndex[trigger.StreamHash]
+				for i := range bucket {
+					chunk := &bucket[i]
+					if chunk.SequenceNumber < minSequenceNumber {
+						continue
+					}
+
+					if !yield(chunk) {
+						return
+					}
+				}
+			}
+		} else {
+			candidates = func(yield func(*database.Chunk) bool) {
+				if int(minSequenceNumber) > len(chunks) {
+					return
+				}
+
+				offset := max(int(minSequenceNumber)-1, 0)
+				for i := range chunks[offset:] {
+					chunk := &chunks[offset+i]
+
+					if trigger != nil && !trigger.Check(chunk) {
+						continue
+					}
+
+					if !yield(chunk) {
+						return
+					}
+				}
+			}
 		}
 
-		offset := max(int(minSequenceNumber)-1, 0)
+		for chunk := range candidates {
+			ok, err := checkState(ctx, types.ConversationID(chunk.StreamID), currentHashes)
+			if err != nil {
+				return nil, err
+			}
 
-	outerLoop:
-		for i := range chunks[offset:] {
-			chunk := &chunks[offset+i]
-
-			if trigger != nil && !trigger.Check(chunk) {
+			if !ok {
 				continue
-			}
-
-			foundHash := make(map[types.Slot]bool)
-			for j := range chunks {
-				otherChunk := &chunks[j]
-
-				if otherChunk.StreamID != chunk.StreamID {
-					continue
-				}
-
-				hash := currentHashes[otherChunk.Slot]
-				if otherChunk.HashSoFar == hash {
-					foundHash[otherChunk.Slot] = true
-				}
-			}
-
-			for slot, hash := range currentHashes {
-				if !foundHash[slot] && hash != "" {
-					continue outerLoop
-				}
 			}
 
 			return new(*chunk), nil
@@ -58,29 +75,29 @@ func MakeChunkQueryFunc(chunks []database.Chunk) broker.ChunkQueryFunc {
 }
 
 func MakeCheckStateQueryFunc(chunks []database.Chunk) broker.CheckStateQueryFunc {
+	type key struct {
+		id types.ConversationID
+		hash string
+	}
+
+	index := make(map[key]struct{})
+	for i := range chunks {
+		chunk := &chunks[i]
+		index[key{id: types.ConversationID(chunk.StreamID), hash: chunk.HashSoFar}] = struct{}{}
+	}
+
 	return func(
 		ctx context.Context,
 		conversationID types.ConversationID,
 		currentHashes map[types.Slot]string,
 	) (bool, error) {
-		foundMatch := make(map[types.Slot]bool)
-
-		for i := range chunks {
-			chunk := &chunks[i]
-
-			if types.ConversationID(chunk.StreamID) != conversationID {
+		for _, hash := range currentHashes {
+			if hash == "" {
 				continue
 			}
 
-			hash := currentHashes[chunk.Slot]
-
-			if chunk.HashSoFar == hash {
-				foundMatch[chunk.Slot] = true
-			}
-		}
-
-		for slot, hash := range currentHashes {
-			if !foundMatch[slot] && hash != "" {
+			_, ok := index[key{id: conversationID, hash: hash}]
+			if !ok {
 				return false, nil
 			}
 		}
@@ -90,15 +107,15 @@ func MakeCheckStateQueryFunc(chunks []database.Chunk) broker.CheckStateQueryFunc
 }
 
 func MakeConversationQueryFunc(chunks []database.Chunk) broker.ConversationQueryFunc {
+	index := make(map[types.ConversationID][]*database.Chunk)
+	for i := range chunks {
+		chunk := &chunks[i]
+		index[types.ConversationID(chunk.StreamID)] = append(index[types.ConversationID(chunk.StreamID)], chunk)
+	}
+
 	return func(ctx context.Context, conversationID types.ConversationID) iter.Seq2[*database.Chunk, error] {
 		return func(yield func(*database.Chunk, error) bool) {
-			for i := range chunks {
-				chunk := &chunks[i]
-
-				if types.ConversationID(chunk.StreamID) != conversationID {
-					continue
-				}
-
+			for _, chunk := range index[conversationID] {
 				if !yield(new(*chunk), nil) {
 					return
 				}

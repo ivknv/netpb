@@ -30,14 +30,14 @@ func NewHashIndex() HashIndex {
 	}
 }
 
-func (i *HashIndex) GetChunkByHash(key HashIndexKey, filter func(database.Chunk) bool) (*database.Chunk, bool) {
+func (i *HashIndex) GetChunkByHash(key HashIndexKey, filter func(*database.Chunk) bool) (*database.Chunk, bool) {
 	chunks, ok := i.hash2Conversation[key]
 	if !ok {
 		return nil, false
 	}
 
 	for _, chunk := range chunks {
-		if filter(*chunk) {
+		if filter(chunk) {
 			return chunk, true
 		}
 	}
@@ -61,12 +61,12 @@ func (i *HashIndex) DeleteChunk(key HashIndexKey, sequenceNumber types.SequenceN
 	}
 }
 
-func (i *HashIndex) AddChunk(key HashIndexKey, chunk database.Chunk) {
+func (i *HashIndex) AddChunk(key HashIndexKey, chunk *database.Chunk) {
 	chunks, ok := i.hash2Conversation[key]
 	if !ok {
 		chunks = make(map[types.ConversationID]*database.Chunk)
 		i.hash2Conversation[key] = chunks
 	}
 
-	chunks[types.ConversationID(chunk.StreamID)] = &chunk
+	chunks[types.ConversationID(chunk.StreamID)] = chunk
 }

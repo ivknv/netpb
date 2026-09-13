@@ -12,7 +12,7 @@ type ConversationMap struct {
 }
 
 type ConversationEntry struct {
-	Slots map[types.Slot][]database.Chunk
+	Slots map[types.Slot][]*database.Chunk
 	Peer1 types.PeerName
 	Peer2 types.PeerName
 }
@@ -25,10 +25,10 @@ func NewConversationMap() ConversationMap {
 	return conversationMap
 }
 
-func (m ConversationMap) AddChunk(chunk database.Chunk) {
+func (m ConversationMap) AddChunk(chunk *database.Chunk) {
 	entry, ok := m.conversations[types.ConversationID(chunk.StreamID)]
 	if !ok {
-		entry = &ConversationEntry{Slots: make(map[types.Slot][]database.Chunk)}
+		entry = &ConversationEntry{Slots: make(map[types.Slot][]*database.Chunk)}
 		entry.Peer1 = types.PeerName(chunk.Sender)
 		entry.Peer2 = types.PeerName(chunk.Receiver)
 

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/ivknv/netpb/internal/replay/broker"
 	"github.com/ivknv/netpb/pkg/database"
@@ -28,19 +29,23 @@ type ReplayTester struct {
 }
 
 func NewReplayTester(chunks []database.Chunk, senderRoles []types.Sender) *ReplayTester {
+	checkStateFunc := MakeCheckStateQueryFunc(chunks)
+
 	replay := ReplayTester{
 		chunks:          chunks,
 		conversationMap: NewConversationMap(),
 		hashIndex:       NewHashIndex(),
 		prevHashIndex:   NewHashIndex(),
 		hashStates:      NewHashStateMap(),
-		chunkQueryFunc:  MakeChunkQueryFunc(chunks),
+		chunkQueryFunc:  MakeChunkQueryFunc(chunks, checkStateFunc),
 		convQueryFunc:   MakeConversationQueryFunc(chunks),
-		checkStateFunc:  MakeCheckStateQueryFunc(chunks),
+		checkStateFunc:  checkStateFunc,
 		senderRoles:     senderRoles,
 	}
 
-	for _, chunk := range chunks {
+	for i := range chunks {
+		chunk := &chunks[i]
+
 		replay.conversationMap.AddChunk(chunk)
 		replay.hashIndex.AddChunk(
 			NewHashIndexKey(
@@ -182,7 +187,7 @@ func (w *replayWorker) Run() {
 			trigger.StreamHash = chunk.HashSoFar
 		}
 
-		subscription := w.subscriber.Subscribe(w.ctx, trigger, 0)
+		subscription := w.subscriber.Subscribe(w.ctx, trigger, 50 * time.Millisecond)
 		receivedChunk, err := subscription.Recv()
 
 		if err != nil {
@@ -254,7 +259,7 @@ func (w *replayWorker) pickNextChunk() *database.Chunk {
 	states := w.replay.hashStates.GetActiveSlots(w.subscriber.ReplayID())
 
 	visited := make(map[types.SequenceNumber]struct{})
-	filter := func(chunk database.Chunk) bool {
+	filter := func(chunk *database.Chunk) bool {
 		_, ok := visited[chunk.SequenceNumber]
 		return !ok
 	}
@@ -296,7 +301,7 @@ func (w *replayWorker) updateHashState(receivedChunk *database.Chunk) bool {
 	w.replay.mutex.Lock()
 	defer w.replay.mutex.Unlock()
 
-	filter := func(c database.Chunk) bool {
+	filter := func(c *database.Chunk) bool {
 		return c.StreamID == receivedChunk.StreamID
 	}
 
