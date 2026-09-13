@@ -126,12 +126,12 @@ func GenerateStream(rng *rand.Rand, spec StreamSpec) iter.Seq[database.Chunk] {
 		}
 
 		_ = yield(database.Chunk{
-			Slot: spec.Slot,
-			Sender: lastSender,
-			Receiver: lastReceiver,
-			MsgNumber: int64(spec.MsgCount),
+			Slot:         spec.Slot,
+			Sender:       lastSender,
+			Receiver:     lastReceiver,
+			MsgNumber:    int64(spec.MsgCount),
 			EndOfMessage: true,
-			EndOfStream: true,
+			EndOfStream:  true,
 		})
 	}
 }
@@ -186,9 +186,9 @@ func GenerateHalfDuplexPlaybook(rng *rand.Rand, spec HalfDuplexPlaybookSpec) []d
 		var peer1 int
 		var peer2 int
 
-		peer1 = rng.IntN(spec.PeerCount + 1) + 1
+		peer1 = rng.IntN(spec.PeerCount+1) + 1
 		for {
-			peer2 = rng.IntN(spec.PeerCount + 1) + 1
+			peer2 = rng.IntN(spec.PeerCount+1) + 1
 			if peer2 != peer1 {
 				break
 			}
@@ -265,7 +265,7 @@ func MutateRandomChunk(rng *rand.Rand, charset string, chunks []database.Chunk) 
 
 	i := rng.IntN(len(chunks) - 1)
 
-	buf := make([]byte, len(chunks[i].Data) )
+	buf := make([]byte, len(chunks[i].Data))
 	for j := range len(buf) {
 		buf[j] = charset[rng.IntN(len(charset))]
 	}

@@ -1,7 +1,6 @@
 package common
 
 import (
-	"slices"
 	"testing"
 
 	"github.com/ivknv/netpb/pkg/database"
@@ -186,11 +185,26 @@ func TestChunkListBuilder(t *testing.T) {
 			PreviousHash:      "9e669d16fffe626b4f51000ec15ff263",
 			EndOfMessage:      true,
 			MsgNumber:         1,
+			EndOfStream:       false,
+			EndOfConversation: false,
+		},
+		database.Chunk{
+			SequenceNumber:    13,
+			StreamID:          1,
+			Slot:              0,
+			ChunkNumber:       0,
+			Sender:            "server",
+			Receiver:          "client",
+			Data:              "",
+			HashSoFar:         "1bdbae3df722683009ed2c4681ea3b36",
+			PreviousHash:      "c8751da106a209ba555a5a2483ac0386",
+			EndOfMessage:      true,
+			MsgNumber:         2,
 			EndOfStream:       true,
 			EndOfConversation: true,
 		},
 		database.Chunk{
-			SequenceNumber:    13,
+			SequenceNumber:    14,
 			StreamID:          2,
 			Slot:              0,
 			ChunkNumber:       0,
@@ -205,7 +219,7 @@ func TestChunkListBuilder(t *testing.T) {
 			EndOfConversation: false,
 		},
 		database.Chunk{
-			SequenceNumber:    14,
+			SequenceNumber:    15,
 			StreamID:          2,
 			Slot:              0,
 			ChunkNumber:       1,
@@ -220,7 +234,7 @@ func TestChunkListBuilder(t *testing.T) {
 			EndOfConversation: false,
 		},
 		database.Chunk{
-			SequenceNumber:    15,
+			SequenceNumber:    16,
 			StreamID:          2,
 			Slot:              0,
 			ChunkNumber:       2,
@@ -235,7 +249,7 @@ func TestChunkListBuilder(t *testing.T) {
 			EndOfConversation: false,
 		},
 		database.Chunk{
-			SequenceNumber:    16,
+			SequenceNumber:    17,
 			StreamID:          2,
 			Slot:              0,
 			ChunkNumber:       3,
@@ -250,7 +264,7 @@ func TestChunkListBuilder(t *testing.T) {
 			EndOfConversation: false,
 		},
 		database.Chunk{
-			SequenceNumber:    17,
+			SequenceNumber:    18,
 			StreamID:          2,
 			Slot:              0,
 			ChunkNumber:       4,
@@ -265,7 +279,7 @@ func TestChunkListBuilder(t *testing.T) {
 			EndOfConversation: false,
 		},
 		database.Chunk{
-			SequenceNumber:    18,
+			SequenceNumber:    19,
 			StreamID:          2,
 			Slot:              0,
 			ChunkNumber:       5,
@@ -280,7 +294,7 @@ func TestChunkListBuilder(t *testing.T) {
 			EndOfConversation: false,
 		},
 		database.Chunk{
-			SequenceNumber:    19,
+			SequenceNumber:    20,
 			StreamID:          2,
 			Slot:              0,
 			ChunkNumber:       6,
@@ -295,7 +309,7 @@ func TestChunkListBuilder(t *testing.T) {
 			EndOfConversation: false,
 		},
 		database.Chunk{
-			SequenceNumber:    20,
+			SequenceNumber:    21,
 			StreamID:          2,
 			Slot:              0,
 			ChunkNumber:       0,
@@ -310,7 +324,7 @@ func TestChunkListBuilder(t *testing.T) {
 			EndOfConversation: false,
 		},
 		database.Chunk{
-			SequenceNumber:    21,
+			SequenceNumber:    22,
 			StreamID:          2,
 			Slot:              0,
 			ChunkNumber:       1,
@@ -325,7 +339,7 @@ func TestChunkListBuilder(t *testing.T) {
 			EndOfConversation: false,
 		},
 		database.Chunk{
-			SequenceNumber:    22,
+			SequenceNumber:    23,
 			StreamID:          2,
 			Slot:              0,
 			ChunkNumber:       2,
@@ -340,7 +354,7 @@ func TestChunkListBuilder(t *testing.T) {
 			EndOfConversation: false,
 		},
 		database.Chunk{
-			SequenceNumber:    23,
+			SequenceNumber:    24,
 			StreamID:          2,
 			Slot:              0,
 			ChunkNumber:       3,
@@ -355,7 +369,7 @@ func TestChunkListBuilder(t *testing.T) {
 			EndOfConversation: false,
 		},
 		database.Chunk{
-			SequenceNumber:    24,
+			SequenceNumber:    25,
 			StreamID:          2,
 			Slot:              0,
 			ChunkNumber:       4,
@@ -370,7 +384,7 @@ func TestChunkListBuilder(t *testing.T) {
 			EndOfConversation: false,
 		},
 		database.Chunk{
-			SequenceNumber:    25,
+			SequenceNumber:    26,
 			StreamID:          2,
 			Slot:              0,
 			ChunkNumber:       5,
@@ -385,7 +399,7 @@ func TestChunkListBuilder(t *testing.T) {
 			EndOfConversation: false,
 		},
 		database.Chunk{
-			SequenceNumber:    26,
+			SequenceNumber:    27,
 			StreamID:          2,
 			Slot:              0,
 			ChunkNumber:       6,
@@ -396,11 +410,26 @@ func TestChunkListBuilder(t *testing.T) {
 			PreviousHash:      "dd76e33573da072345fe0927067bd5df",
 			EndOfMessage:      true,
 			MsgNumber:         1,
+			EndOfStream:       false,
+			EndOfConversation: false,
+		},
+		database.Chunk{
+			SequenceNumber:    28,
+			StreamID:          2,
+			Slot:              0,
+			ChunkNumber:       0,
+			Sender:            "server",
+			Receiver:          "client",
+			Data:              "",
+			HashSoFar:         "4f0c3b0b2919875c0c62326e582f4dbb",
+			PreviousHash:      "428f96493f5061f20bbfb61480d34969",
+			EndOfMessage:      true,
+			MsgNumber:         2,
 			EndOfStream:       true,
 			EndOfConversation: true,
 		},
 		database.Chunk{
-			SequenceNumber:    27,
+			SequenceNumber:    29,
 			StreamID:          3,
 			Slot:              0,
 			ChunkNumber:       0,
@@ -415,7 +444,7 @@ func TestChunkListBuilder(t *testing.T) {
 			EndOfConversation: false,
 		},
 		database.Chunk{
-			SequenceNumber:    28,
+			SequenceNumber:    30,
 			StreamID:          3,
 			Slot:              0,
 			ChunkNumber:       1,
@@ -430,7 +459,7 @@ func TestChunkListBuilder(t *testing.T) {
 			EndOfConversation: false,
 		},
 		database.Chunk{
-			SequenceNumber:    29,
+			SequenceNumber:    31,
 			StreamID:          3,
 			Slot:              0,
 			ChunkNumber:       2,
@@ -445,7 +474,7 @@ func TestChunkListBuilder(t *testing.T) {
 			EndOfConversation: false,
 		},
 		database.Chunk{
-			SequenceNumber:    30,
+			SequenceNumber:    32,
 			StreamID:          3,
 			Slot:              0,
 			ChunkNumber:       0,
@@ -460,7 +489,7 @@ func TestChunkListBuilder(t *testing.T) {
 			EndOfConversation: false,
 		},
 		database.Chunk{
-			SequenceNumber:    31,
+			SequenceNumber:    33,
 			StreamID:          3,
 			Slot:              0,
 			ChunkNumber:       1,
@@ -475,7 +504,7 @@ func TestChunkListBuilder(t *testing.T) {
 			EndOfConversation: false,
 		},
 		database.Chunk{
-			SequenceNumber:    32,
+			SequenceNumber:    34,
 			StreamID:          3,
 			Slot:              0,
 			ChunkNumber:       2,
@@ -486,6 +515,21 @@ func TestChunkListBuilder(t *testing.T) {
 			PreviousHash:      "95b56f662bcdc2e22d2403116d6c003e",
 			EndOfMessage:      true,
 			MsgNumber:         1,
+			EndOfStream:       false,
+			EndOfConversation: false,
+		},
+		database.Chunk{
+			SequenceNumber:    35,
+			StreamID:          3,
+			Slot:              0,
+			ChunkNumber:       0,
+			Sender:            "server",
+			Receiver:          "client",
+			Data:              "",
+			HashSoFar:         "44b3719e60abfbc5b008410169929022",
+			PreviousHash:      "5823336d6fdf7eabc038fdd2888584c1",
+			EndOfMessage:      true,
+			MsgNumber:         2,
 			EndOfStream:       true,
 			EndOfConversation: true,
 		},
@@ -546,7 +590,13 @@ func TestChunkListBuilder(t *testing.T) {
 		EndOfConversation().
 		List()
 
-	if !slices.Equal(built, expected) {
-		t.Fatal("ChunkListBuilder produced unexpected results")
+	for i := range built {
+		if built[i] != expected[i] {
+			errStr :=
+`ChunkListBuilder produced unexpected results
+expected: %+v
+got: %+v`
+			t.Fatalf(errStr, expected[i], built[i])
+		}
 	}
 }

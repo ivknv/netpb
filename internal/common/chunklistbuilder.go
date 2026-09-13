@@ -81,8 +81,8 @@ func (b ChunkListBuilder) EndOfStream() ChunkListBuilder {
 	hashableChunk := HashableChunk{
 		Slot:         b.state.slot,
 		Data:         "",
-		Sender:       "",
-		Receiver:     "",
+		Sender:       state.sender,
+		Receiver:     state.receiver,
 		EndOfMessage: true,
 	}
 
@@ -98,8 +98,8 @@ func (b ChunkListBuilder) EndOfStream() ChunkListBuilder {
 		Data:              "",
 		HashSoFar:         state.hasher.HexSum(),
 		PreviousHash:      previousHash,
-		Sender:            state.sender,
-		Receiver:          state.receiver,
+		Sender:            hashableChunk.Sender,
+		Receiver:          hashableChunk.Receiver,
 		EndOfMessage:      true,
 		EndOfStream:       true,
 	})
