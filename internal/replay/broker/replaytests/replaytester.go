@@ -239,8 +239,6 @@ func (w *replayWorker) Run() {
 		}
 
 		if endOfStream {
-			w.subscriber.CloseSlot(w.slot)
-
 			if endOfConversation {
 				w.subscriber.Close()
 			}

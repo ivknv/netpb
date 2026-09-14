@@ -439,32 +439,6 @@ func (b *ChunkBroker) cancelSubscription(replayID types.ConversationReplayID, sl
 	b.stateTracker.CancelSubscription(replayID, slot)
 }
 
-func (b *ChunkBroker) closeSlot(replayID types.ConversationReplayID, slot types.Slot) {
-	b.mutex.Lock()
-	defer b.mutex.Unlock()
-
-	_, _ = b.stateTracker.UpdateSlot(
-		replayID,
-		slot,
-		func(s internal.SlotState, c internal.ConversationState) (internal.SlotState, internal.ConversationState) {
-			s.Closed = true
-			return s, c
-		},
-	)
-
-	currentConversationID := b.router.GetConversationID(replayID)
-	notify := b.bufferedChunk != nil &&
-		types.ConversationID(b.bufferedChunk.StreamID) == currentConversationID &&
-		b.bufferedChunk.Slot == slot
-
-	if notify {
-		select {
-		case b.publisherNotification <- struct{}{}:
-		default:
-		}
-	}
-}
-
 func (b *ChunkBroker) waitForSubscription(ctx context.Context) error {
 	select {
 	case <-b.publisherNotification:

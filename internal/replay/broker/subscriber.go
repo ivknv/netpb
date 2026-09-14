@@ -134,12 +134,6 @@ func (s *subscriptionImpl) Recv() (*database.Chunk, error) { return s.onRecv() }
 func (s *subscriptionImpl) Accept()                        { s.onAccept() }
 func (s *subscriptionImpl) Reject()                        { s.onReject() }
 
-// CloseSlot marks the stream slot as closed (i.e. it expects no more chunks
-// after hitting end of stream).
-func (s Subscriber) CloseSlot(slot types.Slot) {
-	s.broker.closeSlot(s.replayID, slot)
-}
-
 // CurrentHashes returns a map of the current strem hashes that represents the
 // current state of this conversation replay. It should be noted that the hashes
 // may get outdated by the time they are used (vulnerable to TOC-TOU bugs), it
