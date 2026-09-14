@@ -250,13 +250,25 @@ func GenerateHalfDuplexPlaybook(rng *rand.Rand, spec HalfDuplexPlaybookSpec) []d
 			streamClone[i].StreamID = types.StreamID(len(streams) + 1)
 		}
 
+		mutationCount := 0
 		for range spec.MaxMutations {
 			if rng.Float32() < spec.MutationChance {
-				MutateRandomChunk(rng, spec.Charset, streamClone)
+				if rng.Int() % 2 == 0 {
+					RegenerateRandomChunk(rng, spec.Charset, streamClone)
+				} else {
+					streamClone = AddRandomMessage(rng, spec.Charset, spec.ChunkSize, streamClone)
+				}
+
+				mutationCount++
 			} else {
 				break
 			}
 		}
+
+		if mutationCount > 0 {
+			RepairStreamCounters(streamClone)
+		}
+
 		streams = append(streams, streamClone)
 	}
 
@@ -267,7 +279,7 @@ func GenerateHalfDuplexPlaybook(rng *rand.Rand, spec HalfDuplexPlaybookSpec) []d
 	return ConcatenateStreamsSequentially(streams)
 }
 
-func MutateRandomChunk(rng *rand.Rand, charset string, chunks []database.Chunk) {
+func RegenerateRandomChunk(rng *rand.Rand, charset string, chunks []database.Chunk) {
 	if len(chunks) <= 1 {
 		return
 	}
@@ -280,6 +292,48 @@ func MutateRandomChunk(rng *rand.Rand, charset string, chunks []database.Chunk) 
 	}
 
 	chunks[i].Data = string(buf)
+}
+
+func AddRandomMessage(rng *rand.Rand, charset string, chunkSize int, chunks []database.Chunk) []database.Chunk {
+	if len(chunks) == 0 {
+		return chunks
+	}
+
+	pos := rng.IntN(len(chunks))
+	tmpl := chunks[pos]
+
+	buf := make([]byte, 1+rng.IntN(chunkSize))
+	for i := range buf {
+		buf[i] = charset[rng.IntN(len(charset))]
+	}
+	newChunk := database.Chunk{
+		Slot:         tmpl.Slot,
+		StreamID:     tmpl.StreamID,
+		Sender:       tmpl.Sender,
+		Receiver:     tmpl.Receiver,
+		Data:         string(buf),
+		ChunkNumber:  0,
+		EndOfMessage: true,
+	}
+	return slices.Insert(chunks, pos, newChunk)
+}
+
+func RepairStreamCounters(stream []database.Chunk) {
+	msgNum := int64(0)
+	chunkNum := int64(0)
+
+	for i := range stream {
+		chunk := &stream[i]
+		chunk.MsgNumber = msgNum
+		chunk.ChunkNumber = chunkNum
+
+		if chunk.EndOfMessage {
+			msgNum++
+			chunkNum = 0
+		} else {
+			chunkNum++
+		}
+	}
 }
 
 func ConcatenateStreamsRandomly(rng *rand.Rand, streams [][]database.Chunk) []database.Chunk {
