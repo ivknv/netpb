@@ -253,10 +253,15 @@ func GenerateHalfDuplexPlaybook(rng *rand.Rand, spec HalfDuplexPlaybookSpec) []d
 		mutationCount := 0
 		for range spec.MaxMutations {
 			if rng.Float32() < spec.MutationChance {
-				if rng.Int() % 2 == 0 {
+				choice := rng.Int() % 3
+
+				switch choice {
+				case 0:
 					RegenerateRandomChunk(rng, spec.Charset, streamClone)
-				} else {
+				case 1:
 					streamClone = AddRandomMessage(rng, spec.Charset, spec.ChunkSize, streamClone)
+				case 2:
+					SwapRandomMessageDirection(rng, streamClone)
 				}
 
 				mutationCount++
@@ -316,6 +321,29 @@ func AddRandomMessage(rng *rand.Rand, charset string, chunkSize int, chunks []da
 		EndOfMessage: true,
 	}
 	return slices.Insert(chunks, pos, newChunk)
+}
+
+func SwapRandomMessageDirection(rng *rand.Rand, chunks []database.Chunk) {
+	if len(chunks) == 0 {
+		return
+	}
+
+	idx := rng.IntN(len(chunks))
+
+	for chunks[idx].ChunkNumber > 0 {
+		idx--
+	}
+
+	for {
+		chunk := &chunks[idx]
+		chunk.Sender, chunk.Receiver = types.Sender(chunk.Receiver), types.Receiver(chunk.Sender)
+
+		if chunks[idx].EndOfMessage {
+			break
+		}
+
+		idx++
+	}
 }
 
 func RepairStreamCounters(stream []database.Chunk) {

@@ -436,7 +436,7 @@ func TestChunkBrokerGeneratedHalfDuplexReplay(t *testing.T) {
 			MixStreams:        true,
 			PeerCount:         4,
 			CloneCount:        50,
-			MutationChance:    0.5,
+			MutationChance:    0.75,
 			MaxMutations:      3,
 			Charset:           charset,
 		},
