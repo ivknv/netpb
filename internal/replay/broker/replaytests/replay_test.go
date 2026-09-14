@@ -436,6 +436,8 @@ func TestChunkBrokerGeneratedHalfDuplexReplay(t *testing.T) {
 			MixStreams:        true,
 			PeerCount:         4,
 			CloneCount:        50,
+			MutationChance:    0.5,
+			MaxMutations:      3,
 			Charset:           charset,
 		},
 		playbookgenerator.HalfDuplexPlaybookSpec{
@@ -450,6 +452,8 @@ func TestChunkBrokerGeneratedHalfDuplexReplay(t *testing.T) {
 			MixStreams:        false,
 			PeerCount:         4,
 			CloneCount:        50,
+			MutationChance:    0.5,
+			MaxMutations:      1,
 			Charset:           charset,
 		},
 		playbookgenerator.HalfDuplexPlaybookSpec{
@@ -464,6 +468,8 @@ func TestChunkBrokerGeneratedHalfDuplexReplay(t *testing.T) {
 			MixStreams:        true,
 			PeerCount:         4,
 			CloneCount:        5,
+			MutationChance:    0.5,
+			MaxMutations:      1,
 			Charset:           charset,
 		},
 	}

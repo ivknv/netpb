@@ -154,6 +154,8 @@ type HalfDuplexPlaybookSpec struct {
 	Charset    string
 
 	CloneCount int
+	MutationChance float32
+	MaxMutations int
 }
 
 func GenerateHalfDuplexPlaybook(rng *rand.Rand, spec HalfDuplexPlaybookSpec) []database.Chunk {
@@ -170,11 +172,19 @@ func GenerateHalfDuplexPlaybook(rng *rand.Rand, spec HalfDuplexPlaybookSpec) []d
 	}
 
 	if spec.MaxSlot < spec.MinSlot {
-		panic(errors.New("HalfDuplexPlaybookSpec.MaxSlot cannot be less than HalfDuplexPlaybookSpec.MinSlot"))
+		panic(errors.New("HalfDuplexPlaybookSpec.MaxSlot cannot be less than MinSlot"))
 	}
 
 	if spec.CloneCount < 0 {
 		panic(errors.New("HalfDuplexPlaybookSpec.CloneCount cannot be negative"))
+	}
+
+	if spec.MutationChance < 0.0 || spec.MutationChance > 1.0 {
+		panic(errors.New("HalfDuplexPlaybookSpec.MutationChange must be in range [0.0; 1.0]"))
+	}
+
+	if spec.MaxMutations < 0 {
+		panic(errors.New("HalfDuplexPlaybookSpec.MaxMutations cannot be negative"))
 	}
 
 	streams := make([][]database.Chunk, spec.ConversationCount)
@@ -240,22 +250,21 @@ func GenerateHalfDuplexPlaybook(rng *rand.Rand, spec HalfDuplexPlaybookSpec) []d
 			streamClone[i].StreamID = types.StreamID(len(streams) + 1)
 		}
 
-		MutateRandomChunk(rng, spec.Charset, streamClone)
+		for range spec.MaxMutations {
+			if rng.Float32() < spec.MutationChance {
+				MutateRandomChunk(rng, spec.Charset, streamClone)
+			} else {
+				break
+			}
+		}
 		streams = append(streams, streamClone)
 	}
 
 	if spec.MixStreams {
-		return MergeStreamsRandomly(rng, streams)
-	} else {
-		result := []database.Chunk{}
-		for _, stream := range streams {
-			for _, chunk := range stream {
-				result = append(result, chunk)
-			}
-		}
-
-		return result
+		return ConcatenateStreamsRandomly(rng, streams)
 	}
+
+	return ConcatenateStreamsSequentially(streams)
 }
 
 func MutateRandomChunk(rng *rand.Rand, charset string, chunks []database.Chunk) {
@@ -273,7 +282,7 @@ func MutateRandomChunk(rng *rand.Rand, charset string, chunks []database.Chunk) 
 	chunks[i].Data = string(buf)
 }
 
-func MergeStreamsRandomly(rng *rand.Rand, streams [][]database.Chunk) []database.Chunk {
+func ConcatenateStreamsRandomly(rng *rand.Rand, streams [][]database.Chunk) []database.Chunk {
 	result := []database.Chunk{}
 	remainingStreams := make([][]database.Chunk, len(streams))
 
@@ -292,6 +301,17 @@ func MergeStreamsRandomly(rng *rand.Rand, streams [][]database.Chunk) []database
 
 		result = append(result, stream[0])
 		remainingStreams[n] = stream[1:]
+	}
+
+	return result
+}
+
+func ConcatenateStreamsSequentially(streams [][]database.Chunk) []database.Chunk {
+	result := []database.Chunk{}
+	for _, stream := range streams {
+		for _, chunk := range stream {
+			result = append(result, chunk)
+		}
 	}
 
 	return result
