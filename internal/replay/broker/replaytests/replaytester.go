@@ -216,7 +216,7 @@ func (w *replayWorker) Run() {
 		}
 
 		if receivedChunk.EndOfMessage {
-			if w.workerType == replayWorkerTypeInput && !receivedChunk.EndOfConversation {
+			if w.workerType == replayWorkerTypeInput {
 				select {
 				case w.semaphore <- struct{}{}:
 				case <-w.ctx.Done():
@@ -266,10 +266,11 @@ func (w *replayWorker) pickNextChunk() *database.Chunk {
 		candidate, ok := w.replay.prevHashIndex.GetChunkByHash(hashIndexKey, filter)
 		if !ok {
 			w.t.Errorf(
-				"replayID %v, slot %v: no continuation for hash \"%v\"",
+				"replayID %v, slot %v: no continuation for hash index key \"%+v\", states=%v",
 				w.subscriber.ReplayID(),
 				w.slot,
-				currentHash,
+				hashIndexKey,
+				states,
 			)
 			return nil
 		}

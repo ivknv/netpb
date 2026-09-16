@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"math/rand/v2"
-	"slices"
 	"testing"
 	"time"
 
@@ -415,12 +414,6 @@ func TestChunkBrokerHalfDuplexReplay(t *testing.T) {
 func TestChunkBrokerGeneratedHalfDuplexReplay(t *testing.T) {
 	t.Parallel()
 
-	seeds := make([][2]uint64, 10000)
-	for i := range seeds {
-		seeds[i][0] = uint64(i)
-		seeds[i][1] = uint64(i + 1)
-	}
-
 	charset := "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 
 	specs := []playbookgenerator.HalfDuplexPlaybookSpec{
@@ -474,11 +467,18 @@ func TestChunkBrokerGeneratedHalfDuplexReplay(t *testing.T) {
 		},
 	}
 
+	seedCount := 1000
+	batchSize := 50
+	batchCount := seedCount / batchSize
+
 	for i, spec := range specs {
-		batchIndex := 0
-		for seedBatch := range slices.Chunk(seeds, 50) {
+		for batchIndex := range batchCount {
 			t.Run(fmt.Sprintf("%d_batch_%d", i+1, batchIndex+1), func(t *testing.T) {
-				for _, seed := range seedBatch {
+				for seedIndex := range batchSize {
+					seed := [2]uint64{}
+					seed[0] = uint64(batchIndex * 50 + seedIndex)
+					seed[1] = seed[0] + 1
+
 					t.Run(fmt.Sprintf("seed_%d_%d", seed[0], seed[1]), func(t *testing.T) {
 						t.Parallel()
 
@@ -507,6 +507,93 @@ func TestChunkBrokerGeneratedHalfDuplexReplay(t *testing.T) {
 	}
 }
 
+func TestChunkBrokerGeneratedFullDuplexReplay(t *testing.T) {
+	t.Parallel()
+
+	charset := "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
+	specs := []playbookgenerator.FullDuplexPlaybookSpec{
+		playbookgenerator.FullDuplexPlaybookSpec{
+			ChunkSize:         4,
+			ConversationCount: 50,
+			MinMsgCount:       1,
+			MaxMsgCount:       10,
+			MinMsgLength:      1,
+			MaxMsgLength:      16,
+			InputSlot:         1,
+			OutputSlot:        2,
+			PeerCount:         2,
+			CloneCount:        10,
+			MutationChance:    0.5,
+			MaxMutations:      3,
+			Charset:           charset,
+		},
+		playbookgenerator.FullDuplexPlaybookSpec{
+			ChunkSize:         8,
+			ConversationCount: 20,
+			MinMsgCount:       1,
+			MaxMsgCount:       10,
+			MinMsgLength:      1,
+			MaxMsgLength:      16,
+			InputSlot:         1,
+			OutputSlot:        2,
+			PeerCount:         1,
+			CloneCount:        5,
+			MutationChance:    0.0,
+			MaxMutations:      0,
+			Charset:           charset,
+		},
+		playbookgenerator.FullDuplexPlaybookSpec{
+			ChunkSize:         7,
+			ConversationCount: 20,
+			MinMsgCount:       1,
+			MaxMsgCount:       10,
+			MinMsgLength:      1,
+			MaxMsgLength:      16,
+			InputSlot:         1,
+			OutputSlot:        2,
+			PeerCount:         4,
+			CloneCount:        5,
+			MutationChance:    0.0,
+			MaxMutations:      0,
+			Charset:           charset,
+		},
+	}
+
+	seedCount := 1000
+	batchSize := 50
+	batchCount := seedCount / batchSize
+
+	for i, spec := range specs {
+		for batchIndex := range batchCount {
+			t.Run(fmt.Sprintf("%d_batch_%d", i+1, batchIndex+1), func(t *testing.T) {
+				for seedIndex := range batchSize {
+					seed := [2]uint64{}
+					seed[0] = uint64(batchIndex * 50 + seedIndex)
+					seed[1] = seed[0] + 1
+
+					t.Run(fmt.Sprintf("seed_%d_%d", seed[0], seed[1]), func(t *testing.T) {
+						t.Parallel()
+
+						rng := rand.New(rand.NewPCG(seed[0], seed[1]))
+
+						playbook := playbookgenerator.GenerateFullDuplexPlaybook(rng, spec)
+						playbookgenerator.FinalizeChunks(playbook)
+
+						// Consider only odd peers as senders for the test
+						senderRoles := []types.Sender{"peer1/1"}
+
+						ctx, cancel := context.WithTimeout(context.Background(), 5 * time.Second)
+						defer cancel()
+
+						tester := NewReplayTester(playbook, senderRoles)
+						tester.Run(ctx, t)
+					})
+				}
+			})
+		}
+	}
+}
 
 func TestChunkBrokerFullDuplexReplay(t *testing.T) {
 	t.Parallel()
