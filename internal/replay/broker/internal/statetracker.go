@@ -257,7 +257,7 @@ func (t *StateTracker) FindSubscription(chunk *database.Chunk) (types.Conversati
 	}
 	for replayID, _ := range subsWithoutRoutes {
 		slotState := t.getSlotStateDirect(replayID, chunk.Slot)
-		if slotState.Subscription == nil || slotState.Closed {
+		if slotState == nil || slotState.Subscription == nil || slotState.Closed {
 			continue
 		}
 
@@ -271,8 +271,17 @@ func (t *StateTracker) FindSubscription(chunk *database.Chunk) (types.Conversati
 
 // CancelSubscription cancels the subscription for the given replay ID and slot.
 func (t *StateTracker) CancelSubscription(replayID types.ConversationReplayID, slot types.Slot) {
-	slotState := t.getSlotStateDirect(replayID, slot)
-	if slotState != nil && slotState.Subscription != nil {
+	state, ok := t.replayStates[replayID]
+	if !ok {
+		return
+	}
+
+	slotState, ok := state.Slots[slot]
+	if !ok {
+		return
+	}
+
+	if slotState.Subscription != nil {
 		slotState.Subscription.Cancel()
 		slotState.Subscription = nil
 	}
