@@ -22,25 +22,8 @@ type StateTracker struct {
 }
 
 type internalConversationState struct {
-	ConversationState
 	Slots            map[types.Slot]*SlotState
 	PreviousSwitches map[types.ConversationID]struct{}
-}
-
-// ConversationState represents the current state of a conversation replay
-// (not including the states of its individual stream slots).
-type ConversationState struct {
-	// If true, conversation replay has been closed by the subscriber. This
-	// alone does not mean the conversation state is no longer needed (it may
-	// be needed to drain some of the chunks due to rerouting).
-	Closed bool
-
-	// If true, conversation replay has received a chunk with
-	// EndOfConversation=true. If both Closed and EndOfConversation are set to
-	// true, the conversation replay definitely cannot participate in flow of
-	// chunks any more. Only in that case can the state associated with the
-	// conversation replay be safely removed from the map.
-	EndOfConversation bool
 }
 
 func newInternalConversationState() internalConversationState {
@@ -52,7 +35,6 @@ type SlotState struct {
 	CurrentHash     string                // Current stream hash (represents current state)
 	LastMsgNumber   int64                 // Last message number that was received
 	LastChunkNumber int64                 // Last chunk number that was received
-	Closed          bool                  // If true, the slot does not expect any more chunks
 	Subscription    *InternalSubscription // Active subscription (nil if no active subscription)
 }
 
@@ -155,24 +137,22 @@ func (t *StateTracker) GetActiveSlots(replayID types.ConversationReplayID) iter.
 func (t *StateTracker) UpdateSlot(
 	replayID types.ConversationReplayID,
 	slot types.Slot,
-	update func(currentState SlotState, conversationState ConversationState) (SlotState, ConversationState),
-) (*SlotState, *ConversationState) {
+	update func(currentState SlotState) SlotState,
+) *SlotState {
 	conversationState, ok := t.replayStates[replayID]
 	if !ok {
-		return nil, nil
+		return nil
 	}
 
 	oldState, ok := conversationState.Slots[slot]
 	if !ok {
 		oldState = new(NewSlotState())
-		oldState.Closed = conversationState.Closed
 	}
 
-	newState, newConversationState := update(*oldState, conversationState.ConversationState)
+	newState := update(*oldState)
 	conversationState.Slots[slot] = new(newState)
-	conversationState.ConversationState = newConversationState
 
-	if newState.CurrentHash == "" && newState.Subscription != nil && !newState.Closed {
+	if newState.CurrentHash == "" && newState.Subscription != nil {
 		index, ok := t.unassignedSubs[slot]
 		if !ok {
 			index = make(map[types.ConversationReplayID]struct{})
@@ -190,7 +170,7 @@ func (t *StateTracker) UpdateSlot(
 		}
 	}
 
-	return &newState, &newConversationState
+	return &newState
 }
 
 // AddConversation adds a new conversation replay and returns its ID.
@@ -226,26 +206,6 @@ func (t *StateTracker) DeleteConversation(replayID types.ConversationReplayID) {
 	delete(t.replayStates, replayID)
 }
 
-// CloseConversation marks the conversation replay as closed and propagates
-// this to all the slot states as well.
-//
-// Returns true if the conversation replay's state can be safely deleted from
-// the map.
-func (t *StateTracker) CloseConversation(replayID types.ConversationReplayID) bool {
-	state, ok := t.replayStates[replayID]
-	if !ok {
-		panic(fmt.Errorf("replayID=%v does not exist", replayID))
-	}
-
-	state.Closed = true
-
-	for _, slotState := range state.Slots {
-		slotState.Closed = true
-	}
-
-	return state.EndOfConversation
-}
-
 // FindSubscription finds the first subscription that matches the chunk based
 // on the subscription trigger and slot's current stream hash.
 // If successful, returns the matching replay ID and a copy of its slot state.
@@ -257,7 +217,7 @@ func (t *StateTracker) FindSubscription(chunk *database.Chunk) (types.Conversati
 	}
 	for replayID, _ := range subsWithoutRoutes {
 		slotState := t.getSlotStateDirect(replayID, chunk.Slot)
-		if slotState == nil || slotState.Subscription == nil || slotState.Closed {
+		if slotState == nil || slotState.Subscription == nil {
 			continue
 		}
 

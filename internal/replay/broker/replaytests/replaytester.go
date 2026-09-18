@@ -228,21 +228,13 @@ func (w *replayWorker) Run() {
 		}
 
 		var endOfStream bool
-		var endOfConversation bool
-
 		if slices.Contains(w.replay.senderRoles, chunk.Sender) {
 			endOfStream = chunk.EndOfStream
-			endOfConversation = chunk.EndOfConversation
 		} else {
 			endOfStream = receivedChunk.EndOfStream
-			endOfConversation = receivedChunk.EndOfConversation
 		}
 
 		if endOfStream {
-			if endOfConversation {
-				w.subscriber.Close()
-			}
-
 			break
 		}
 	}
@@ -280,7 +272,7 @@ func (w *replayWorker) pickNextChunk() *database.Chunk {
 			Slot:       w.slot,
 		}
 
-		queryResult, err := w.replay.chunkQueryFunc(w.ctx, states, 0, &trigger)
+		queryResult, err := w.replay.chunkQueryFunc(w.ctx, states, 0, trigger)
 		if err != nil {
 			w.t.Errorf("chunkQueryFunc: %v", err)
 			return nil

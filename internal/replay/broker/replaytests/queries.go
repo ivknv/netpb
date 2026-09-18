@@ -19,10 +19,10 @@ func MakeChunkQueryFunc(chunks []database.Chunk, checkState broker.CheckStateQue
 		ctx context.Context,
 		currentHashes map[types.Slot]string,
 		minSequenceNumber types.SequenceNumber,
-		trigger *broker.SubscriptionTrigger,
+		trigger broker.SubscriptionTrigger,
 	) (*database.Chunk, error) {
 		var candidates iter.Seq[*database.Chunk]
-		if trigger != nil && trigger.StreamHash != "" {
+		if trigger.StreamHash != "" {
 			candidates = func(yield func(*database.Chunk) bool) {
 				bucket := hashIndex[trigger.StreamHash]
 				for i := range bucket {
@@ -46,7 +46,7 @@ func MakeChunkQueryFunc(chunks []database.Chunk, checkState broker.CheckStateQue
 				for i := range chunks[offset:] {
 					chunk := &chunks[offset+i]
 
-					if trigger != nil && !trigger.Check(chunk) {
+					if !trigger.Check(chunk) {
 						continue
 					}
 

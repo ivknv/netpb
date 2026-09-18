@@ -4,24 +4,40 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 
+	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
 	"github.com/zeebo/xxh3"
 )
 
 // Hashable chunk data
 type HashableChunk struct {
-	Slot         types.Slot
-	Sender       types.Sender
-	Receiver     types.Receiver
-	Data         string
-	EndOfMessage bool
+	Slot              types.Slot
+	Sender            types.Sender
+	Receiver          types.Receiver
+	Data              string
+	EndOfMessage      bool
+	EndOfStream       bool
+	EndOfConversation bool
+}
+
+// MakeHashableChunk creates a [HashableChunk] instance from a [database.Chunk].
+func MakeHashableChunk(chunk database.Chunk) HashableChunk {
+	return HashableChunk{
+		Slot:              chunk.Slot,
+		Sender:            chunk.Sender,
+		Receiver:          chunk.Receiver,
+		Data:              chunk.Data,
+		EndOfMessage:      chunk.EndOfMessage,
+		EndOfStream:       chunk.EndOfStream,
+		EndOfConversation: chunk.EndOfConversation,
+	}
 }
 
 // [ChunkHasher] hashes chunks, produces a 128-bit hash. The resulting hash can
 // be used to compare stream-wide state. If the two hashes match, the states of
 // two compared streams are identical.
 type ChunkHasher struct {
-	hasher *xxh3.Hasher128
+	hasher  *xxh3.Hasher128
 	started bool
 }
 
@@ -42,6 +58,8 @@ func (h *ChunkHasher) Write(chunk HashableChunk) {
 	h.writeString(string(chunk.Receiver))
 	h.writeString(chunk.Data)
 	h.writeBool(chunk.EndOfMessage)
+	h.writeBool(chunk.EndOfStream)
+	h.writeBool(chunk.EndOfConversation)
 
 	h.started = true
 }

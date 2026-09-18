@@ -201,13 +201,7 @@ func FinalizeChunks(chunks []database.Chunk) {
 		}
 
 		prevHash := hasher.HexSum()
-		hasher.Write(common.HashableChunk{
-			Slot:         chunk.Slot,
-			Sender:       chunk.Sender,
-			Receiver:     chunk.Receiver,
-			Data:         chunk.Data,
-			EndOfMessage: chunk.EndOfMessage,
-		})
+		hasher.Write(common.MakeHashableChunk(*chunk))
 
 		chunk.SequenceNumber = types.SequenceNumber(i + 1)
 		chunk.PreviousHash = prevHash

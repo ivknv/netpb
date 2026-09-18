@@ -18,8 +18,10 @@ func hashChunks(chunks []HashableChunk) []byte {
 // streamSegment describes a single chunk within a stream: its data and whether
 // it ends the message.
 type streamSegment struct {
-	data         string
-	endOfMessage bool
+	data              string
+	endOfMessage      bool
+	endOfStream       bool
+	endOfConversation bool
 }
 
 // makeStream builds a sequential chunk sequence for a single message. Chunk
@@ -28,11 +30,13 @@ func makeStream(slot types.Slot, sender types.Sender, receiver types.Receiver, s
 	chunks := make([]HashableChunk, 0, len(segments))
 	for _, seg := range segments {
 		chunks = append(chunks, HashableChunk{
-			Slot:         slot,
-			Sender:       sender,
-			Receiver:     receiver,
-			Data:         seg.data,
-			EndOfMessage: seg.endOfMessage,
+			Slot:              slot,
+			Sender:            sender,
+			Receiver:          receiver,
+			Data:              seg.data,
+			EndOfMessage:      seg.endOfMessage,
+			EndOfStream:       seg.endOfStream,
+			EndOfConversation: seg.endOfConversation,
 		})
 	}
 	return chunks
@@ -40,14 +44,14 @@ func makeStream(slot types.Slot, sender types.Sender, receiver types.Receiver, s
 
 func TestChunkHasherDivergingStreamsSharedPrefix(t *testing.T) {
 	prefixSegments := []streamSegment{
-		{"hello ", false},
-		{"world,", false},
-		{"shared", false},
+		{data: "hello ", endOfMessage: false, endOfStream: false, endOfConversation: false},
+		{data: "world,", endOfMessage: false, endOfStream: false, endOfConversation: false},
+		{data: "shared", endOfMessage: false, endOfStream: false, endOfConversation: false},
 	}
 
 	// Two streams sharing the prefix but diverging on the final chunk.
-	tailA := []streamSegment{{"123456", true}}
-	tailB := []streamSegment{{"567890", true}}
+	tailA := []streamSegment{{data: "123456", endOfMessage: true, endOfStream: true, endOfConversation: true}}
+	tailB := []streamSegment{{data: "567890", endOfMessage: true, endOfStream: true, endOfConversation: true}}
 
 	streamA := append(makeStream(3, "client", "server", prefixSegments), makeStream(3, "client", "server", tailA)...)
 	streamB := append(makeStream(3, "client", "server", prefixSegments), makeStream(3, "client", "server", tailB)...)
@@ -60,19 +64,26 @@ func TestChunkHasherDivergingStreamsSharedPrefix(t *testing.T) {
 
 func TestChunkHasherDifferentMetadataChangesHash(t *testing.T) {
 	segments := []streamSegment{
-		{"chunk one ", false},
-		{"chunk two ", false},
-		{"chunk three ", false},
-		{"final data", true},
+		{data: "chunk one ", endOfMessage: false, endOfStream: false, endOfConversation: false},
+		{data: "chunk two ", endOfMessage: false, endOfStream: false, endOfConversation: false},
+		{data: "chunk three ", endOfMessage: false, endOfStream: false, endOfConversation: false},
+		{data: "final data", endOfMessage: true, endOfStream: true, endOfConversation: true},
 	}
 
 	base := makeStream(0, "client", "server", segments)
 	baseHash := hashChunks(base)
 
 	mutations := []HashableChunk{
-		{Slot: 0, Sender: "server", Receiver: "server", Data: "final data", EndOfMessage: true},
-		{Slot: 0, Sender: "client", Receiver: "client", Data: "final data", EndOfMessage: true},
-		{Slot: 1, Sender: "client", Receiver: "server", Data: "final data", EndOfMessage: true},
+		{Slot: 0, Sender: "server", Receiver: "server", Data: "final data", EndOfMessage: true, EndOfStream: true, EndOfConversation: true},
+		{Slot: 0, Sender: "client", Receiver: "client", Data: "final data", EndOfMessage: true, EndOfStream: true, EndOfConversation: true},
+		{Slot: 1, Sender: "client", Receiver: "server", Data: "final data", EndOfMessage: true, EndOfStream: true, EndOfConversation: true},
+		{Slot: 0, Sender: "client", Receiver: "server", Data: "final data", EndOfMessage: false, EndOfStream: true, EndOfConversation: true},
+		{Slot: 0, Sender: "client", Receiver: "server", Data: "final data", EndOfMessage: false, EndOfStream: false, EndOfConversation: false},
+		{Slot: 0, Sender: "client", Receiver: "server", Data: "final data", EndOfMessage: false, EndOfStream: false, EndOfConversation: true},
+		{Slot: 0, Sender: "client", Receiver: "server", Data: "final data", EndOfMessage: false, EndOfStream: true, EndOfConversation: true},
+		{Slot: 0, Sender: "client", Receiver: "server", Data: "final data", EndOfMessage: false, EndOfStream: true, EndOfConversation: false},
+		{Slot: 0, Sender: "client", Receiver: "server", Data: "final data", EndOfMessage: true, EndOfStream: false, EndOfConversation: false},
+		{Slot: 0, Sender: "client", Receiver: "server", Data: "final data", EndOfMessage: true, EndOfStream: false, EndOfConversation: true},
 	}
 
 	for i, mutated := range mutations {

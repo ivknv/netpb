@@ -74,87 +74,21 @@ func (b ChunkListBuilder) To(receiver types.Receiver) ChunkListBuilder {
 	return b
 }
 
-// EndOfStream marks the end of stream by adding a special empty chunk at the end.
-func (b ChunkListBuilder) EndOfStream() ChunkListBuilder {
-	state := b.getOrMakeSlotState()
-
-	hashableChunk := HashableChunk{
-		Slot:         b.state.slot,
-		Data:         "",
-		Sender:       state.sender,
-		Receiver:     state.receiver,
-		EndOfMessage: true,
-	}
-
-	previousHash := state.hasher.HexSum()
-	state.hasher.Write(hashableChunk)
-
-	b.state.chunks = append(b.state.chunks, database.Chunk{
-		SequenceNumber:    b.state.sequenceNumber,
-		StreamID:          types.StreamID(b.state.conversationID),
-		Slot:              hashableChunk.Slot,
-		MsgNumber:         state.msgNumber,
-		ChunkNumber:       0,
-		Data:              "",
-		HashSoFar:         state.hasher.HexSum(),
-		PreviousHash:      previousHash,
-		Sender:            hashableChunk.Sender,
-		Receiver:          hashableChunk.Receiver,
-		EndOfMessage:      true,
-		EndOfStream:       true,
-	})
-
-	b.state.sequenceNumber++
-	return b
+// EndOfStream adds a chunk that marks the end of stream.
+func (b ChunkListBuilder) EndOfStream(data string) ChunkListBuilder {
+	return b.chunk(data, true, true, false)
 }
 
-// EndOfConversation marks the last chunk as end of conversation.
-func (b ChunkListBuilder) EndOfConversation() ChunkListBuilder {
-	b.state.chunks[len(b.state.chunks) - 1].EndOfConversation = true
-	return b
+// EndOfConversation adds a chunk that marks the end of conversation.
+func (b ChunkListBuilder) EndOfConversation(data string) ChunkListBuilder {
+	return b.chunk(data, true, true, true)
 }
 
 // Chunk adds a chunk of data to the list as part of the current conversation
 // and stream slot. endOfMessage specifies whether this chunk is the end of the
 // current message.
 func (b ChunkListBuilder) Chunk(data string, endOfMessage bool) ChunkListBuilder {
-	state := b.getOrMakeSlotState()
-
-	hashableChunk := HashableChunk{
-		Slot:         b.state.slot,
-		Data:         data,
-		Sender:       state.sender,
-		Receiver:     state.receiver,
-		EndOfMessage: endOfMessage,
-	}
-
-	previousHash := state.hasher.HexSum()
-	state.hasher.Write(hashableChunk)
-
-	b.state.chunks = append(b.state.chunks, database.Chunk{
-		SequenceNumber:    b.state.sequenceNumber,
-		StreamID:          types.StreamID(b.state.conversationID),
-		Slot:              hashableChunk.Slot,
-		MsgNumber:         state.msgNumber,
-		ChunkNumber:       state.chunkNumber,
-		Data:              hashableChunk.Data,
-		HashSoFar:         state.hasher.HexSum(),
-		PreviousHash:      previousHash,
-		Sender:            hashableChunk.Sender,
-		Receiver:          hashableChunk.Receiver,
-		EndOfMessage:      endOfMessage,
-	})
-
-	if endOfMessage {
-		state.msgNumber++
-		state.chunkNumber = 0
-	} else {
-		state.chunkNumber++
-	}
-
-	b.state.sequenceNumber++
-
-	return b
+	return b.chunk(data, endOfMessage, false, false)
 }
 
 // List returns the underlying list of chunks that was constructed by the
@@ -172,4 +106,43 @@ func (b ChunkListBuilder) getOrMakeSlotState() *slotState {
 	}
 
 	return state
+}
+
+func (b ChunkListBuilder) chunk(
+	data string,
+	endOfMessage bool,
+	endOfStream bool,
+	endOfConversation bool,
+) ChunkListBuilder {
+	state := b.getOrMakeSlotState()
+	chunk := database.Chunk{
+		SequenceNumber:    b.state.sequenceNumber,
+		StreamID:          types.StreamID(b.state.conversationID),
+		Slot:              b.state.slot,
+		MsgNumber:         state.msgNumber,
+		ChunkNumber:       state.chunkNumber,
+		Data:              data,
+		PreviousHash:      state.hasher.HexSum(),
+		Sender:            state.sender,
+		Receiver:          state.receiver,
+		EndOfMessage:      endOfMessage,
+		EndOfStream:       endOfStream,
+		EndOfConversation: endOfConversation,
+	}
+
+	state.hasher.Write(MakeHashableChunk(chunk))
+	chunk.HashSoFar = state.hasher.HexSum()
+
+	b.state.chunks = append(b.state.chunks, chunk)
+
+	if endOfMessage {
+		state.msgNumber++
+		state.chunkNumber = 0
+	} else {
+		state.chunkNumber++
+	}
+
+	b.state.sequenceNumber++
+
+	return b
 }

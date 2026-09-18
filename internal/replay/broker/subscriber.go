@@ -20,11 +20,6 @@ type Subscriber struct {
 	replayID types.ConversationReplayID
 }
 
-// Close deletes the associated subscriptions and any state associated with them.
-func (s Subscriber) Close() {
-	s.broker.endConversationReplay(s.replayID)
-}
-
 // ReplayID returns the replay ID associated with the subscriber.
 func (s Subscriber) ReplayID() types.ConversationReplayID {
 	return s.replayID
@@ -71,7 +66,7 @@ func (s Subscriber) Subscribe(
 
 				oldState := s.CurrentHashes()
 				minSequenceNumber := hedgeHelper.LastSequenceNumber() + 1
-				chunk, err := s.broker.queryFunc(internalCtx, oldState, minSequenceNumber, &trigger)
+				chunk, err := s.broker.queryFunc(internalCtx, oldState, minSequenceNumber, trigger)
 
 				if err != nil {
 					cancel(fmt.Errorf("%w: %w", errHedgeFailed, err))

@@ -18,7 +18,7 @@ func neverExists(
 	context.Context,
 	map[types.Slot]string,
 	types.SequenceNumber,
-	*SubscriptionTrigger,
+	SubscriptionTrigger,
 ) (*database.Chunk, error) {
 	return nil, nil
 }
@@ -27,7 +27,7 @@ func alwaysExists(
 	context.Context,
 	map[types.Slot]string,
 	types.SequenceNumber,
-	*SubscriptionTrigger,
+	SubscriptionTrigger,
 ) (*database.Chunk, error) {
 	return &database.Chunk{SequenceNumber: 123}, nil
 }
@@ -36,7 +36,7 @@ func alwaysFails(
 	context.Context,
 	map[types.Slot]string,
 	types.SequenceNumber,
-	*SubscriptionTrigger,
+	SubscriptionTrigger,
 ) (*database.Chunk, error) {
 	return nil, errHedgeTest
 }
@@ -48,7 +48,6 @@ func TestSubscriberHedgeDelayWorks(t *testing.T) {
 	broker.SetSwitchingEnabled(false)
 
 	pub, sub := broker.Publisher(), broker.NewSubscriber()
-	defer sub.Close()
 
 	chunk := database.Chunk{
 		SequenceNumber: 1,
@@ -103,12 +102,8 @@ func TestSubscriberHedgeWorks(t *testing.T) {
 		ctx context.Context,
 		currentHashes map[types.Slot]string,
 		minSequenceNumber types.SequenceNumber,
-		trigger *SubscriptionTrigger,
+		trigger SubscriptionTrigger,
 	) (*database.Chunk, error) {
-		if trigger == nil {
-			return nil, errors.New("unexpected nil trigger")
-		}
-
 		switch trigger.StreamHash {
 		case "s1":
 			return alwaysExists(ctx, currentHashes, minSequenceNumber, trigger)
@@ -125,10 +120,6 @@ func TestSubscriberHedgeWorks(t *testing.T) {
 	sub1 := broker.NewSubscriber()
 	sub2 := broker.NewSubscriber()
 	sub3 := broker.NewSubscriber()
-
-	defer sub1.Close()
-	defer sub2.Close()
-	defer sub3.Close()
 
 	chunk := database.Chunk{
 		SequenceNumber: 1,
@@ -233,12 +224,8 @@ func TestSubscriberRequeriesOnExpiration(t *testing.T) {
 		ctx context.Context,
 		currentHashes map[types.Slot]string,
 		minSequenceNumber types.SequenceNumber,
-		trigger *SubscriptionTrigger,
+		trigger SubscriptionTrigger,
 	) (*database.Chunk, error) {
-		if trigger == nil {
-			return nil, errors.New("unexpected nil trigger")
-		}
-
 		return &database.Chunk{SequenceNumber: types.SequenceNumber(queryCalls.Add(1))}, nil
 	}
 
@@ -267,7 +254,6 @@ func TestSubscriberRequeriesOnExpiration(t *testing.T) {
 	defer wg.Wait()
 
 	sub := broker.NewSubscriber()
-	defer sub.Close()
 
 	wg.Go(func() {
 		subscription := sub.Subscribe(

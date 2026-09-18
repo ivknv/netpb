@@ -19,6 +19,8 @@ type Publisher struct {
 //
 // Possible error codes:
 // - [ErrUndeliverable]: it's definitely not possible to deliver the chunk.
+// - [ErrInvalidState]: broker is in an invalid state, possibly due to invalid
+//  or inconsistent chunks
 // - Context cancellation cause.
 //
 // Context cancellation interrupts the method without breaking the internal

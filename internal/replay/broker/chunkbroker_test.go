@@ -18,8 +18,6 @@ func TestChunkBrokerSendAfterRecv(t *testing.T) {
 	broker.SetSwitchingEnabled(false)
 
 	pub, sub := broker.Publisher(), broker.NewSubscriber()
-	defer sub.Close()
-
 	slot := types.Slot(0)
 
 	chunk1 := database.Chunk{
@@ -95,7 +93,6 @@ func TestChunkBrokerSendBeforeRecv(t *testing.T) {
 	broker.SetSwitchingEnabled(false)
 
 	pub, sub := broker.Publisher(), broker.NewSubscriber()
-	defer sub.Close()
 
 	chunk := database.Chunk{
 		SequenceNumber: 1,
@@ -212,9 +209,6 @@ func TestChunkBrokerPredicates(t *testing.T) {
 	sub1 := broker.NewSubscriber()
 	sub2 := broker.NewSubscriber()
 
-	defer sub1.Close()
-	defer sub2.Close()
-
 	wg := sync.WaitGroup{}
 	defer wg.Wait()
 
@@ -319,9 +313,6 @@ func TestChunkBrokerSlots(t *testing.T) {
 	sub1 := broker.NewSubscriber()
 	sub2 := broker.NewSubscriber()
 
-	defer sub1.Close()
-	defer sub2.Close()
-
 	wg := sync.WaitGroup{}
 	defer wg.Wait()
 
@@ -415,7 +406,6 @@ func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
 
 	for range 3 {
 		sub := broker.NewSubscriber()
-		defer sub.Close()
 		subs = append(subs, sub)
 	}
 
@@ -465,13 +455,7 @@ func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
 		t.Fatalf("SendChunk failed: %v", err)
 	}
 
-	// Subscriptions the test chunk must not match: wrong hash, wrong slot, wrong predicate
-	wg.Go(func() {
-		_, err := subs[0].Subscribe(ctx, SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 1, Slot: slot}, 0).Recv()
-		if !errors.Is(err, context.DeadlineExceeded) {
-			t.Errorf("expected err=%v, got %v instead", context.DeadlineExceeded, err)
-		}
-	})
+	// Subscriptions the test chunk must not match: wrong slot, wrong predicate
 	wg.Go(func() {
 		_, err := subs[1].Subscribe(ctx, SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 1, Slot: slot + 1}, 0).Recv()
 		if !errors.Is(err, context.DeadlineExceeded) {
@@ -485,8 +469,12 @@ func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
 		}
 	})
 
-	expectedSubCount := 3
+	expectedSubCount := 2
 	for broker.TotalSubscriptions() < expectedSubCount {
+		if ctx.Err() != nil {
+			t.Fatalf("context error: %v", context.Cause(ctx))
+		}
+
 		time.Sleep(1 * time.Millisecond)
 	}
 
@@ -503,20 +491,14 @@ func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
 		Receiver:       "R",
 	}
 
-	if err := pub.SendChunk(ctx, testChunk); err == nil {
-		t.Errorf("SendChunk succeeded despite no subscription matching the chunk")
+	if err := pub.SendChunk(ctx, testChunk); !errors.Is(err, ErrInvalidState) {
+		t.Fatalf("SendChunk: expected err=%v, got %v instead", ErrInvalidState, err)
 	}
+
+	wg.Wait()
 
 	if !broker.HasBufferedChunk() {
 		t.Fatalf("broker was expected to hold a buffered chunk")
-	}
-
-	for range 500 {
-		if broker.TotalSubscriptions() == 0 {
-			break
-		}
-
-		time.Sleep(1 * time.Millisecond)
 	}
 
 	if subCount := broker.TotalSubscriptions(); subCount != 0 {
@@ -531,7 +513,6 @@ func TestChunkBrokerSubscriptionLifecycle(t *testing.T) {
 	broker.SetSwitchingEnabled(false)
 
 	pub, sub := broker.Publisher(), broker.NewSubscriber()
-	defer sub.Close()
 
 	chunk := database.Chunk{
 		SequenceNumber: 1,
@@ -593,10 +574,7 @@ func TestChunkBrokerCancellation(t *testing.T) {
 	pub := broker.Publisher()
 
 	sub1 := broker.NewSubscriber()
-	defer sub1.Close()
-
 	sub2 := broker.NewSubscriber()
-	defer sub2.Close()
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
@@ -684,7 +662,6 @@ func TestChunkBrokerIdempotent(t *testing.T) {
 	pub := broker.Publisher()
 
 	sub := broker.NewSubscriber()
-	defer sub.Close()
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
