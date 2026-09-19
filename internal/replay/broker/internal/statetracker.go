@@ -230,7 +230,11 @@ func (t *StateTracker) FindSubscription(chunk *database.Chunk) (types.Conversati
 }
 
 // CancelSubscription cancels the subscription for the given replay ID and slot.
-func (t *StateTracker) CancelSubscription(replayID types.ConversationReplayID, slot types.Slot) {
+func (t *StateTracker) CancelSubscription(
+	replayID types.ConversationReplayID,
+	slot types.Slot,
+	subscription *InternalSubscription,
+) {
 	state, ok := t.replayStates[replayID]
 	if !ok {
 		return
@@ -241,7 +245,8 @@ func (t *StateTracker) CancelSubscription(replayID types.ConversationReplayID, s
 		return
 	}
 
-	if slotState.Subscription != nil {
+	// Ensure we don't accidentally cancel a different subscription
+	if slotState.Subscription == subscription {
 		slotState.Subscription.Cancel()
 		slotState.Subscription = nil
 	}

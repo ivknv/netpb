@@ -105,7 +105,7 @@ func (s Subscriber) Subscribe(
 			case chunk := <-internalSubscription.ChunkChannel():
 				return &chunk, nil
 			case <-internalCtx.Done():
-				s.broker.cancelSubscription(s.replayID, trigger.Slot)
+				s.broker.cancelSubscription(s.replayID, trigger.Slot, internalSubscription)
 				return nil, context.Cause(internalCtx)
 			}
 		},
@@ -114,7 +114,7 @@ func (s Subscriber) Subscribe(
 			defer wg.Wait()
 			defer cancel(errHedgeCanceled)
 
-			s.broker.cancelSubscription(s.replayID, trigger.Slot)
+			s.broker.cancelSubscription(s.replayID, trigger.Slot, internalSubscription)
 		},
 	}
 }

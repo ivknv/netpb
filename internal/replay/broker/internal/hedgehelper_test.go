@@ -18,7 +18,6 @@ func TestHedgeHelperNotification(t *testing.T) {
 		Data:             "first",
 		HashSoFar:        "s1",
 		PreviousHash:     "",
-		ConversationHash: "h1",
 		Sender:           "S",
 		Receiver:         "R",
 	}
@@ -73,7 +72,6 @@ func TestHedgeHelperReplayIDWideNotification(t *testing.T) {
 		Data:             "first",
 		HashSoFar:        "s1",
 		PreviousHash:     "",
-		ConversationHash: "h1",
 		Sender:           "S",
 		Receiver:         "R",
 	}

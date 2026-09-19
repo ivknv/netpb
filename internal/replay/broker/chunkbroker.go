@@ -400,11 +400,15 @@ func (b *ChunkBroker) closeSubscription(
 	}
 }
 
-func (b *ChunkBroker) cancelSubscription(replayID types.ConversationReplayID, slot types.Slot) {
+func (b *ChunkBroker) cancelSubscription(
+	replayID types.ConversationReplayID,
+	slot types.Slot,
+	subscription *internal.InternalSubscription,
+) {
 	b.mutex.Lock()
 	defer b.mutex.Unlock()
 
-	b.stateTracker.CancelSubscription(replayID, slot)
+	b.stateTracker.CancelSubscription(replayID, slot, subscription)
 }
 
 func (b *ChunkBroker) waitForSubscription(ctx context.Context) error {
