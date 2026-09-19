@@ -58,3 +58,15 @@ func (s *InternalSubscription) CancelChannel() <-chan struct{} {
 func (s *InternalSubscription) Cancel() {
 	s.once.Do(func() { close(s.cancelChannel) })
 }
+
+// IsActive returns true if the subscription is currently active, false otherwise.
+func (s *InternalSubscription) IsActive() bool {
+	select {
+	case <-s.AcceptChannel():
+	case <-s.CancelChannel():
+	default:
+		return true
+	}
+
+	return false
+}

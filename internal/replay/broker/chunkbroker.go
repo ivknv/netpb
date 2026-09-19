@@ -432,6 +432,14 @@ func (b *ChunkBroker) subscribe(
 		replayID,
 		trigger.Slot,
 		func(s internal.SlotState) internal.SlotState {
+			if s.Subscription != nil && s.Subscription.IsActive() {
+				panic(fmt.Errorf(
+					"replayid=%v, slot=%v: attempt to overwrite an active subscription",
+					replayID,
+					trigger.Slot,
+				))
+			}
+
 			s.Subscription = slotSub
 			return s
 		},
