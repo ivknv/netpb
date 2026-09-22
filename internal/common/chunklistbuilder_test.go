@@ -552,7 +552,7 @@ func TestChunkListBuilder(t *testing.T) {
 					Chunk(" atad el", false).
 					Chunk("pmaxe em", false).
 					Chunk("so", true).
-		EndOfConversation("").
+		EndOfConversation().Chunk("", true).
 
 		ConversationID(2).
 			Slot(0).
@@ -572,7 +572,7 @@ func TestChunkListBuilder(t *testing.T) {
 					Chunk(",atad el", false).
 					Chunk("pmaxe em", false).
 					Chunk("os", true).
-		EndOfConversation("").
+		EndOfConversation().Chunk("", true).
 
 		ConversationID(3).
 			Slot(0).
@@ -584,7 +584,7 @@ func TestChunkListBuilder(t *testing.T) {
 					Chunk("gnirts s", false).
 					Chunk("iht esre", false).
 					Chunk("ver", true).
-		EndOfConversation("").
+		EndOfConversation().Chunk("", true).
 		List()
 
 	for i := range built {

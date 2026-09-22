@@ -229,9 +229,9 @@ func (w *replayWorker) Run() {
 
 		var endOfStream bool
 		if slices.Contains(w.replay.senderRoles, chunk.Sender) {
-			endOfStream = chunk.EndOfStream
+			endOfStream = chunk.EndOfStream && chunk.EndOfMessage
 		} else {
-			endOfStream = receivedChunk.EndOfStream
+			endOfStream = receivedChunk.EndOfStream && receivedChunk.EndOfMessage
 		}
 
 		if endOfStream {

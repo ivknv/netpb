@@ -21,11 +21,13 @@ type slotKey struct {
 }
 
 type slotState struct {
-	msgNumber int64
-	chunkNumber int64
-	sender types.Sender
-	receiver types.Receiver
-	hasher *ChunkHasher
+	msgNumber         int64
+	chunkNumber       int64
+	endOfStream       bool
+	endOfConversation bool
+	sender            types.Sender
+	receiver          types.Receiver
+	hasher            *ChunkHasher
 }
 
 // ChunkListBuilder is a utility for constructing lists of [database.Chunk]
@@ -39,7 +41,7 @@ type ChunkListBuilder struct {
 func NewChunkListBuilder() ChunkListBuilder {
 	return ChunkListBuilder{
 		state: &chunkListBuilderState{
-			slotStates: make(map[slotKey]*slotState),
+			slotStates:     make(map[slotKey]*slotState),
 			sequenceNumber: 1,
 			conversationID: 1,
 		},
@@ -75,45 +77,24 @@ func (b ChunkListBuilder) To(receiver types.Receiver) ChunkListBuilder {
 }
 
 // EndOfStream adds a chunk that marks the end of stream.
-func (b ChunkListBuilder) EndOfStream(data string) ChunkListBuilder {
-	return b.chunk(data, true, true, false)
+func (b ChunkListBuilder) EndOfStream() ChunkListBuilder {
+	state := b.getOrMakeSlotState()
+	state.endOfStream = true
+	return b
 }
 
 // EndOfConversation adds a chunk that marks the end of conversation.
-func (b ChunkListBuilder) EndOfConversation(data string) ChunkListBuilder {
-	return b.chunk(data, true, true, true)
+func (b ChunkListBuilder) EndOfConversation() ChunkListBuilder {
+	state := b.getOrMakeSlotState()
+	state.endOfStream = true
+	state.endOfConversation = true
+	return b
 }
 
 // Chunk adds a chunk of data to the list as part of the current conversation
 // and stream slot. endOfMessage specifies whether this chunk is the end of the
 // current message.
 func (b ChunkListBuilder) Chunk(data string, endOfMessage bool) ChunkListBuilder {
-	return b.chunk(data, endOfMessage, false, false)
-}
-
-// List returns the underlying list of chunks that was constructed by the
-// builder.
-func (b ChunkListBuilder) List() []database.Chunk {
-	return b.state.chunks
-}
-
-func (b ChunkListBuilder) getOrMakeSlotState() *slotState {
-	k := slotKey{conversationID: b.state.conversationID, slot: b.state.slot}
-	state, ok := b.state.slotStates[k]
-	if !ok {
-		state = &slotState{hasher: NewChunkHasher()}
-		b.state.slotStates[k] = state
-	}
-
-	return state
-}
-
-func (b ChunkListBuilder) chunk(
-	data string,
-	endOfMessage bool,
-	endOfStream bool,
-	endOfConversation bool,
-) ChunkListBuilder {
 	state := b.getOrMakeSlotState()
 	chunk := database.Chunk{
 		SequenceNumber:    b.state.sequenceNumber,
@@ -126,8 +107,8 @@ func (b ChunkListBuilder) chunk(
 		Sender:            state.sender,
 		Receiver:          state.receiver,
 		EndOfMessage:      endOfMessage,
-		EndOfStream:       endOfStream,
-		EndOfConversation: endOfConversation,
+		EndOfStream:       state.endOfStream,
+		EndOfConversation: state.endOfConversation,
 	}
 
 	state.hasher.Write(MakeHashableChunk(chunk))
@@ -145,4 +126,21 @@ func (b ChunkListBuilder) chunk(
 	b.state.sequenceNumber++
 
 	return b
+}
+
+// List returns the underlying list of chunks that was constructed by the
+// builder.
+func (b ChunkListBuilder) List() []database.Chunk {
+	return b.state.chunks
+}
+
+func (b ChunkListBuilder) getOrMakeSlotState() *slotState {
+	k := slotKey{conversationID: b.state.conversationID, slot: b.state.slot}
+	state, ok := b.state.slotStates[k]
+	if !ok {
+		state = &slotState{hasher: NewChunkHasher()}
+		b.state.slotStates[k] = state
+	}
+
+	return state
 }

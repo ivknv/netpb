@@ -31,7 +31,7 @@ var (
 					Chunk(" atad el", false).
 					Chunk("pmaxe em", false).
 					Chunk("so", true).
-		EndOfConversation("").
+		EndOfConversation().Chunk("", true).
 
 		ConversationID(2).
 			Slot(0).
@@ -51,7 +51,7 @@ var (
 					Chunk(",atad el", false).
 					Chunk("pmaxe em", false).
 					Chunk("os", true).
-		EndOfConversation("").
+		EndOfConversation().Chunk("", true).
 
 		ConversationID(3).
 			Slot(0).
@@ -63,7 +63,7 @@ var (
 					Chunk("gnirts s", false).
 					Chunk("iht esre", false).
 					Chunk("ver", true).
-		EndOfConversation("").
+		EndOfConversation().Chunk("", true).
 		List()
 
 	testPlaybook2 = common.NewChunkListBuilder().
@@ -73,7 +73,7 @@ var (
 				From("server").To("client").Chunk("<-654321", true).
 				From("client").To("server").Chunk("->111111", true).
 				From("server").To("client").Chunk("<-000000", true).
-		EndOfConversation("").
+		EndOfConversation().Chunk("", true).
 
 		ConversationID(2).
 			Slot(0).
@@ -81,7 +81,7 @@ var (
 				From("server").To("client").Chunk("<-654321", true).
 				From("client").To("server").Chunk("->111111", true).
 				From("server").To("client").Chunk("<-000000", true).
-		EndOfConversation("").
+		EndOfConversation().Chunk("", true).
 		List()
 
 	testPlaybook3 = common.NewChunkListBuilder().
@@ -110,9 +110,9 @@ var (
 		ConversationID(2).Slot(0).From("client").To("server").
 			Chunk("->60", true).
 		ConversationID(1).Slot(0).From("server").To("client").
-			Chunk("<-7", true).EndOfConversation("").
+			Chunk("<-7", true).EndOfConversation().Chunk("", true).
 		ConversationID(2).Slot(0).From("server").To("client").
-			Chunk("<-70", true).EndOfConversation("").
+			Chunk("<-70", true).EndOfConversation().Chunk("", true).
 		List()
 
 	testPlaybook4 = common.NewChunkListBuilder().
@@ -139,13 +139,13 @@ var (
 		ConversationID(2).Slot(1).From("client").To("server").
 			Chunk("->50", true).
 		ConversationID(1).Slot(1).From("client").To("server").
-			Chunk("->6", true).EndOfStream("").
+			Chunk("->6", true).EndOfStream().Chunk("", true).
 		ConversationID(2).Slot(1).From("client").To("server").
-			Chunk("->60", true).EndOfStream("").
+			Chunk("->60", true).EndOfStream().Chunk("", true).
 		ConversationID(1).Slot(2).From("server").To("client").
-			Chunk("<-7", true).EndOfConversation("").
+			Chunk("<-7", true).EndOfConversation().Chunk("", true).
 		ConversationID(2).Slot(2).From("server").To("client").
-			Chunk("<-70", true).EndOfConversation("").
+			Chunk("<-70", true).EndOfConversation().Chunk("", true).
 		List()
 
 	closeSlotTestPlaybook = common.NewChunkListBuilder().
@@ -153,11 +153,11 @@ var (
 			Slot(0).From("S").To("R").
 				Chunk("first", true).
 				Chunk("second", true).
-		EndOfConversation("").
+		EndOfConversation().Chunk("", true).
 		ConversationID(2).
 			Slot(0).From("S").To("R").
 				Chunk("first", true).
-		EndOfConversation("").
+		EndOfConversation().Chunk("", true).
 		List()
 
 	basicConversationSwitchTestPlaybook = common.NewChunkListBuilder().
@@ -165,20 +165,20 @@ var (
 			Slot(0).From("S").To("R").
 				Chunk("first", false).
 				Chunk("second", true).
-		EndOfConversation("").
+		EndOfConversation().Chunk("", true).
 
 		ConversationID(2).
 			Slot(0).From("S").To("R").
 				Chunk("first", false).
 				Chunk("third", true).
-		EndOfConversation("").
+		EndOfConversation().Chunk("", true).
 
 		ConversationID(3).
 			Slot(0).From("S").To("R").
 				Chunk("first", false).
 				Chunk("fourth", false).
 				Chunk("fifth", true).
-		EndOfConversation("").
+		EndOfConversation().Chunk("", true).
 		List()
 
 	multiSlotTestPlaybook = common.NewChunkListBuilder().
@@ -187,12 +187,12 @@ var (
 				Chunk("request A1", false).
 				Chunk("request A2", false).
 				Chunk("request A3", true).
-			EndOfStream("").
+			EndOfStream().Chunk("", true).
 			Slot(2).From("server").To("client").
 				Chunk("response A1", false).
 				Chunk("response A2", false).
 				Chunk("response A3", true).
-		EndOfConversation("").
+		EndOfConversation().Chunk("", true).
 		ConversationID(2).
 			Slot(1).From("client").To("server").
 				Chunk("request A1", false).
@@ -200,14 +200,14 @@ var (
 				Chunk("request B1", false).
 				Chunk("request B2", false).
 				Chunk("request B3", true).
-			EndOfStream("").
+			EndOfStream().Chunk("", true).
 			Slot(2).From("server").To("client").
 				Chunk("response A1", false).
 				Chunk("response A2", true).
 				Chunk("response B1", false).
 				Chunk("response B2", false).
 				Chunk("response B3", true).
-		EndOfConversation("").
+		EndOfConversation().Chunk("", true).
 		ConversationID(3).
 			Slot(1).From("client").To("server").
 				Chunk("request A1", false).
@@ -215,30 +215,35 @@ var (
 				Chunk("request B1", false).
 				Chunk("request B2", false).
 				Chunk("request B3", true).
-			EndOfStream("").
+			EndOfStream().Chunk("", true).
 			Slot(2).From("server").To("client").
 				Chunk("response A1", false).
 				Chunk("response A2", true).
 				Chunk("response B1", false).
 				Chunk("response B2", false).
 				Chunk("response B3", true).
-		EndOfConversation("").
+		EndOfConversation().Chunk("", true).
 		List()
 
 	testPlaybookError1 = common.NewChunkListBuilder().
 		ConversationID(1).Slot(0).From("peer2").To("peer1").Chunk("A", true).
 		ConversationID(2).Slot(0).From("peer2").To("peer1").Chunk("A", true).
-		ConversationID(1).Slot(0).From("peer1").To("peer2").Chunk("B", true).EndOfConversation("").
-		ConversationID(2).Slot(0).From("peer1").To("peer2").Chunk("C", true).EndOfConversation("").
+		ConversationID(1).Slot(0).From("peer1").To("peer2").Chunk("B", true).
+			EndOfConversation().Chunk("", true).
+		ConversationID(2).Slot(0).From("peer1").To("peer2").Chunk("C", true).
+			EndOfConversation().Chunk("", true).
 		List()
 
 	testPlaybookError2 = common.NewChunkListBuilder().
 		ConversationID(1).Slot(0).From("peer2").To("peer1").Chunk("A", true).
 		ConversationID(2).Slot(0).From("peer2").To("peer1").Chunk("A", true).
 		ConversationID(3).Slot(0).From("peer2").To("peer1").Chunk("A", true).
-		ConversationID(3).Slot(0).From("peer1").To("peer2").Chunk("B1", true).EndOfConversation("").
-		ConversationID(2).Slot(0).From("peer1").To("peer2").Chunk("B2", true).EndOfConversation("").
-		ConversationID(1).Slot(0).From("peer1").To("peer2").Chunk("B2", true).EndOfConversation("").
+		ConversationID(3).Slot(0).From("peer1").To("peer2").Chunk("B1", true).
+			EndOfConversation().Chunk("", true).
+		ConversationID(2).Slot(0).From("peer1").To("peer2").Chunk("B2", true).
+			EndOfConversation().Chunk("", true).
+		ConversationID(1).Slot(0).From("peer1").To("peer2").Chunk("B2", true).
+			EndOfConversation().Chunk("", true).
 		List()
 
 	testPlaybookError3 = common.NewChunkListBuilder().
@@ -248,15 +253,20 @@ var (
 		ConversationID(3).Slot(0).From("peer2").To("peer1").Chunk("B", true).
 		ConversationID(2).Slot(0).From("peer2").To("peer1").Chunk("B", true).
 		ConversationID(1).Slot(0).From("peer2").To("peer1").Chunk("B", true).
-		ConversationID(1).Slot(0).From("peer1").To("peer2").Chunk("1", true).EndOfConversation("").
-		ConversationID(3).Slot(0).From("peer1").To("peer2").Chunk("2", true).EndOfConversation("").
-		ConversationID(2).Slot(0).From("peer1").To("peer2").Chunk("3", true).EndOfConversation("").
+		ConversationID(1).Slot(0).From("peer1").To("peer2").Chunk("1", true).
+			EndOfConversation().Chunk("", true).
+		ConversationID(3).Slot(0).From("peer1").To("peer2").Chunk("2", true).
+			EndOfConversation().Chunk("", true).
+		ConversationID(2).Slot(0).From("peer1").To("peer2").Chunk("3", true).
+			EndOfConversation().Chunk("", true).
 		List()
 
 	testPlaybookError4 = common.NewChunkListBuilder().
 		ConversationID(1).Slot(0).From("peer1").To("peer2").Chunk("A", true).
-		ConversationID(2).Slot(0).From("peer1").To("peer2").Chunk("A", true).EndOfConversation("").
-		ConversationID(1).Slot(0).From("peer1").To("peer2").Chunk("B", true).EndOfConversation("").
+		ConversationID(2).Slot(0).From("peer1").To("peer2").Chunk("A", true).
+			EndOfConversation().Chunk("", true).
+		ConversationID(1).Slot(0).From("peer1").To("peer2").Chunk("B", true).
+			EndOfConversation().Chunk("", true).
 		List()
 
 	testPlaybookError5 = common.NewChunkListBuilder().
@@ -267,11 +277,11 @@ var (
 		ConversationID(3).Slot(0).From("peer1").To("peer2").Chunk("C1", true).
 		ConversationID(2).Slot(0).From("peer1").To("peer2").Chunk("B2", true).
 		ConversationID(2).Slot(0).From("peer1").To("peer2").Chunk("C1", true).
-		ConversationID(2).Slot(0).EndOfConversation("").
+		ConversationID(2).Slot(0).EndOfConversation().Chunk("", true).
 		ConversationID(1).Slot(0).From("peer1").To("peer2").Chunk("B2", true).
 		ConversationID(1).Slot(0).From("peer1").To("peer2").Chunk("C2", true).
-		ConversationID(3).Slot(0).EndOfConversation("").
-		ConversationID(1).Slot(0).EndOfConversation("").
+		ConversationID(3).Slot(0).EndOfConversation().Chunk("", true).
+		ConversationID(1).Slot(0).EndOfConversation().Chunk("", true).
 		List()
 )
 
