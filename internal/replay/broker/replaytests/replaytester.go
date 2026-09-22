@@ -2,9 +2,9 @@ package replaytests
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"sync"
-	"testing"
 	"time"
 
 	"github.com/ivknv/netpb/internal/replay/broker"
@@ -77,9 +77,9 @@ func NewReplayTester(chunks []database.Chunk, senderRoles []types.Sender) *Repla
 	return &replay
 }
 
-func (r *ReplayTester) Run(parentCtx context.Context, t *testing.T) {
-	ctx, cancel := context.WithCancel(parentCtx)
-	defer cancel()
+func (r *ReplayTester) Run(parentCtx context.Context) error {
+	ctx, cancel := context.WithCancelCause(parentCtx)
+	defer cancel(nil)
 
 	wg := sync.WaitGroup{}
 	defer wg.Wait()
@@ -99,10 +99,10 @@ func (r *ReplayTester) Run(parentCtx context.Context, t *testing.T) {
 			worker := replayWorker{
 				replay:     r,
 				ctx:        ctx,
+				cancel:     cancel,
 				subscriber: sub,
 				slot:       slot,
 				conv:       conv,
-				t:          t,
 				semaphore:  semaphore,
 			}
 
@@ -114,7 +114,8 @@ func (r *ReplayTester) Run(parentCtx context.Context, t *testing.T) {
 			case inoutSlot:
 				worker.workerType = replayWorkerTypeBoth
 			default:
-				t.Fatalf("only slots %v, %v and %v are allowed in the test", inoutSlot, inSlot, outSlot)
+				cancel(fmt.Errorf("only slots %v, %v and %v are allowed in the test", inoutSlot, inSlot, outSlot))
+				return context.Cause(ctx)
 			}
 
 			wg.Go(worker.Run)
@@ -124,16 +125,18 @@ func (r *ReplayTester) Run(parentCtx context.Context, t *testing.T) {
 	for _, chunk := range r.chunks {
 		err := pub.SendChunk(ctx, chunk)
 		if err != nil {
-			cancel()
-			t.Fatalf("SendChunk at SequenceNumber=%v: %v", chunk.SequenceNumber, err)
+			cancel(fmt.Errorf("SendChunk at SequenceNumber=%v: %w", chunk.SequenceNumber, err))
+			return context.Cause(ctx)
 		}
 	}
 
 	wg.Wait()
 
 	if subCount := r.broker.TotalSubscriptions(); subCount != 0 {
-		t.Fatalf("expected 0 subscriptions, got %v instead", subCount)
+		cancel(fmt.Errorf("expected 0 subscriptions, got %v instead", subCount))
 	}
+
+	return context.Cause(ctx)
 }
 
 type replayWorkerType int
@@ -148,10 +151,10 @@ type replayWorker struct {
 	replay *ReplayTester
 
 	ctx        context.Context
+	cancel     context.CancelCauseFunc
 	subscriber broker.Subscriber
 	slot       types.Slot
 	conv       ConversationEntry
-	t          *testing.T
 
 	workerType replayWorkerType
 	semaphore  chan struct{}
@@ -170,8 +173,9 @@ func (w *replayWorker) Run() {
 			}
 		}
 
-		chunk := w.pickNextChunk()
-		if chunk == nil {
+		chunk, err := w.pickNextChunk()
+		if err != nil {
+			w.cancel(err)
 			return
 		}
 
@@ -191,28 +195,29 @@ func (w *replayWorker) Run() {
 		receivedChunk, err := subscription.Recv()
 
 		if err != nil {
-			w.t.Errorf(
-				"RecvChunk replayID=%v, chunk=%+v: %v",
+			w.cancel(fmt.Errorf(
+				"RecvChunk replayID=%v, chunk=%+v: %w",
 				w.subscriber.ReplayID(),
 				chunk,
 				err,
-			)
+			))
 			return
 		}
 
 		if !trigger.Check(receivedChunk) {
-			w.t.Errorf(
+			w.cancel(fmt.Errorf(
 				"got unexpected chunk: %+v, trigger: %+v",
 				*receivedChunk,
 				trigger,
-			)
+			))
 			return
 		}
 
-		if w.updateHashState(receivedChunk) {
-			subscription.Accept()
-		} else {
+		if err := w.updateHashState(receivedChunk); err != nil {
+			w.cancel(err)
 			return
+		} else {
+			subscription.Accept()
 		}
 
 		if receivedChunk.EndOfMessage {
@@ -240,7 +245,7 @@ func (w *replayWorker) Run() {
 	}
 }
 
-func (w *replayWorker) pickNextChunk() *database.Chunk {
+func (w *replayWorker) pickNextChunk() (*database.Chunk, error) {
 	w.replay.mutex.Lock()
 	defer w.replay.mutex.Unlock()
 
@@ -257,14 +262,13 @@ func (w *replayWorker) pickNextChunk() *database.Chunk {
 	for {
 		candidate, ok := w.replay.prevHashIndex.GetChunkByHash(hashIndexKey, filter)
 		if !ok {
-			w.t.Errorf(
+			return nil, fmt.Errorf(
 				"replayID %v, slot %v: no continuation for hash index key \"%+v\", states=%v",
 				w.subscriber.ReplayID(),
 				w.slot,
 				hashIndexKey,
 				states,
 			)
-			return nil
 		}
 
 		trigger := broker.SubscriptionTrigger{
@@ -274,8 +278,7 @@ func (w *replayWorker) pickNextChunk() *database.Chunk {
 
 		queryResult, err := w.replay.chunkQueryFunc(w.ctx, states, 0, trigger)
 		if err != nil {
-			w.t.Errorf("chunkQueryFunc: %v", err)
-			return nil
+			return nil, fmt.Errorf("chunkQueryFunc: %w", err)
 		}
 
 		if queryResult == nil {
@@ -284,11 +287,11 @@ func (w *replayWorker) pickNextChunk() *database.Chunk {
 		}
 
 		w.replay.prevHashIndex.DeleteChunk(hashIndexKey, candidate.SequenceNumber)
-		return candidate
+		return candidate, nil
 	}
 }
 
-func (w *replayWorker) updateHashState(receivedChunk *database.Chunk) bool {
+func (w *replayWorker) updateHashState(receivedChunk *database.Chunk) error {
 	w.replay.mutex.Lock()
 	defer w.replay.mutex.Unlock()
 
@@ -301,10 +304,9 @@ func (w *replayWorker) updateHashState(receivedChunk *database.Chunk) bool {
 		key := NewHashIndexKey(slot, w.conv.Peer1, w.conv.Peer2, slotState)
 		if _, ok := w.replay.hashIndex.GetChunkByHash(key, filter); !ok {
 			w.replay.hashStates.UpdateSlot(w.subscriber.ReplayID(), receivedChunk.Slot, receivedChunk.PreviousHash)
-			w.t.Errorf("invalid state %v for conversationID=%v", slotState, receivedChunk.StreamID)
-			return false
+			return fmt.Errorf("invalid state %v for conversationID=%v", slotState, receivedChunk.StreamID)
 		}
 	}
 
-	return true
+	return nil
 }

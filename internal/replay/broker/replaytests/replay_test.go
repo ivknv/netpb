@@ -403,7 +403,9 @@ func TestChunkBrokerHalfDuplexReplay(t *testing.T) {
 			defer cancel()
 
 			tester := NewReplayTester(test.chunks, test.senderRoles)
-			tester.Run(ctx, t)
+			if err := tester.Run(ctx); err != nil {
+				t.Fatalf("ReplayTester: %v", err)
+			}
 		})
 	}
 }
@@ -494,7 +496,9 @@ func TestChunkBrokerGeneratedHalfDuplexReplay(t *testing.T) {
 						defer cancel()
 
 						tester := NewReplayTester(playbook, senderRoles)
-						tester.Run(ctx, t)
+						if err := tester.Run(ctx); err != nil {
+							t.Fatalf("ReplayTester: %v", err)
+						}
 					})
 				}
 			})
@@ -578,13 +582,18 @@ func TestChunkBrokerGeneratedFullDuplexReplay(t *testing.T) {
 						playbookgenerator.FinalizeChunks(playbook)
 
 						// Consider only odd peers as senders for the test
-						senderRoles := []types.Sender{"peer1/1"}
+						senderRoles := []types.Sender{}
+						for i := range spec.PeerCount {
+							senderRoles = append(senderRoles, types.Sender(fmt.Sprintf("peer%d/1", i + 1)))
+						}
 
 						ctx, cancel := context.WithTimeout(context.Background(), 5 * time.Second)
 						defer cancel()
 
 						tester := NewReplayTester(playbook, senderRoles)
-						tester.Run(ctx, t)
+						if err := tester.Run(ctx); err != nil {
+							t.Fatalf("ReplayTester: %v", err)
+						}
 					})
 				}
 			})
@@ -630,7 +639,9 @@ func TestChunkBrokerFullDuplexReplay(t *testing.T) {
 			defer cancel()
 
 			tester := NewReplayTester(test.chunks, test.senderRoles)
-			tester.Run(ctx, t)
+			if err := tester.Run(ctx); err != nil {
+				t.Fatalf("ReplayTester: %v", err)
+			}
 		})
 	}
 }
