@@ -18,7 +18,7 @@ type InternalSubscription struct {
 // NewInternalSubscription creates a new subscription with a specified trigger.
 func NewInternalSubscription(trigger SubscriptionTrigger) *InternalSubscription {
 	return &InternalSubscription{
-		trigger: trigger,
+		trigger:       trigger,
 		chunkChannel:  make(chan database.Chunk),
 		acceptChannel: make(chan struct{}),
 		cancelChannel: make(chan struct{}),
@@ -56,7 +56,13 @@ func (s *InternalSubscription) CancelChannel() <-chan struct{} {
 
 // Cancel cancels the subscription.
 func (s *InternalSubscription) Cancel() {
-	s.once.Do(func() { close(s.cancelChannel) })
+	s.once.Do(func() {
+		select {
+		case <-s.AcceptChannel():
+		default:
+			close(s.cancelChannel)
+		}
+	})
 }
 
 // IsActive returns true if the subscription is currently active, false otherwise.
