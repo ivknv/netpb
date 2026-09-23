@@ -1,8 +1,9 @@
-package internal
+package broker
 
 import (
 	"testing"
 
+	"github.com/ivknv/netpb/internal/replay/broker/internal"
 	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
 )
@@ -10,7 +11,7 @@ import (
 func TestHedgeHelperNotification(t *testing.T) {
 	t.Parallel()
 
-	helper := NewHedgeHelper()
+	helper := internal.NewHedgeHelper()
 
 	chunk := database.Chunk{
 		SequenceNumber:   123,
@@ -64,7 +65,7 @@ func TestHedgeHelperNotification(t *testing.T) {
 func TestHedgeHelperReplayIDWideNotification(t *testing.T) {
 	t.Parallel()
 
-	helper := NewHedgeHelper()
+	helper := internal.NewHedgeHelper()
 
 	chunk := database.Chunk{
 		SequenceNumber:   123,
