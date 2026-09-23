@@ -2,6 +2,7 @@ package replaytester
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 
@@ -64,13 +65,13 @@ func RunReplayTest(ctx context.Context, hooks Hooks, chunks []database.Chunk) er
 	return tester.run(ctx)
 }
 
-// SetupFunc is a function that is called by [ReplayTester] for setting
+// SetupFunc is a function that is called by [RunReplayTest] for setting
 // up a new replay worker that is started per stream. This function should
 // assign a conversation replay ID and provide a function that the worker will
 // use to handle the actual chunk replay.
 type SetupFunc func() (types.ConversationReplayID, Handler)
 
-// DispatchFunc is a function that is called by [ReplayTester] for
+// DispatchFunc is a function that is called by [RunReplayTest] for
 // dispatching a single chunk within the replay session.
 type DispatchFunc func(context.Context, *database.Chunk) error
 
@@ -80,9 +81,9 @@ type DispatchFunc func(context.Context, *database.Chunk) error
 type Handler func(context.Context, *database.Chunk) (*HandlerResult, error)
 
 // ValidateStateFunc is a function that must return the sequence number of a
-// chunk that matches the specified current conversation state and stream hash.
-// It is used to check whether a selected chunk is a valid continuation for the
-// current conversation state.
+// chunk that matches the specified current conversation state and and a new
+// stream hash for the specified slot. It is used to check whether a selected
+// chunk is a valid continuation for the current conversation state.
 type ValidateStateFunc func(
 	ctx context.Context,
 	states map[types.Slot]string,
@@ -90,14 +91,14 @@ type ValidateStateFunc func(
 	streamHash string,
 ) (types.SequenceNumber, error)
 
-// HandlerResult is the result returned by ReplayWorkerHandler.
+// HandlerResult is the result returned by [Handler].
 type HandlerResult struct {
 	EndOfMessage bool   // If true, handler encountered the end of message
 	EndOfStream  bool   // If true, handler encountered the end of stream
 	Hash         string // Hash that represents the updated stream state
 }
 
-// Hooks is a set of callbacks that are used by [ReplayTester] to
+// Hooks is a set of callbacks that are used by [RunReplayTest] to
 // drive the replay.
 type Hooks struct {
 	Setup         SetupFunc         // See [SetupFunc].
@@ -115,7 +116,7 @@ type replayTester struct {
 	hooks           Hooks
 }
 
-func (r *replayTester) run(parentCtx context.Context) error {
+func (tester *replayTester) run(parentCtx context.Context) error {
 	ctx, cancel := context.WithCancelCause(parentCtx)
 	defer cancel(nil)
 
@@ -126,13 +127,13 @@ func (r *replayTester) run(parentCtx context.Context) error {
 	inSlot := types.Slot(1)
 	outSlot := types.Slot(2)
 
-	for _, conv := range r.conversationMap.Conversations() {
+	for _, conv := range tester.conversationMap.Conversations() {
 		semaphore := make(chan struct{}, 1000_000)
-		replayID, handler := r.hooks.Setup()
+		replayID, handler := tester.hooks.Setup()
 
 		for slot := range conv.Slots {
 			worker := replayWorker{
-				tester:    r,
+				tester:    tester,
 				ctx:       ctx,
 				cancel:    cancel,
 				replayID:  replayID,
@@ -158,8 +159,8 @@ func (r *replayTester) run(parentCtx context.Context) error {
 		}
 	}
 
-	for _, chunk := range r.chunks {
-		err := r.hooks.Dispatch(ctx, &chunk)
+	for _, chunk := range tester.chunks {
+		err := tester.hooks.Dispatch(ctx, &chunk)
 		if err != nil {
 			cancel(fmt.Errorf("Dispatch at SequenceNumber=%v: %w", chunk.SequenceNumber, err))
 			return context.Cause(ctx)
@@ -167,6 +168,9 @@ func (r *replayTester) run(parentCtx context.Context) error {
 	}
 
 	wg.Wait()
+	if tester.prevHashIndex.Len() != 0 {
+		cancel(errors.New("invalid state after replay, not all chunks were processed"))
+	}
 
 	return context.Cause(ctx)
 }

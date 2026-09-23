@@ -57,6 +57,9 @@ func (i *hashIndex) DeleteChunk(key hashIndexKey, sequenceNumber types.SequenceN
 		}
 
 		delete(chunks, id)
+		if len(chunks) == 0 {
+			delete(i.hash2Conversation, key)
+		}
 		return
 	}
 }
@@ -69,4 +72,8 @@ func (i *hashIndex) AddChunk(key hashIndexKey, chunk *database.Chunk) {
 	}
 
 	chunks[types.ConversationID(chunk.StreamID)] = chunk
+}
+
+func (i *hashIndex) Len() int {
+	return len(i.hash2Conversation)
 }
