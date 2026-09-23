@@ -1,36 +1,36 @@
-package replaytests
+package replaytester
 
 import (
 	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
-type HashIndex struct {
-	hash2Conversation map[HashIndexKey]map[types.ConversationID]*database.Chunk
+type hashIndex struct {
+	hash2Conversation map[hashIndexKey]map[types.ConversationID]*database.Chunk
 }
 
-type HashIndexKey struct {
+type hashIndexKey struct {
 	Slot  types.Slot
 	Peer1 types.PeerName
 	Peer2 types.PeerName
 	Hash  string
 }
 
-func NewHashIndexKey(slot types.Slot, peer1 types.PeerName, peer2 types.PeerName, hash string) HashIndexKey {
+func newHashIndexKey(slot types.Slot, peer1 types.PeerName, peer2 types.PeerName, hash string) hashIndexKey {
 	if peer1 > peer2 {
 		peer1, peer2 = peer2, peer1
 	}
 
-	return HashIndexKey{Slot: slot, Peer1: peer1, Peer2: peer2, Hash: hash}
+	return hashIndexKey{Slot: slot, Peer1: peer1, Peer2: peer2, Hash: hash}
 }
 
-func NewHashIndex() HashIndex {
-	return HashIndex{
-		hash2Conversation: make(map[HashIndexKey]map[types.ConversationID]*database.Chunk),
+func newHashIndex() hashIndex {
+	return hashIndex{
+		hash2Conversation: make(map[hashIndexKey]map[types.ConversationID]*database.Chunk),
 	}
 }
 
-func (i *HashIndex) GetChunkByHash(key HashIndexKey, filter func(*database.Chunk) bool) (*database.Chunk, bool) {
+func (i *hashIndex) GetChunkByHash(key hashIndexKey, filter func(*database.Chunk) bool) (*database.Chunk, bool) {
 	chunks, ok := i.hash2Conversation[key]
 	if !ok {
 		return nil, false
@@ -45,7 +45,7 @@ func (i *HashIndex) GetChunkByHash(key HashIndexKey, filter func(*database.Chunk
 	return nil, false
 }
 
-func (i *HashIndex) DeleteChunk(key HashIndexKey, sequenceNumber types.SequenceNumber) {
+func (i *hashIndex) DeleteChunk(key hashIndexKey, sequenceNumber types.SequenceNumber) {
 	chunks, ok := i.hash2Conversation[key]
 	if !ok {
 		return
@@ -61,7 +61,7 @@ func (i *HashIndex) DeleteChunk(key HashIndexKey, sequenceNumber types.SequenceN
 	}
 }
 
-func (i *HashIndex) AddChunk(key HashIndexKey, chunk *database.Chunk) {
+func (i *hashIndex) AddChunk(key hashIndexKey, chunk *database.Chunk) {
 	chunks, ok := i.hash2Conversation[key]
 	if !ok {
 		chunks = make(map[types.ConversationID]*database.Chunk)

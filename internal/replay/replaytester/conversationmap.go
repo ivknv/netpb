@@ -1,4 +1,4 @@
-package replaytests
+package replaytester
 
 import (
 	"iter"
@@ -7,28 +7,28 @@ import (
 	"github.com/ivknv/netpb/pkg/types"
 )
 
-type ConversationMap struct {
-	conversations map[types.ConversationID]*ConversationEntry
+type conversationMap struct {
+	conversations map[types.ConversationID]*conversationEntry
 }
 
-type ConversationEntry struct {
+type conversationEntry struct {
 	Slots map[types.Slot][]*database.Chunk
 	Peer1 types.PeerName
 	Peer2 types.PeerName
 }
 
-func NewConversationMap() ConversationMap {
-	conversationMap := ConversationMap{
-		conversations: make(map[types.ConversationID]*ConversationEntry),
+func newConversationMap() conversationMap {
+	conversationMap := conversationMap{
+		conversations: make(map[types.ConversationID]*conversationEntry),
 	}
 
 	return conversationMap
 }
 
-func (m ConversationMap) AddChunk(chunk *database.Chunk) {
+func (m conversationMap) AddChunk(chunk *database.Chunk) {
 	entry, ok := m.conversations[types.ConversationID(chunk.StreamID)]
 	if !ok {
-		entry = &ConversationEntry{Slots: make(map[types.Slot][]*database.Chunk)}
+		entry = &conversationEntry{Slots: make(map[types.Slot][]*database.Chunk)}
 		entry.Peer1 = types.PeerName(chunk.Sender)
 		entry.Peer2 = types.PeerName(chunk.Receiver)
 
@@ -42,12 +42,12 @@ func (m ConversationMap) AddChunk(chunk *database.Chunk) {
 	entry.Slots[chunk.Slot] = append(entry.Slots[chunk.Slot], chunk)
 }
 
-func (m ConversationMap) ConversationCount() int {
+func (m conversationMap) ConversationCount() int {
 	return len(m.conversations)
 }
 
-func (m ConversationMap) Conversations() iter.Seq2[types.ConversationID, ConversationEntry] {
-	return func(yield func(types.ConversationID, ConversationEntry) bool) {
+func (m conversationMap) Conversations() iter.Seq2[types.ConversationID, conversationEntry] {
+	return func(yield func(types.ConversationID, conversationEntry) bool) {
 		for id, entry := range m.conversations {
 			if !yield(id, *entry) {
 				return
