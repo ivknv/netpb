@@ -422,11 +422,12 @@ func runChunkBrokerReplayTest(parentCtx context.Context, chunks []database.Chunk
 				)
 			}
 
-			if !trigger.Check(receivedChunk) {
+			if !trigger.Check(receivedChunk) || receivedChunk.PreviousHash != chunk.PreviousHash {
 				return nil, fmt.Errorf(
-					"got unexpected chunk: %+v, trigger: %+v",
+					"got unexpected chunk: %+v, trigger: %+v, expected previous hash: %v",
 					*receivedChunk,
 					trigger,
+					chunk.PreviousHash,
 				)
 			}
 
