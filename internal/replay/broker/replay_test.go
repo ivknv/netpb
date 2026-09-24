@@ -6,6 +6,7 @@ import (
 	"iter"
 	"math/rand/v2"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -156,7 +157,7 @@ func TestChunkBrokerGeneratedHalfDuplexReplay(t *testing.T) {
 	charset := "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 
 	specs := []playbookgenerator.HalfDuplexPlaybookSpec{
-		playbookgenerator.HalfDuplexPlaybookSpec{
+		{
 			ChunkSize:         16,
 			ConversationCount: 200,
 			MinMsgCount:       1,
@@ -172,7 +173,7 @@ func TestChunkBrokerGeneratedHalfDuplexReplay(t *testing.T) {
 			MaxMutations:      3,
 			Charset:           charset,
 		},
-		playbookgenerator.HalfDuplexPlaybookSpec{
+		{
 			ChunkSize:         16,
 			ConversationCount: 50,
 			MinMsgCount:       1,
@@ -188,7 +189,7 @@ func TestChunkBrokerGeneratedHalfDuplexReplay(t *testing.T) {
 			MaxMutations:      1,
 			Charset:           charset,
 		},
-		playbookgenerator.HalfDuplexPlaybookSpec{
+		{
 			ChunkSize:         16,
 			ConversationCount: 5,
 			MinMsgCount:       1,
@@ -253,7 +254,7 @@ func TestChunkBrokerGeneratedFullDuplexReplay(t *testing.T) {
 	charset := "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 
 	specs := []playbookgenerator.FullDuplexPlaybookSpec{
-		playbookgenerator.FullDuplexPlaybookSpec{
+		{
 			ChunkSize:         4,
 			ConversationCount: 50,
 			MinMsgCount:       1,
@@ -268,7 +269,7 @@ func TestChunkBrokerGeneratedFullDuplexReplay(t *testing.T) {
 			MaxMutations:      3,
 			Charset:           charset,
 		},
-		playbookgenerator.FullDuplexPlaybookSpec{
+		{
 			ChunkSize:         8,
 			ConversationCount: 20,
 			MinMsgCount:       1,
@@ -283,7 +284,7 @@ func TestChunkBrokerGeneratedFullDuplexReplay(t *testing.T) {
 			MaxMutations:      0,
 			Charset:           charset,
 		},
-		playbookgenerator.FullDuplexPlaybookSpec{
+		{
 			ChunkSize:         7,
 			ConversationCount: 20,
 			MinMsgCount:       1,
@@ -383,22 +384,13 @@ func TestChunkBrokerFullDuplexReplay(t *testing.T) {
 	}
 }
 
-func runChunkBrokerReplayTest(ctx context.Context, chunks []database.Chunk, senderRoles []types.Sender) error {
-	hooks := makeReplayTesterHooks(chunks, senderRoles)
-	return replaytester.RunReplayTest(ctx, hooks, chunks)
-}
-
-func makeReplayTesterHooks(chunks []database.Chunk, senderRoles []types.Sender) replaytester.Hooks {
+func runChunkBrokerReplayTest(parentCtx context.Context, chunks []database.Chunk, senderRoles []types.Sender) error {
 	checkStateFunc := makeCheckStateQueryFunc(chunks)
 	chunkQueryFunc := makeChunkQueryFunc(chunks, checkStateFunc)
 	convQueryFunc := makeConversationQueryFunc(chunks)
 
 	chunkBroker := NewChunkBroker(chunkQueryFunc, convQueryFunc, checkStateFunc)
 	pub := chunkBroker.Publisher()
-
-	dispatchFunc := func(ctx context.Context, chunk *database.Chunk) error {
-		return pub.SendChunk(ctx, *chunk)
-	}
 
 	setupWorkerFunc := func() (types.ConversationReplayID, replaytester.Handler) {
 		subscriber := chunkBroker.NewSubscriber()
@@ -447,10 +439,30 @@ func makeReplayTesterHooks(chunks []database.Chunk, senderRoles []types.Sender) 
 		}
 	}
 
-	return replaytester.Hooks{
-		Setup:    setupWorkerFunc,
-		Dispatch: dispatchFunc,
+	ctx, cancel := context.WithCancelCause(parentCtx)
+	wg := sync.WaitGroup{}
+
+	defer wg.Wait()
+	defer cancel(nil)
+
+	wg.Go(func() {
+		for _, chunk := range chunks {
+			err := pub.SendChunk(ctx, chunk)
+			if err != nil {
+				cancel(fmt.Errorf("SendChunk at SequenceNumber=%v: %w", chunk.SequenceNumber, err))
+				return
+			}
+		}
+	})
+
+	err := replaytester.RunReplayTest(ctx, setupWorkerFunc, chunks)
+	if err != nil {
+		cancel(err)
 	}
+
+	wg.Wait()
+
+	return context.Cause(ctx)
 }
 
 func makeChunkQueryFunc(chunks []database.Chunk, checkState CheckStateQueryFunc) ChunkQueryFunc {

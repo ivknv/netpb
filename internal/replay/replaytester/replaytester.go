@@ -10,8 +10,8 @@ import (
 	"github.com/ivknv/netpb/pkg/types"
 )
 
-// RunReplayTest runs the replay for the configured playbook. If the replay fails in any
-// way, an error is returned.
+// RunReplayTest runs the replay for the configured playbook. If the replay
+// fails in any way, an error is returned.
 //
 // This is a utility for testing playbook replay. It supports half-duplex and
 // full-duplex scenarios and works at chunk level.
@@ -26,15 +26,20 @@ import (
 // messages can arbitrarily lag behind input messages but they cannot precede
 // them.
 //
-// The actual underlying replay logic must be provided through hooks ([Hooks]).
-func RunReplayTest(ctx context.Context, hooks Hooks, chunks []database.Chunk) error {
+// The actual underlying replay logic must be provided through the setup
+// function ([SetupFunc]), which sets up a replay worker for each replayed
+// stream.
+//
+// This function accepts the playbook as a parameter but does not dispatch the
+// chunks in any way, uses them only for queries. Dispatching can be done as a
+// separate goroutine that runs alongside this function.
+func RunReplayTest(ctx context.Context, setupFunc SetupFunc, chunks []database.Chunk) error {
 	tester := replayTester{
-		chunks:          chunks,
 		conversationMap: newConversationMap(),
 		hashIndex:       newHashIndex(),
 		prevHashIndex:   newHashIndex(),
 		hashStates:      newHashStateMap(),
-		hooks:           hooks,
+		setupFunc:       setupFunc,
 	}
 
 	for i := range chunks {
@@ -71,10 +76,6 @@ func RunReplayTest(ctx context.Context, hooks Hooks, chunks []database.Chunk) er
 // use to handle the actual chunk replay.
 type SetupFunc func() (types.ConversationReplayID, Handler)
 
-// DispatchFunc is a function that is called by [RunReplayTest] for
-// dispatching a single chunk within the replay session.
-type DispatchFunc func(context.Context, *database.Chunk) error
-
 // Handler is a function that must either send or receive the provided chunk.
 // The returned result must contain information about the sent or received
 // chunk.
@@ -87,21 +88,13 @@ type HandlerResult struct {
 	Hash         string // Hash that represents the updated stream state
 }
 
-// Hooks is a set of callbacks that are used by [RunReplayTest] to
-// drive the replay.
-type Hooks struct {
-	Setup    SetupFunc    // See [SetupFunc].
-	Dispatch DispatchFunc // See [DispatchFunc].
-}
-
 type replayTester struct {
 	mutex           sync.Mutex
-	chunks          []database.Chunk
 	conversationMap conversationMap
 	hashIndex       hashIndex
 	prevHashIndex   hashIndex
 	hashStates      hashStateMap
-	hooks           Hooks
+	setupFunc       SetupFunc
 }
 
 func (tester *replayTester) run(parentCtx context.Context) error {
@@ -117,7 +110,7 @@ func (tester *replayTester) run(parentCtx context.Context) error {
 
 	for _, conv := range tester.conversationMap.Conversations() {
 		semaphore := make(chan struct{}, 1000_000)
-		replayID, handler := tester.hooks.Setup()
+		replayID, handler := tester.setupFunc()
 
 		for slot := range conv.Slots {
 			worker := replayWorker{
@@ -144,14 +137,6 @@ func (tester *replayTester) run(parentCtx context.Context) error {
 			}
 
 			wg.Go(worker.run)
-		}
-	}
-
-	for _, chunk := range tester.chunks {
-		err := tester.hooks.Dispatch(ctx, &chunk)
-		if err != nil {
-			cancel(fmt.Errorf("Dispatch at SequenceNumber=%v: %w", chunk.SequenceNumber, err))
-			return context.Cause(ctx)
 		}
 	}
 
@@ -224,13 +209,14 @@ func (w *replayWorker) run() {
 		w.tester.updateHashState(w.replayID, w.slot, result.Hash)
 
 		if result.EndOfMessage {
-			if w.workerType == replayWorkerTypeInput {
+			switch w.workerType {
+			case replayWorkerTypeInput:
 				select {
 				case w.semaphore <- struct{}{}:
 				case <-w.ctx.Done():
 					return
 				}
-			} else if w.workerType == replayWorkerTypeOutput {
+			case replayWorkerTypeOutput:
 				messageIsActive = false
 			}
 		}
