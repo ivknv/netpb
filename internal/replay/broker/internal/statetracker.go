@@ -23,7 +23,7 @@ type StateTracker struct {
 
 type internalConversationState struct {
 	Slots            map[types.Slot]*SlotState
-	PreviousSwitches map[types.ConversationID]struct{}
+	PreviousSwitches map[types.SequenceNumber]struct{}
 }
 
 func newInternalConversationState() internalConversationState {
@@ -62,12 +62,12 @@ func (t *StateTracker) GetSlotState(replayID types.ConversationReplayID, slot ty
 	return new(*slotState)
 }
 
-// CheckIfSwappedBefore returns true if replayID has previously been switched to
-// and had conversationID assigned to. If so, conversation switching must not
-// be done with provided conversationID as it may cause a loop.
+// HasSwitchedBefore returns true if replayID has previously been switched to
+// and had sequenceNumber assigned to. If so, conversation switching must not
+// be done with provided sequence number as it may cause a loop.
 func (t *StateTracker) HasSwitchedBefore(
 	replayID types.ConversationReplayID,
-	conversationID types.ConversationID,
+	sequenceNumber types.SequenceNumber,
 ) bool {
 	state, ok := t.replayStates[replayID]
 	if !ok {
@@ -78,24 +78,24 @@ func (t *StateTracker) HasSwitchedBefore(
 		return false
 	}
 
-	_, ok = state.PreviousSwitches[conversationID]
+	_, ok = state.PreviousSwitches[sequenceNumber]
 	return ok
 }
 
 // RecordSwitch records that a conversation switch has occurred that involves
-// replayID and conversationID. This method should be used to avoid conversation
+// replayID and sequenceNumber. This method should be used to avoid conversation
 // switching loops.
-func (t *StateTracker) RecordSwitch(replayID types.ConversationReplayID, conversationID types.ConversationID) {
+func (t *StateTracker) RecordSwitch(replayID types.ConversationReplayID, sequenceNumber types.SequenceNumber) {
 	state, ok := t.replayStates[replayID]
 	if !ok {
 		panic(fmt.Errorf("replayID=%v does not exist", replayID))
 	}
 
 	if state.PreviousSwitches == nil {
-		state.PreviousSwitches = make(map[types.ConversationID]struct{})
+		state.PreviousSwitches = make(map[types.SequenceNumber]struct{})
 	}
 
-	state.PreviousSwitches[conversationID] = struct{}{}
+	state.PreviousSwitches[sequenceNumber] = struct{}{}
 }
 
 // TotalSubscriptionCount returns the total number of active subscriptions.

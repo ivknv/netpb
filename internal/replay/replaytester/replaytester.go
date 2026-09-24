@@ -80,17 +80,6 @@ type DispatchFunc func(context.Context, *database.Chunk) error
 // chunk.
 type Handler func(context.Context, *database.Chunk) (*HandlerResult, error)
 
-// ValidateStateFunc is a function that must return the sequence number of a
-// chunk that matches the specified current conversation state and and a new
-// stream hash for the specified slot. It is used to check whether a selected
-// chunk is a valid continuation for the current conversation state.
-type ValidateStateFunc func(
-	ctx context.Context,
-	states map[types.Slot]string,
-	slot types.Slot,
-	streamHash string,
-) (types.SequenceNumber, error)
-
 // HandlerResult is the result returned by [Handler].
 type HandlerResult struct {
 	EndOfMessage bool   // If true, handler encountered the end of message
@@ -101,9 +90,8 @@ type HandlerResult struct {
 // Hooks is a set of callbacks that are used by [RunReplayTest] to
 // drive the replay.
 type Hooks struct {
-	Setup         SetupFunc         // See [SetupFunc].
-	Dispatch      DispatchFunc      // See [DispatchFunc].
-	ValidateState ValidateStateFunc // See [ValidateStateFunc].
+	Setup    SetupFunc    // See [SetupFunc].
+	Dispatch DispatchFunc // See [DispatchFunc].
 }
 
 type replayTester struct {
@@ -257,39 +245,42 @@ func (w *replayWorker) pickNextChunk() (*database.Chunk, error) {
 	w.tester.mutex.Lock()
 	defer w.tester.mutex.Unlock()
 
-	currentHash := w.tester.hashStates.GetCurrentHash(w.replayID, w.slot)
-	hashIndexKey := newHashIndexKey(w.slot, w.conv.Peer1, w.conv.Peer2, currentHash)
 	states := w.tester.hashStates.GetActiveSlots(w.replayID)
 
-	visited := make(map[types.SequenceNumber]struct{})
-	filter := func(chunk *database.Chunk) bool {
-		_, ok := visited[chunk.SequenceNumber]
-		return !ok
+	filter := func(candidate *database.Chunk) bool {
+		_, ok := w.tester.hashIndex.GetChunkByHash(
+			newHashIndexKey(w.slot, w.conv.Peer1, w.conv.Peer2, candidate.HashSoFar),
+			func(c *database.Chunk) bool {
+				innerFilter := func(chunk *database.Chunk) bool {
+					return chunk.StreamID == c.StreamID
+				}
+
+				for slot, state := range states {
+					k := newHashIndexKey(slot, w.conv.Peer1, w.conv.Peer2, state)
+					_, ok := w.tester.hashIndex.GetChunkByHash(k, innerFilter)
+					if !ok {
+						return false
+					}
+				}
+
+				return true
+			},
+		)
+		return ok
 	}
 
-	for {
-		candidate, ok := w.tester.prevHashIndex.GetChunkByHash(hashIndexKey, filter)
-		if !ok {
-			return nil, fmt.Errorf(
-				"replayID %v, slot %v: no continuation for hash index key \"%+v\", states=%v",
-				w.replayID,
-				w.slot,
-				hashIndexKey,
-				states,
-			)
-		}
-
-		queryResult, err := w.tester.hooks.ValidateState(w.ctx, states, w.slot, candidate.HashSoFar)
-		if err != nil {
-			return nil, fmt.Errorf("ValidateState: %w", err)
-		}
-
-		if queryResult == 0 {
-			visited[candidate.SequenceNumber] = struct{}{}
-			continue
-		}
-
-		w.tester.prevHashIndex.DeleteChunk(hashIndexKey, candidate.SequenceNumber)
-		return candidate, nil
+	hashIndexKey := newHashIndexKey(w.slot, w.conv.Peer1, w.conv.Peer2, states[w.slot])
+	candidate, ok := w.tester.prevHashIndex.GetChunkByHash(hashIndexKey, filter)
+	if !ok {
+		return nil, fmt.Errorf(
+			"replayID %v, slot %v: no continuation for hash index key %+v, states=%v",
+			w.replayID,
+			w.slot,
+			hashIndexKey,
+			states,
+		)
 	}
+
+	w.tester.prevHashIndex.DeleteChunk(hashIndexKey, candidate.SequenceNumber)
+	return candidate, nil
 }

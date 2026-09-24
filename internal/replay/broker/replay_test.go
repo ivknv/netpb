@@ -124,6 +124,16 @@ func TestChunkBrokerHalfDuplexReplay(t *testing.T) {
 			senderRoles: []types.Sender{"peer2"},
 			chunks:      testPlaybookError5,
 		},
+		{
+			name:        "error6",
+			senderRoles: []types.Sender{"peer1"},
+			chunks:      testPlaybookError6,
+		},
+		{
+			name:        "error6_reverse",
+			senderRoles: []types.Sender{"peer2"},
+			chunks:      testPlaybookError6,
+		},
 	}
 
 	for _, test := range tests {
@@ -437,29 +447,9 @@ func makeReplayTesterHooks(chunks []database.Chunk, senderRoles []types.Sender) 
 		}
 	}
 
-	stateCheckFunc := func(
-		ctx context.Context,
-		states map[types.Slot]string,
-		slot types.Slot,
-		hash string,
-	) (types.SequenceNumber, error) {
-		trigger := SubscriptionTrigger{
-			StreamHash: hash,
-			Slot:       slot,
-		}
-
-		chunk, err := chunkQueryFunc(ctx, states, 0, trigger)
-		if chunk != nil {
-			return chunk.SequenceNumber, err
-		}
-
-		return 0, err
-	}
-
 	return replaytester.Hooks{
-		Setup:         setupWorkerFunc,
-		Dispatch:      dispatchFunc,
-		ValidateState: stateCheckFunc,
+		Setup:    setupWorkerFunc,
+		Dispatch: dispatchFunc,
 	}
 }
 
@@ -847,5 +837,28 @@ var (
 		ConversationID(1).Slot(0).From("peer1").To("peer2").Chunk("C2", true).
 		ConversationID(3).Slot(0).EndOfConversation().Chunk("", true).
 		ConversationID(1).Slot(0).EndOfConversation().Chunk("", true).
+		List()
+
+	testPlaybookError6 = common.NewChunkListBuilder().
+		ConversationID(1).Slot(0).From("peer2").To("peer1").Chunk("A", true).
+		ConversationID(2).Slot(0).From("peer2").To("peer1").Chunk("A", true).
+		ConversationID(3).Slot(0).From("peer2").To("peer1").Chunk("A", true).
+		ConversationID(4).Slot(0).From("peer2").To("peer1").Chunk("A", true).
+		ConversationID(5).Slot(0).From("peer2").To("peer1").Chunk("A", true).
+		ConversationID(1).Slot(0).From("peer1").To("peer2").Chunk("B", true).
+		ConversationID(2).Slot(0).From("peer1").To("peer2").Chunk("B", true).
+		ConversationID(3).Slot(0).From("peer1").To("peer2").Chunk("B", true).
+		ConversationID(4).Slot(0).From("peer1").To("peer2").Chunk("B", true).
+		ConversationID(5).Slot(0).From("peer2").To("peer1").Chunk("B", true).
+		ConversationID(1).Slot(0).From("peer1").To("peer2").Chunk("C1", true).
+		ConversationID(3).Slot(0).From("peer1").To("peer2").Chunk("C2", true).
+		ConversationID(5).Slot(0).From("peer1").To("peer2").Chunk("C1", true).
+		ConversationID(2).Slot(0).From("peer1").To("peer2").Chunk("C2", true).
+		ConversationID(3).Slot(0).EndOfConversation().Chunk("", true).
+		ConversationID(2).Slot(0).From("peer1").To("peer2").Chunk("C1", true).
+		ConversationID(1).Slot(0).EndOfConversation().Chunk("", true).
+		ConversationID(2).Slot(0).EndOfConversation().Chunk("", true).
+		ConversationID(4).Slot(0).EndOfConversation().Chunk("", true).
+		ConversationID(5).Slot(0).EndOfConversation().Chunk("", true).
 		List()
 )

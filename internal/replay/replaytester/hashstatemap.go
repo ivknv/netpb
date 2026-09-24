@@ -22,15 +22,6 @@ func (m *hashStateMap) UpdateSlot(replayID types.ConversationReplayID, slot type
 	replayState[slot] = currentHash
 }
 
-func (m *hashStateMap) GetCurrentHash(replayID types.ConversationReplayID, slot types.Slot) string {
-	replayState, ok := m.states[replayID]
-	if !ok {
-		return ""
-	}
-
-	return replayState[slot]
-}
-
 func (m *hashStateMap) GetActiveSlots(replayID types.ConversationReplayID) map[types.Slot]string {
 	result := make(map[types.Slot]string)
 

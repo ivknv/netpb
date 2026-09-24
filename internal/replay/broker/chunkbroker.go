@@ -260,80 +260,81 @@ func (b *ChunkBroker) sendChunkImpl(ctx context.Context, chunk database.Chunk) (
 					return false, err
 				}
 
-				if expectedChunk != nil && expectedChunk.StreamID != chunk.StreamID {
-					var otherReplayID types.ConversationReplayID
+				if expectedChunk == nil || expectedChunk.StreamID == chunk.StreamID {
+					// The "correct" chunk doesn't appear to exist, the mismatch
+					// cannot be resolved.
 
-					// We found the expected chunk, we have to update the routes accordingly
-					func() {
-						b.mutex.Lock()
-						defer b.mutex.Unlock()
+					return false, fmt.Errorf("%w: SequenceNumber=%v", ErrUndeliverable, chunk.SequenceNumber)
+				}
 
-						otherReplayID = b.router.GetReplayID(types.ConversationID(expectedChunk.StreamID))
-					}()
+				var otherReplayID types.ConversationReplayID
 
-					if otherReplayID != 0 {
-						// The expected chunk is routed to a different replay ID.
-						// We may be able to swap the routes if other replay ID
-						// is in a compatible state.
-						canSwap, err := b.checkStateFunc(
-							ctx,
-							types.ConversationID(chunk.StreamID),
-							b.getCurrentHashes(otherReplayID),
-						)
-						if err != nil {
-							return false, err
-						}
+				// We found the expected chunk, we have to update the routes accordingly
+				func() {
+					b.mutex.Lock()
+					defer b.mutex.Unlock()
 
+					otherReplayID = b.router.GetReplayID(types.ConversationID(expectedChunk.StreamID))
+				}()
+
+				if otherReplayID != 0 {
+					// The expected chunk is routed to a different replay ID.
+					// We may be able to swap the routes if other replay ID
+					// is in a compatible state.
+					canSwap, err := b.checkStateFunc(
+						ctx,
+						types.ConversationID(chunk.StreamID),
+						b.getCurrentHashes(otherReplayID),
+					)
+					if err != nil {
+						return false, err
+					}
+
+					if canSwap {
 						func() {
 							b.mutex.Lock()
 							defer b.mutex.Unlock()
 
 							// Detect possible swap loops. If there has already
-							// been a swap with this conversation ID in the
+							// been a swap with this sequence number in the
 							// past, that's a loop.
-							canSwap = canSwap &&
-								!b.stateTracker.HasSwitchedBefore(
-									otherReplayID,
-									types.ConversationID(chunk.StreamID),
-								)
+							canSwap = !b.stateTracker.HasSwitchedBefore(
+								otherReplayID,
+								chunk.SequenceNumber,
+							)
 						}()
-
-						if !canSwap {
-							minSequenceNumber = expectedChunk.SequenceNumber + 1
-							continue
-						}
-
-						func () {
-							b.mutex.Lock()
-							defer b.mutex.Unlock()
-
-							b.router.SwapRoutes(replayID, otherReplayID)
-							b.stateTracker.RecordSwitch(otherReplayID, types.ConversationID(chunk.StreamID))
-						}()
-
-						// We have to replay both conversations to let both
-						// replays catch up.
-						b.replayQueue = append(b.replayQueue, types.ConversationID(expectedChunk.StreamID))
-						b.replayQueue = append(b.replayQueue, types.ConversationID(chunk.StreamID))
-					} else {
-						// The expected chunk is not routed to any other replay,
-						// we can just take it.
-						func () {
-							b.mutex.Lock()
-							defer b.mutex.Unlock()
-
-							b.router.SetRoute(replayID, types.ConversationID(expectedChunk.StreamID))
-						}()
-
-						// We have to replay the conversation, since it was
-						// meant for some other subscriber.
-						b.replayQueue = append(b.replayQueue, types.ConversationID(chunk.StreamID))
 					}
-				} else {
-					// The "correct" chunk doesn't appear to exist, the mismatch
-					// cannot be resolved.
 
-					return false, fmt.Errorf("%w: SequenceNumber=%v", ErrUndeliverable, chunk.SequenceNumber)
+					if !canSwap {
+						minSequenceNumber = expectedChunk.SequenceNumber + 1
+						continue
+					}
+
+					func () {
+						b.mutex.Lock()
+						defer b.mutex.Unlock()
+
+						b.router.SwapRoutes(replayID, otherReplayID)
+						b.stateTracker.RecordSwitch(otherReplayID, chunk.SequenceNumber)
+					}()
+
+					// We have to replay both conversations to let both
+					// replays catch up.
+					b.replayQueue = append(b.replayQueue, types.ConversationID(expectedChunk.StreamID))
+					b.replayQueue = append(b.replayQueue, types.ConversationID(chunk.StreamID))
+				} else {
+					// The expected chunk is not routed to any other replay,
+					// we can just take it.
+					func () {
+						b.mutex.Lock()
+						defer b.mutex.Unlock()
+
+						b.router.SetRoute(replayID, types.ConversationID(expectedChunk.StreamID))
+					}()
+
+					// We have to replay the conversation, since it was
+					// meant for some other subscriber.
+					b.replayQueue = append(b.replayQueue, types.ConversationID(chunk.StreamID))
 				}
 
 				return false, nil
