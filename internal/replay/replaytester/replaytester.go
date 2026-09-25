@@ -148,17 +148,6 @@ func (tester *replayTester) run(parentCtx context.Context) error {
 	return context.Cause(ctx)
 }
 
-func (tester *replayTester) updateHashState(
-	replayID types.ConversationReplayID,
-	slot types.Slot,
-	hash string,
-) {
-	tester.mutex.Lock()
-	defer tester.mutex.Unlock()
-
-	tester.hashStates.UpdateSlot(replayID, slot, hash)
-}
-
 type replayWorkerType int
 
 var (
@@ -206,7 +195,47 @@ func (w *replayWorker) run() {
 			return
 		}
 
-		w.tester.updateHashState(w.replayID, w.slot, result.Hash)
+		ok := func() bool {
+			w.tester.mutex.Lock()
+			defer w.tester.mutex.Unlock()
+
+			// Update the current slot state
+			w.tester.hashStates.UpdateSlot(w.replayID, w.slot, result.Hash)
+
+			// Check if the new slot state combination is plausible
+			states := w.tester.hashStates.GetActiveSlots(w.replayID)
+			_, ok := w.tester.hashIndex.GetChunkByHash(
+				newHashIndexKey(w.slot, w.conv.Peer1, w.conv.Peer2, result.Hash),
+				func(c *database.Chunk) bool {
+					innerFilter := func(chunk *database.Chunk) bool {
+						return chunk.StreamID == c.StreamID
+					}
+
+					for slot, state := range states {
+						if slot == w.slot {
+							continue
+						}
+
+						k := newHashIndexKey(slot, w.conv.Peer1, w.conv.Peer2, state)
+						_, ok := w.tester.hashIndex.GetChunkByHash(k, innerFilter)
+						if !ok {
+							return false
+						}
+					}
+
+					return true
+				},
+			)
+
+			if !ok {
+				w.cancel(fmt.Errorf("replayID=%v: invalid state %v", w.replayID, states))
+			}
+
+			return ok
+		}()
+		if !ok {
+			return
+		}
 
 		if result.EndOfMessage {
 			switch w.workerType {
