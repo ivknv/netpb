@@ -1,6 +1,11 @@
 package replaytester
 
-import "github.com/ivknv/netpb/pkg/types"
+import (
+	"iter"
+	"maps"
+
+	"github.com/ivknv/netpb/pkg/types"
+)
 
 type hashStateMap struct {
 	states map[types.ConversationReplayID]map[types.Slot]string
@@ -39,4 +44,14 @@ func (m *hashStateMap) GetActiveSlots(replayID types.ConversationReplayID) map[t
 	}
 
 	return result
+}
+
+func (m *hashStateMap) Iterate() iter.Seq2[types.ConversationReplayID, map[types.Slot]string] {
+	return func(yield func(types.ConversationReplayID, map[types.Slot]string) bool) {
+		for id, slotState := range m.states {
+			if !yield(id, maps.Clone(slotState)) {
+				return
+			}
+		}
+	}
 }

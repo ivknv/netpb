@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"sync"
 
 	"github.com/ivknv/netpb/pkg/database"
@@ -143,6 +144,38 @@ func (tester *replayTester) run(parentCtx context.Context) error {
 	wg.Wait()
 	if tester.prevHashIndex.Len() != 0 {
 		cancel(errors.New("invalid state after replay, not all chunks were processed"))
+		return context.Cause(ctx)
+	}
+
+	finalStates := map[types.ConversationID]map[types.Slot]string{}
+	for conversationID, conversation := range tester.conversationMap.Conversations() {
+		states := map[types.Slot]string{}
+		for slot, chunks := range conversation.Slots {
+			states[slot] = chunks[len(chunks)-1].HashSoFar
+		}
+
+		finalStates[conversationID] = states
+	}
+
+	for replayID, endStates := range tester.hashStates.Iterate() {
+		found := false
+
+		for conversationID, conversationEndStates := range finalStates {
+			if maps.Equal(endStates, conversationEndStates) {
+				found = true
+				delete(finalStates, conversationID)
+				break
+			}
+		}
+
+		if !found {
+			cancel(fmt.Errorf("invalid final state for replayID=%v: %v", replayID, endStates))
+			return context.Cause(ctx)
+		}
+	}
+
+	if len(finalStates) != 0 {
+		cancel(fmt.Errorf("not all expected conversations were reproduced during replay: %v", finalStates))
 	}
 
 	return context.Cause(ctx)
