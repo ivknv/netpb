@@ -71,11 +71,19 @@ func RunReplayTest(ctx context.Context, setupFunc SetupFunc, chunks []database.C
 	return tester.run(ctx)
 }
 
-// SetupFunc is a function that is called by [RunReplayTest] for setting
-// up a new replay worker that is started per stream. This function should
-// assign a conversation replay ID and provide a function that the worker will
-// use to handle the actual chunk replay.
-type SetupFunc func() (types.ConversationReplayID, Handler)
+// SetupFunc is a function that is called by [RunReplayTest] for setting up a
+// new replay worker that is started per stream. This function should assign a
+// conversation replay ID and provide a function that the worker will use to
+// handle the actual chunk replay.
+//
+// If the setup function fails with an error, the replay will be aborted.
+type SetupFunc func(context.Context) (*SetupResult, error)
+
+// SetupResult is the return value of [SetupFunc], when successful.
+type SetupResult struct {
+	ReplayID types.ConversationReplayID // Conversation replay ID that was assigned by the setup function
+	Handler  Handler                    // Chunk handler for the stream replay worker
+}
 
 // Handler is a function that must either send or receive the provided chunk.
 // The returned result must contain information about the sent or received
@@ -111,15 +119,19 @@ func (tester *replayTester) run(parentCtx context.Context) error {
 
 	for _, conv := range tester.conversationMap.Conversations() {
 		semaphore := make(chan struct{}, 1000_000)
-		replayID, handler := tester.setupFunc()
+		result, err := tester.setupFunc(ctx)
+		if err != nil {
+			cancel(fmt.Errorf("setup function failed: %w", err))
+			return context.Cause(ctx)
+		}
 
 		for slot := range conv.Slots {
 			worker := replayWorker{
 				tester:    tester,
 				ctx:       ctx,
 				cancel:    cancel,
-				replayID:  replayID,
-				handler:   handler,
+				replayID:  result.ReplayID,
+				handler:   result.Handler,
 				slot:      slot,
 				conv:      conv,
 				semaphore: semaphore,

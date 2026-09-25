@@ -392,10 +392,10 @@ func runChunkBrokerReplayTest(parentCtx context.Context, chunks []database.Chunk
 	chunkBroker := NewChunkBroker(chunkQueryFunc, convQueryFunc, checkStateFunc)
 	pub := chunkBroker.Publisher()
 
-	setupWorkerFunc := func() (types.ConversationReplayID, replaytester.Handler) {
+	setupWorkerFunc := func(ctx context.Context) (*replaytester.SetupResult, error) {
 		subscriber := chunkBroker.NewSubscriber()
 
-		return subscriber.ReplayID(), func(ctx context.Context, chunk *database.Chunk) (*replaytester.HandlerResult, error) {
+		handler := func(ctx context.Context, chunk *database.Chunk) (*replaytester.HandlerResult, error) {
 			trigger := SubscriptionTrigger{
 				Slot:        chunk.Slot,
 				Sender:      chunk.Sender,
@@ -438,6 +438,11 @@ func runChunkBrokerReplayTest(parentCtx context.Context, chunks []database.Chunk
 				Hash:         receivedChunk.HashSoFar,
 			}, nil
 		}
+
+		return &replaytester.SetupResult{
+			ReplayID: subscriber.ReplayID(),
+			Handler:  handler,
+		}, nil
 	}
 
 	ctx, cancel := context.WithCancelCause(parentCtx)
