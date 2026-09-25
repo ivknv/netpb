@@ -392,7 +392,7 @@ func runChunkBrokerReplayTest(parentCtx context.Context, chunks []database.Chunk
 	chunkBroker := NewChunkBroker(chunkQueryFunc, convQueryFunc, checkStateFunc)
 	pub := chunkBroker.Publisher()
 
-	setupWorkerFunc := func(ctx context.Context) (*replaytester.SetupResult, error) {
+	setupWorkerFunc := func(ctx context.Context, peer1 types.PeerName, peer2 types.PeerName) (*replaytester.SetupResult, error) {
 		subscriber := chunkBroker.NewSubscriber()
 
 		handler := func(ctx context.Context, chunk *database.Chunk) (*replaytester.HandlerResult, error) {

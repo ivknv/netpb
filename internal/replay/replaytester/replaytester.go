@@ -76,8 +76,11 @@ func RunReplayTest(ctx context.Context, setupFunc SetupFunc, chunks []database.C
 // conversation replay ID and provide a function that the worker will use to
 // handle the actual chunk replay.
 //
+// The function takes the replay-wide context and peer names associated with
+// the conversation.
+//
 // If the setup function fails with an error, the replay will be aborted.
-type SetupFunc func(context.Context) (*SetupResult, error)
+type SetupFunc func(ctx context.Context, peer1 types.PeerName, peer2 types.PeerName) (*SetupResult, error)
 
 // SetupResult is the return value of [SetupFunc], when successful.
 type SetupResult struct {
@@ -119,7 +122,7 @@ func (tester *replayTester) run(parentCtx context.Context) error {
 
 	for _, conv := range tester.conversationMap.Conversations() {
 		semaphore := make(chan struct{}, 1000_000)
-		result, err := tester.setupFunc(ctx)
+		result, err := tester.setupFunc(ctx, conv.Peer1, conv.Peer2)
 		if err != nil {
 			cancel(fmt.Errorf("setup function failed: %w", err))
 			return context.Cause(ctx)
