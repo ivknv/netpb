@@ -14,14 +14,11 @@ type SubscriptionTrigger struct {
 	// Stream hash that the chunk must match (if empty, will be ignored)
 	StreamHash string
 
-	Sender   types.Sender   // Sender that the chunk must match
-	Receiver types.Receiver // Receiver that the chunk must match
+	// Sender that the chunk must match. Checked only if StreamHash is empty.
+	Sender   types.Sender
 
-	// Message number of the chunk within the stream (ignored when StreamHash is specified)
-	MsgNumber int64
-
-	// Chunk number within the message (ignored when StreamHash is specified)
-	ChunkNumber int64
+	// Receiver that the chunk must match. Checked only if StreamHash is empty.
+	Receiver types.Receiver
 }
 
 // Check runs a check on the input chunk. Returns true if subscription can
@@ -35,8 +32,5 @@ func (t SubscriptionTrigger) Check(chunk *database.Chunk) bool {
 		return t.StreamHash == chunk.HashSoFar
 	}
 
-	return t.MsgNumber == chunk.MsgNumber &&
-		t.ChunkNumber == chunk.ChunkNumber &&
-		t.Sender == chunk.Sender &&
-		t.Receiver == chunk.Receiver
+	return t.Sender == chunk.Sender && t.Receiver == chunk.Receiver
 }

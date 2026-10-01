@@ -230,7 +230,7 @@ func TestChunkBrokerPredicates(t *testing.T) {
 			[]database.Chunk{chunkB, chunkD},
 			[]SubscriptionTrigger{
 				{StreamHash: "sB", Slot: slot},
-				{Sender: "SD", Receiver: "RD", MsgNumber: 0, ChunkNumber: 1, Slot: slot},
+				{Sender: "SD", Receiver: "RD", Slot: slot},
 			},
 		},
 		{
@@ -238,7 +238,7 @@ func TestChunkBrokerPredicates(t *testing.T) {
 			[]database.Chunk{chunkA, chunkC},
 			[]SubscriptionTrigger{
 				{StreamHash: "sA", Slot: slot},
-				{Sender: "SC", Receiver: "RC", MsgNumber: 0, ChunkNumber: 1, Slot: slot},
+				{Sender: "SC", Receiver: "RC", Slot: slot},
 			},
 		},
 	}
@@ -339,7 +339,7 @@ func TestChunkBrokerSlots(t *testing.T) {
 		wg.Go(func() {
 			subscription := spec.sub.Subscribe(
 				ctx,
-				SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 0, Slot: spec.want.Slot},
+				SubscriptionTrigger{Sender: "S", Receiver: "R", Slot: spec.want.Slot},
 				0,
 			)
 			receivedChunk, err := subscription.Recv(ctx)
@@ -445,7 +445,7 @@ func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
 	wg.Go(func() {
 		subscription := subs[0].Subscribe(
 			ctx,
-			SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 0, Slot: setupChunk.Slot},
+			SubscriptionTrigger{Sender: "S", Receiver: "R", Slot: setupChunk.Slot},
 			0,
 		)
 
@@ -471,7 +471,7 @@ func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
 
 	// Subscriptions the test chunk must not match: wrong slot, wrong predicate
 	wg.Go(func() {
-		_, err := subs[1].Subscribe(ctx, SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 1, Slot: slot + 1}, 0).Recv(ctx)
+		_, err := subs[1].Subscribe(ctx, SubscriptionTrigger{Sender: "S", Receiver: "R", Slot: slot + 1}, 0).Recv(ctx)
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("expected err=%v, got %v instead", context.DeadlineExceeded, err)
 		}
@@ -550,7 +550,7 @@ func TestChunkBrokerSubscriptionLifecycle(t *testing.T) {
 	wg.Go(func() {
 		subscription := sub.Subscribe(
 			ctx,
-			SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 0, Slot: chunk.Slot},
+			SubscriptionTrigger{Sender: "S", Receiver: "R", Slot: chunk.Slot},
 			0,
 		)
 		receivedChunk, err := subscription.Recv(ctx)
@@ -614,7 +614,7 @@ func TestChunkBrokerCancellation(t *testing.T) {
 		Receiver:       "R",
 	}
 
-	trigger := SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 0, Slot: chunk.Slot}
+	trigger := SubscriptionTrigger{Sender: "S", Receiver: "R", Slot: chunk.Slot}
 
 	wg.Go(func() {
 		_, err := sub1.Subscribe(sub1Ctx, trigger, 0).Recv(sub1Ctx)

@@ -410,8 +410,6 @@ func runChunkBrokerReplayTest(parentCtx context.Context, chunks []database.Chunk
 				Slot:        chunk.Slot,
 				Sender:      chunk.Sender,
 				Receiver:    chunk.Receiver,
-				MsgNumber:   chunk.MsgNumber,
-				ChunkNumber: chunk.ChunkNumber,
 			}
 
 			if slices.Contains(senderRoles, chunk.Sender) {
@@ -521,7 +519,7 @@ func makeChunkQueryFunc(chunks []database.Chunk, checkState CheckStateQueryFunc)
 				for i := range chunks[offset:] {
 					chunk := &chunks[offset+i]
 
-					if !trigger.Check(chunk) {
+					if !trigger.Check(chunk) || chunk.PreviousHash != currentHashes[trigger.Slot] {
 						continue
 					}
 

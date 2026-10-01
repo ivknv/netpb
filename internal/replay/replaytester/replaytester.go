@@ -29,7 +29,7 @@ import (
 //
 // The actual underlying replay logic must be provided through the setup
 // function ([SetupFunc]), which sets up a replay worker for each replayed
-// stream.
+// conversation.
 //
 // This function accepts the playbook as a parameter but does not dispatch the
 // chunks in any way, uses them only for queries. Dispatching can be done as a
@@ -72,8 +72,8 @@ func RunReplayTest(ctx context.Context, setupFunc SetupFunc, chunks []database.C
 }
 
 // SetupFunc is a function that is called by [RunReplayTest] for setting up a
-// new replay worker that is started per stream. This function should assign a
-// conversation replay ID and provide a function that the worker will use to
+// new group of replay workers for a conversation. This function should assign
+// a conversation replay ID and provide a function that the worker will use to
 // handle the actual chunk replay.
 //
 // The function takes the replay-wide context and peer names associated with
