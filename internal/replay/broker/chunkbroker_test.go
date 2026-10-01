@@ -56,7 +56,7 @@ func TestChunkBrokerSendAfterRecv(t *testing.T) {
 				SubscriptionTrigger{StreamHash: want.HashSoFar, Slot: want.Slot},
 				0,
 			)
-			receivedChunk, err := subscription.Recv()
+			receivedChunk, err := subscription.Recv(ctx)
 
 			if err != nil {
 				t.Errorf("RecvChunk failed: %v", err)
@@ -67,7 +67,10 @@ func TestChunkBrokerSendAfterRecv(t *testing.T) {
 				return
 			}
 
-			subscription.Accept()
+			if err := subscription.Accept(ctx); err != nil {
+				t.Errorf("subscription.Accept(): %v", err)
+				return
+			}
 		}
 	})
 
@@ -128,7 +131,7 @@ func TestChunkBrokerSendBeforeRecv(t *testing.T) {
 		SubscriptionTrigger{StreamHash: chunk.HashSoFar, Slot: chunk.Slot},
 		0,
 	)
-	receivedChunk, err := subscription.Recv()
+	receivedChunk, err := subscription.Recv(ctx)
 
 	if err != nil {
 		t.Fatalf("RecvChunk failed: %v", err)
@@ -137,7 +140,9 @@ func TestChunkBrokerSendBeforeRecv(t *testing.T) {
 		t.Fatalf("received chunk mismatch: got %+v, want %+v", receivedChunk, chunk)
 	}
 
-	subscription.Accept()
+	if err := subscription.Accept(ctx); err != nil {
+		t.Fatalf("subscription.Accept(): %v", err)
+	}
 
 	wg.Wait()
 
@@ -245,7 +250,7 @@ func TestChunkBrokerPredicates(t *testing.T) {
 				trigger := spec.triggers[j]
 
 				subscription := spec.sub.Subscribe(ctx, trigger, 0)
-				receivedChunk, err := subscription.Recv()
+				receivedChunk, err := subscription.Recv(ctx)
 				if err != nil {
 					t.Errorf("RecvChunk failed (%v, %v): %v", i, j, err)
 					return
@@ -255,7 +260,10 @@ func TestChunkBrokerPredicates(t *testing.T) {
 					return
 				}
 
-				subscription.Accept()
+				if err := subscription.Accept(ctx); err != nil {
+					t.Errorf("subscription.Accept(): %v", err)
+					return
+				}
 			}
 		})
 
@@ -334,7 +342,7 @@ func TestChunkBrokerSlots(t *testing.T) {
 				SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 0, Slot: spec.want.Slot},
 				0,
 			)
-			receivedChunk, err := subscription.Recv()
+			receivedChunk, err := subscription.Recv(ctx)
 			if err != nil {
 				t.Errorf("RecvChunk failed: %v", err)
 				return
@@ -344,7 +352,10 @@ func TestChunkBrokerSlots(t *testing.T) {
 				return
 			}
 
-			subscription.Accept()
+			if err := subscription.Accept(ctx); err != nil {
+				t.Errorf("subscription.Accept(): %v", err)
+				return
+			}
 		})
 	}
 
@@ -438,7 +449,7 @@ func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
 			0,
 		)
 
-		receivedChunk, err := subscription.Recv()
+		receivedChunk, err := subscription.Recv(ctx)
 		if err != nil {
 			t.Errorf("RecvChunk failed: %v", err)
 			return
@@ -448,7 +459,10 @@ func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
 			return
 		}
 
-		subscription.Accept()
+		if err := subscription.Accept(ctx); err != nil {
+			t.Errorf("subscription.Accept(): %v", err)
+			return
+		}
 	})
 
 	if err := pub.SendChunk(ctx, setupChunk); err != nil {
@@ -457,13 +471,13 @@ func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
 
 	// Subscriptions the test chunk must not match: wrong slot, wrong predicate
 	wg.Go(func() {
-		_, err := subs[1].Subscribe(ctx, SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 1, Slot: slot + 1}, 0).Recv()
+		_, err := subs[1].Subscribe(ctx, SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 1, Slot: slot + 1}, 0).Recv(ctx)
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("expected err=%v, got %v instead", context.DeadlineExceeded, err)
 		}
 	})
 	wg.Go(func() {
-		_, err := subs[2].Subscribe(ctx, SubscriptionTrigger{StreamHash: "wrong", Slot: slot}, 0).Recv()
+		_, err := subs[2].Subscribe(ctx, SubscriptionTrigger{StreamHash: "wrong", Slot: slot}, 0).Recv(ctx)
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("expected err=%v, got %v instead", context.DeadlineExceeded, err)
 		}
@@ -539,7 +553,7 @@ func TestChunkBrokerSubscriptionLifecycle(t *testing.T) {
 			SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 0, Slot: chunk.Slot},
 			0,
 		)
-		receivedChunk, err := subscription.Recv()
+		receivedChunk, err := subscription.Recv(ctx)
 		if err != nil {
 			t.Errorf("RecvChunk failed: %v", err)
 			return
@@ -549,7 +563,10 @@ func TestChunkBrokerSubscriptionLifecycle(t *testing.T) {
 			return
 		}
 
-		subscription.Accept()
+		if err := subscription.Accept(ctx); err != nil {
+			t.Errorf("subscription.Accept(): %v", err)
+			return
+		}
 	})
 
 	for broker.TotalSubscriptions() < 1 {
@@ -600,7 +617,7 @@ func TestChunkBrokerCancellation(t *testing.T) {
 	trigger := SubscriptionTrigger{Sender: "S", Receiver: "R", MsgNumber: 0, ChunkNumber: 0, Slot: chunk.Slot}
 
 	wg.Go(func() {
-		_, err := sub1.Subscribe(sub1Ctx, trigger, 0).Recv()
+		_, err := sub1.Subscribe(sub1Ctx, trigger, 0).Recv(sub1Ctx)
 		if !errors.Is(err, context.Canceled) {
 			t.Errorf("RecvChunk: expected err=context.Canceled, got %v instead", err)
 		}
@@ -608,7 +625,7 @@ func TestChunkBrokerCancellation(t *testing.T) {
 
 	wg.Go(func() {
 		subscription := sub2.Subscribe(ctx, trigger, 0)
-		receivedChunk, err := subscription.Recv()
+		receivedChunk, err := subscription.Recv(ctx)
 		if err != nil {
 			t.Errorf("RecvChunk: %v", err)
 			return
@@ -619,7 +636,10 @@ func TestChunkBrokerCancellation(t *testing.T) {
 			return
 		}
 
-		subscription.Accept()
+		if err := subscription.Accept(ctx); err != nil {
+			t.Errorf("subscription.Accept(): %v", err)
+			return
+		}
 	})
 
 	for broker.TotalSubscriptions() < 2 {
@@ -706,7 +726,7 @@ func TestChunkBrokerIdempotent(t *testing.T) {
 				},
 				0,
 			)
-			receivedChunk, err := subscription.Recv()
+			receivedChunk, err := subscription.Recv(ctx)
 			if err != nil {
 				t.Errorf("RecvChunk: %v", err)
 				return
@@ -717,7 +737,10 @@ func TestChunkBrokerIdempotent(t *testing.T) {
 				return
 			}
 
-			subscription.Accept()
+			if err := subscription.Accept(ctx); err != nil {
+				t.Errorf("subscription.Accept(): %v", err)
+				return
+			}
 		}
 	})
 

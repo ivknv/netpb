@@ -215,7 +215,7 @@ func (t *StateTracker) FindSubscription(chunk *database.Chunk) (types.Conversati
 	if !ok {
 		return 0, nil
 	}
-	for replayID, _ := range subsWithoutRoutes {
+	for replayID := range subsWithoutRoutes {
 		slotState := t.getSlotStateDirect(replayID, chunk.Slot)
 		if slotState == nil || slotState.Subscription == nil {
 			continue

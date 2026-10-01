@@ -12,6 +12,7 @@ type InternalSubscription struct {
 	chunkChannel  chan database.Chunk
 	acceptChannel chan struct{}
 	cancelChannel chan struct{}
+	ackChannel    chan struct{}
 	once          sync.Once
 }
 
@@ -22,6 +23,7 @@ func NewInternalSubscription(trigger SubscriptionTrigger) *InternalSubscription 
 		chunkChannel:  make(chan database.Chunk),
 		acceptChannel: make(chan struct{}),
 		cancelChannel: make(chan struct{}),
+		ackChannel:    make(chan struct{}),
 	}
 }
 
@@ -43,9 +45,9 @@ func (s *InternalSubscription) AcceptChannel() <-chan struct{} {
 }
 
 // Accept closes the accept channel, this notifies the broker that the chunk has
-// been accepted. This method should not be called more than once.
+// been accepted.
 func (s *InternalSubscription) Accept() {
-	close(s.acceptChannel)
+	s.once.Do(func() { close(s.acceptChannel) })
 }
 
 // CancelChannel returns the channel that is used to detect when the
@@ -54,15 +56,22 @@ func (s *InternalSubscription) CancelChannel() <-chan struct{} {
 	return s.cancelChannel
 }
 
+// AckChannel returns the channel that is used to detect when the subscription
+// has been successfully closed.
+func (s *InternalSubscription) AckChannel() <-chan struct{} {
+	return s.ackChannel
+}
+
+// Ack closes the ack channel, this notifies the subscriber that the
+// subscription has been successfully closed. This method should not be called
+// more than once.
+func (s *InternalSubscription) Ack() {
+	close(s.ackChannel)
+}
+
 // Cancel cancels the subscription.
 func (s *InternalSubscription) Cancel() {
-	s.once.Do(func() {
-		select {
-		case <-s.AcceptChannel():
-		default:
-			close(s.cancelChannel)
-		}
-	})
+	s.once.Do(func() { close(s.cancelChannel) })
 }
 
 // IsActive returns true if the subscription is currently active, false otherwise.

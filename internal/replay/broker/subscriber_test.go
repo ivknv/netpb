@@ -72,7 +72,7 @@ func TestSubscriberHedgeDelayWorks(t *testing.T) {
 			SubscriptionTrigger{StreamHash: "s1", Slot: chunk.Slot},
 			time.Second,
 		)
-		receivedChunk, err := subscription.Recv()
+		receivedChunk, err := subscription.Recv(ctx)
 		if err != nil {
 			t.Errorf("RecvChunk: %v", err)
 			return
@@ -83,7 +83,11 @@ func TestSubscriberHedgeDelayWorks(t *testing.T) {
 			return
 		}
 
-		subscription.Accept()
+		err = subscription.Accept(ctx)
+		if err != nil {
+			t.Errorf("subscription.Accept(): %v", err)
+			return
+		}
 	})
 
 	// Give the query a chance to fire and fail if it doesn't delay properly
@@ -151,7 +155,7 @@ func TestSubscriberHedgeWorks(t *testing.T) {
 		)
 
 		// Should fail immediately
-		_, err := subscription.Recv()
+		_, err := subscription.Recv(ctx)
 
 		if !errors.Is(err, ErrUndeliverable) {
 			t.Errorf("RecvChunk: expected err=%v, got %v instead", ErrUndeliverable, err)
@@ -170,7 +174,7 @@ func TestSubscriberHedgeWorks(t *testing.T) {
 		)
 
 		// Should succeed immediately
-		receivedChunk, err := subscription.Recv()
+		receivedChunk, err := subscription.Recv(ctx)
 
 		if err != nil {
 			t.Errorf("RecvChunk: %v", err)
@@ -182,7 +186,11 @@ func TestSubscriberHedgeWorks(t *testing.T) {
 			return
 		}
 
-		subscription.Accept()
+		err = subscription.Accept(ctx)
+		if err != nil {
+			t.Errorf("subscription.Accept(): %v", err)
+			return
+		}
 	})
 
 	activeCount.Add(1)
@@ -194,7 +202,7 @@ func TestSubscriberHedgeWorks(t *testing.T) {
 			ctx,
 			SubscriptionTrigger{StreamHash: "s3", Slot: chunk.Slot},
 			0,
-		).Recv()
+		).Recv(ctx)
 
 		if !errors.Is(err, errHedgeTest) {
 			t.Errorf("RecvChunk: expected err=%v, got %v instead", errHedgeTest, err)
@@ -262,7 +270,7 @@ func TestSubscriberRequeriesOnExpiration(t *testing.T) {
 			10*time.Millisecond,
 		)
 
-		receivedChunk, err := subscription.Recv()
+		receivedChunk, err := subscription.Recv(ctx)
 		if err != nil {
 			t.Errorf("RecvChunk: %v", err)
 			return
@@ -272,7 +280,11 @@ func TestSubscriberRequeriesOnExpiration(t *testing.T) {
 			return
 		}
 
-		subscription.Accept()
+		err = subscription.Accept(ctx)
+		if err != nil {
+			t.Errorf("subscription.Accept(): %v", err)
+			return
+		}
 	})
 
 	for broker.HedgeHelper().TotalSubscriptions() < 1 {

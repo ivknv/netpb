@@ -399,6 +399,9 @@ func (b *ChunkBroker) closeSubscription(
 		b.router.DeleteRoute(replayID)
 		delete(b.conversationStates, types.ConversationID(chunk.StreamID))
 	}
+
+	// Let the subscriber know that the subscription has been closed
+	sub.Ack()
 }
 
 func (b *ChunkBroker) cancelSubscription(
@@ -487,6 +490,18 @@ func (b *ChunkBroker) getCurrentHashes(replayID types.ConversationReplayID) map[
 	}
 
 	return hashes
+}
+
+func (b *ChunkBroker) getCurrentHash(replayID types.ConversationReplayID, slot types.Slot) string {
+	b.mutex.Lock()
+	defer b.mutex.Unlock()
+
+	slotState := b.stateTracker.GetSlotState(replayID, slot)
+	if slotState != nil {
+		return slotState.CurrentHash
+	}
+
+	return ""
 }
 
 func (b *ChunkBroker) getLastSentSequenceNumber(conversationID types.ConversationID) types.SequenceNumber {

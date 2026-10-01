@@ -3,7 +3,6 @@ package broker
 import (
 	"context"
 	"fmt"
-	"maps"
 	"runtime/debug"
 	"sync"
 	"time"
@@ -44,7 +43,21 @@ func (s Subscriber) Subscribe(
 	internalCtx, cancel := context.WithCancelCause(ctx)
 	wg := sync.WaitGroup{}
 
-	if s.broker.queryFunc != nil {
+	currentHash := s.broker.getCurrentHash(s.replayID, trigger.Slot)
+
+	// In practice, only need to check for chunk's existence in two cases:
+	// 1) This is the first chunk in the stream.
+	// 2) Trigger is hash-based - chunk with this content might not exist, we
+	//  may be able detect that early. False positives are still possible
+	//  in rare cases, but even in that case, the mismatch will still
+	//  materialize as an error when it actually happens, this will not result
+	//  in an indefinite hang.
+	//
+	// In other cases we know for sure that some matching chunk definitely
+	// exists at some point.
+	needQuery := s.broker.queryFunc != nil && (currentHash == "" || trigger.StreamHash != "")
+
+	if needQuery {
 		wg.Go(func() {
 			defer func() {
 				if err := recover(); err != nil {
@@ -57,6 +70,11 @@ func (s Subscriber) Subscribe(
 
 			hedgeHelper := s.broker.hedgeHelper
 
+			// We ignore current hash states of the other slots to avoid false
+			// negatives that can occur due to conversation switching. False
+			// positives are tolerable, but false negatives are not.
+			state := map[types.Slot]string{trigger.Slot: currentHash}
+
 			for {
 				select {
 				case <-internalCtx.Done():
@@ -64,32 +82,41 @@ func (s Subscriber) Subscribe(
 				case <-timer.C:
 				}
 
-				oldState := s.CurrentHashes()
+				// We limit the pool of plausible candidate chunks based on the
+				// minimum sequence number - if the chunk's sequence number is
+				// less that the last delivered one (which grows monotonically),
+				// it won't be delivered again (unless it's a repeat due to
+				// conversation switching, but there must be an equivalent chunk
+				// ahead anyway for that, so this works out).
 				minSequenceNumber := hedgeHelper.LastSequenceNumber() + 1
-				chunk, err := s.broker.queryFunc(internalCtx, oldState, minSequenceNumber, trigger)
+				candidateChunk, err := s.broker.queryFunc(internalCtx, state, minSequenceNumber, trigger)
 
 				if err != nil {
 					cancel(fmt.Errorf("%w: %w", errHedgeFailed, err))
 					return
-				} else if chunk == nil {
-					cancel(fmt.Errorf("%w (replayID: %v, trigger: %+v, states: %v, minSequenceNumber: %v)", ErrUndeliverable, s.ReplayID(), trigger, oldState, minSequenceNumber))
+				} else if candidateChunk == nil {
+					cancel(fmt.Errorf("%w (replayID: %v, trigger: %+v, state: %v, minSequenceNumber: %v)", ErrUndeliverable, s.ReplayID(), trigger, state, minSequenceNumber))
 					return
 				}
 
-				// Re-run the query if the previous result expires
-				func() {
-					expirationCh := hedgeHelper.Subscribe(chunk.SequenceNumber, s.ReplayID())
-					defer hedgeHelper.Unsubscribe(chunk.SequenceNumber, s.ReplayID())
+				// Re-run the query if the previous result expires.
+				// It expires if the candidate chunk gets delivered.
+				ok := func() bool {
+					expirationCh := hedgeHelper.Subscribe(candidateChunk.SequenceNumber, s.ReplayID())
+					defer hedgeHelper.Unsubscribe(candidateChunk.SequenceNumber, s.ReplayID())
 
-					newState := s.CurrentHashes()
-					if maps.Equal(oldState, newState) {
-						select {
-						case <-expirationCh:
-						case <-internalCtx.Done():
-						}
+					select {
+					case <-expirationCh:
+						return true
+					case <-internalCtx.Done():
+						return false
 					}
 				}()
+				if !ok {
+					return
+				}
 
+				// Delay repeat queries to avoid bombarding the database
 				timer.Reset(hedgeDelay)
 			}
 		})
@@ -97,19 +124,39 @@ func (s Subscriber) Subscribe(
 
 	internalSubscription := s.broker.subscribe(s.replayID, trigger)
 	return &subscriptionImpl{
-		onRecv: func() (*database.Chunk, error) {
-			defer wg.Wait()
-			defer cancel(errHedgeCanceled)
-
+		onRecv: func(ctx context.Context) (*database.Chunk, error) {
 			select {
 			case chunk := <-internalSubscription.ChunkChannel():
+				defer wg.Wait()
+				defer cancel(errHedgeCanceled)
+
 				return &chunk, nil
 			case <-internalCtx.Done():
+				defer wg.Wait()
+				defer cancel(errHedgeCanceled)
+
 				s.broker.cancelSubscription(s.replayID, trigger.Slot, internalSubscription)
 				return nil, context.Cause(internalCtx)
+			case <-ctx.Done():
+				s.broker.cancelSubscription(s.replayID, trigger.Slot, internalSubscription)
+				return nil, context.Cause(ctx)
 			}
 		},
-		onAccept: internalSubscription.Accept,
+		onAccept: func(ctx context.Context) error {
+			internalSubscription.Accept()
+
+			// Wait for the subscription to be fully closed by the broker. If
+			// we don't wait, there could be a race condition between the chunk
+			// broker's internal state and subscriber's background query
+			// goroutine (it may get a stale version of current hashes, leading
+			// to an invalid query)
+			select {
+			case <-internalSubscription.AckChannel():
+				return nil
+			case <-ctx.Done():
+				return context.Cause(ctx)
+			}
+		},
 		onReject: func() {
 			defer wg.Wait()
 			defer cancel(errHedgeCanceled)
@@ -120,14 +167,17 @@ func (s Subscriber) Subscribe(
 }
 
 type subscriptionImpl struct {
-	onRecv   func() (*database.Chunk, error)
-	onAccept func()
+	onRecv   func(ctx context.Context) (*database.Chunk, error)
+	onAccept func(ctx context.Context) error
 	onReject func()
 }
 
-func (s *subscriptionImpl) Recv() (*database.Chunk, error) { return s.onRecv() }
-func (s *subscriptionImpl) Accept()                        { s.onAccept() }
-func (s *subscriptionImpl) Reject()                        { s.onReject() }
+func (s *subscriptionImpl) Recv(ctx context.Context) (*database.Chunk, error) {
+	return s.onRecv(ctx)
+}
+
+func (s *subscriptionImpl) Accept(ctx context.Context) error { return s.onAccept(ctx) }
+func (s *subscriptionImpl) Reject()                          { s.onReject() }
 
 // CurrentHashes returns a map of the current strem hashes that represents the
 // current state of this conversation replay. It should be noted that the hashes
