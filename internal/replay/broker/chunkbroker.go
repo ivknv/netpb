@@ -349,7 +349,7 @@ func (b *ChunkBroker) sendChunkImpl(ctx context.Context, chunk database.Chunk) (
 				select {
 				case <-sub.AcceptChannel():
 					b.closeSubscription(replayID, &chunk, sub)
-					b.hedgeHelper.OnChunkSent(&chunk, replayID)
+					b.hedgeHelper.OnChunkSent(&chunk)
 					return true, nil
 				case <-sub.CancelChannel():
 					continue

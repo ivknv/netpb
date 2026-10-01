@@ -295,7 +295,7 @@ func TestSubscriberRequeriesOnExpiration(t *testing.T) {
 		time.Sleep(1 * time.Millisecond)
 	}
 
-	broker.HedgeHelper().OnChunkSent(&chunk1, types.ConversationReplayID(999))
+	broker.HedgeHelper().OnChunkSent(&chunk1)
 
 	for range 500 {
 		if queryCalls.Load() >= 2 {
