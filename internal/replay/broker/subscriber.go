@@ -131,6 +131,11 @@ func (s Subscriber) Subscribe(
 				defer cancel(errHedgeCanceled)
 
 				return &chunk, nil
+			case <-internalSubscription.CancelChannel():
+				defer wg.Wait()
+				defer cancel(errHedgeCanceled)
+
+				return nil, fmt.Errorf("%w: subscription was canceled", ErrUndeliverable)
 			case <-internalCtx.Done():
 				defer wg.Wait()
 				defer cancel(errHedgeCanceled)

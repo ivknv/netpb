@@ -12,8 +12,8 @@ type Subscription interface {
 	// provided context was canceled. If successful, returns the received chunk.
 	// Otherwise, returns the cancellation cause.
 	//
-	// If the requested chunk cannot be delivered (e.g. it doesn't exist),
-	// returns [ErrUndeliverable].
+	// If the requested chunk cannot be delivered (e.g. it doesn't exist or the
+	// conversation ends while waiting), returns [ErrUndeliverable].
 	//
 	// If the passed context gets canceled, the method exits and returns the
 	// error cause. This context error affects only this method call. This
