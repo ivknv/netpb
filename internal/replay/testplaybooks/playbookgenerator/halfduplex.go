@@ -71,9 +71,9 @@ func GenerateHalfDuplexPlaybook(rng *rand.Rand, spec HalfDuplexPlaybookSpec) []d
 		var peer1 int
 		var peer2 int
 
-		peer1 = rng.IntN(spec.PeerCount+1) + 1
+		peer1 = rng.IntN(spec.PeerCount) + 1
 		for {
-			peer2 = rng.IntN(spec.PeerCount+1) + 1
+			peer2 = rng.IntN(spec.PeerCount) + 1
 			if peer2 != peer1 {
 				break
 			}
@@ -160,14 +160,26 @@ func GenerateHalfDuplexPlaybook(rng *rand.Rand, spec HalfDuplexPlaybookSpec) []d
 }
 
 func AddRandomMessage(rng *rand.Rand, charset string, chunkSize int, chunks []database.Chunk) []database.Chunk {
-	if len(chunks) == 0 {
+	maxChunkPos := -1
+	for i := range len(chunks) {
+		if chunks[i].EndOfStream {
+			break
+		} else {
+			maxChunkPos = i
+		}
+	}
+	if maxChunkPos < 0 {
 		return chunks
 	}
 
-	pos := rng.IntN(len(chunks))
+	pos := rng.IntN(maxChunkPos+1)
 	tmpl := chunks[pos]
 
-	buf := make([]byte, 1+rng.IntN(chunkSize))
+	for !chunks[pos].EndOfMessage {
+		pos++
+	}
+
+	buf := make([]byte, rng.IntN(chunkSize+1))
 	for i := range buf {
 		buf[i] = charset[rng.IntN(len(charset))]
 	}
@@ -180,7 +192,7 @@ func AddRandomMessage(rng *rand.Rand, charset string, chunkSize int, chunks []da
 		ChunkNumber:  0,
 		EndOfMessage: true,
 	}
-	return slices.Insert(chunks, pos, newChunk)
+	return slices.Insert(chunks, pos + 1, newChunk)
 }
 
 func SwapRandomMessageDirection(rng *rand.Rand, chunks []database.Chunk) {
@@ -210,9 +222,7 @@ func concatenateHalfDuplexStreamsRandomly(rng *rand.Rand, streams [][]database.C
 	result := []database.Chunk{}
 	remainingStreams := make([][]database.Chunk, len(streams))
 
-	for i, stream := range streams {
-		remainingStreams[i] = stream
-	}
+	copy(remainingStreams, streams)
 
 	for len(remainingStreams) != 0 {
 		n := rng.IntN(len(remainingStreams))

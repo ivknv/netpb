@@ -300,36 +300,55 @@ var (
 		List()
 
 	TestPlaybookError7 = common.NewChunkListBuilder().
-		ConversationID(1).Slot(1).From("peer1/1").To("peer1/2").
-		ConversationID(1).Slot(2).From("peer1/2").To("peer1/1").
 		ConversationID(2).Slot(1).From("peer1/1").To("peer1/2").
 		ConversationID(2).Slot(2).From("peer1/2").To("peer1/1").
 		ConversationID(3).Slot(1).From("peer1/1").To("peer1/2").
 		ConversationID(3).Slot(2).From("peer1/2").To("peer1/1").
+		ConversationID(1).Slot(1).From("peer1/1").To("peer1/2").
+		ConversationID(1).Slot(2).From("peer1/2").To("peer1/1").
+
+		ConversationID(1).Slot(1).Chunk("A", true).
+		ConversationID(1).Slot(2).Chunk("A", true).
+
+		ConversationID(2).Slot(1).Chunk("A", true).
+		ConversationID(2).Slot(1).Chunk("B", true).
+		ConversationID(2).Slot(2).Chunk("A", true).
+		ConversationID(2).Slot(2).Chunk("B", true).
+		ConversationID(2).Slot(1).Chunk("C", true).
+
+		ConversationID(1).Slot(1).Chunk("B", true).
+
+		ConversationID(2).Slot(2).Chunk("C", true).
+		ConversationID(1).Slot(2).Chunk("B", true).
 
 		ConversationID(3).Slot(1).Chunk("A", true).
 		ConversationID(3).Slot(2).Chunk("A", true).
 
-		ConversationID(1).Slot(1).Chunk("A", true).
-		ConversationID(1).Slot(1).Chunk("B", true).
-		ConversationID(1).Slot(2).Chunk("A", true).
-		ConversationID(1).Slot(2).Chunk("B", true).
-		ConversationID(1).Slot(1).Chunk("C", true).
-
-		ConversationID(3).Slot(1).Chunk("B", true).
-
-		ConversationID(1).Slot(2).Chunk("C", true).
-		ConversationID(3).Slot(2).Chunk("B", true).
-
-		ConversationID(2).Slot(1).Chunk("A", true).
-		ConversationID(2).Slot(2).Chunk("A", true).
-
-		ConversationID(1).Slot(1).EndOfStream().Chunk("", true).
-		ConversationID(1).Slot(2).EndOfConversation().Chunk("", true).
 		ConversationID(2).Slot(1).EndOfStream().Chunk("", true).
 		ConversationID(2).Slot(2).EndOfConversation().Chunk("", true).
 		ConversationID(3).Slot(1).EndOfStream().Chunk("", true).
 		ConversationID(3).Slot(2).EndOfConversation().Chunk("", true).
+		ConversationID(1).Slot(1).EndOfStream().Chunk("", true).
+		ConversationID(1).Slot(2).EndOfConversation().Chunk("", true).
+		List()
+
+	TestMultiPeerPlaybook = common.NewChunkListBuilder().
+		ConversationID(1).
+			Slot(0).
+				From("peer1").To("peer2").Chunk("A", true).
+				From("peer2").To("peer1").Chunk("A", true).EndOfConversation().Chunk("", true).
+		ConversationID(2).
+			Slot(0).
+				From("peer3").To("peer4").Chunk("B", true).
+				From("peer4").To("peer3").Chunk("B", true).EndOfConversation().Chunk("", true).
+		ConversationID(3).
+			Slot(0).
+				From("peer2").To("peer4").Chunk("C", true).
+				From("peer4").To("peer2").Chunk("C", true).EndOfConversation().Chunk("", true).
+		ConversationID(4).
+			Slot(0).
+				From("peer1").To("peer3").Chunk("D", true).
+				From("peer3").To("peer1").Chunk("D", true).EndOfConversation().Chunk("", true).
 		List()
 
 	HalfDuplexPlaybooks = [][]database.Chunk{
@@ -344,6 +363,7 @@ var (
 		TestPlaybookError4,
 		TestPlaybookError5,
 		TestPlaybookError6,
+		TestMultiPeerPlaybook,
 	}
 
 	FullDuplexPlaybooks = [][]database.Chunk{TestPlaybook4, MultiSlotTestPlaybook, TestPlaybookError7}

@@ -135,6 +135,16 @@ func TestChunkBrokerHalfDuplexReplay(t *testing.T) {
 			senderRoles: []types.Sender{"peer2"},
 			chunks:      testplaybooks.TestPlaybookError6,
 		},
+		{
+			name:        "multi_peer",
+			senderRoles: []types.Sender{"peer1", "peer3"},
+			chunks:      testplaybooks.TestMultiPeerPlaybook,
+		},
+		{
+			name:        "multi_peer_reverse",
+			senderRoles: []types.Sender{"peer2", "peer4"},
+			chunks:      testplaybooks.TestMultiPeerPlaybook,
+		},
 	}
 
 	for _, test := range tests {
@@ -216,7 +226,7 @@ func TestChunkBrokerGeneratedHalfDuplexReplay(t *testing.T) {
 			t.Run(fmt.Sprintf("%d_batch_%d", i+1, batchIndex+1), func(t *testing.T) {
 				for seedIndex := range batchSize {
 					seed := [2]uint64{}
-					seed[0] = uint64(batchIndex*50 + seedIndex)
+					seed[0] = uint64(batchIndex*batchSize + seedIndex)
 					seed[1] = seed[0] + 1
 
 					t.Run(fmt.Sprintf("seed_%d_%d", seed[0], seed[1]), func(t *testing.T) {
@@ -310,7 +320,7 @@ func TestChunkBrokerGeneratedFullDuplexReplay(t *testing.T) {
 			t.Run(fmt.Sprintf("%d_batch_%d", i+1, batchIndex+1), func(t *testing.T) {
 				for seedIndex := range batchSize {
 					seed := [2]uint64{}
-					seed[0] = uint64(batchIndex*50 + seedIndex)
+					seed[0] = uint64(batchIndex*batchSize + seedIndex)
 					seed[1] = seed[0] + 1
 
 					t.Run(fmt.Sprintf("seed_%d_%d", seed[0], seed[1]), func(t *testing.T) {
@@ -407,9 +417,9 @@ func runChunkBrokerReplayTest(parentCtx context.Context, chunks []database.Chunk
 
 		handler := func(ctx context.Context, chunk *database.Chunk) (*replaytester.HandlerResult, error) {
 			trigger := SubscriptionTrigger{
-				Slot:        chunk.Slot,
-				Sender:      chunk.Sender,
-				Receiver:    chunk.Receiver,
+				Slot:     chunk.Slot,
+				Sender:   chunk.Sender,
+				Receiver: chunk.Receiver,
 			}
 
 			if slices.Contains(senderRoles, chunk.Sender) {

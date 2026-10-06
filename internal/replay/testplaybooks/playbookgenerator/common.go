@@ -187,8 +187,17 @@ func FinalizeChunks(chunks []database.Chunk) {
 
 	hashers := make(map[hasherKey]*common.ChunkHasher)
 
+	conversationIDsOrdered := map[types.ConversationID]int{}
+	j := 1
+
 	for i := range chunks {
 		chunk := &chunks[i]
+
+		_, ok := conversationIDsOrdered[types.ConversationID(chunk.StreamID)]
+		if !ok {
+			conversationIDsOrdered[types.ConversationID(chunk.StreamID)] = j
+			j++
+		}
 
 		k := hasherKey{
 			ConversationID: types.ConversationID(chunk.StreamID),
@@ -206,5 +215,10 @@ func FinalizeChunks(chunks []database.Chunk) {
 		chunk.SequenceNumber = types.SequenceNumber(i + 1)
 		chunk.PreviousHash = prevHash
 		chunk.HashSoFar = hasher.HexSum()
+	}
+
+	for i := range chunks {
+		chunk := &chunks[i]
+		chunk.StreamID = types.StreamID(conversationIDsOrdered[types.ConversationID(chunk.StreamID)])
 	}
 }

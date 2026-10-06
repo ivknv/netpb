@@ -176,9 +176,7 @@ func concatenateFullDuplexStreamsRandomly(rng *rand.Rand, inputSlot types.Slot, 
 	remainingStreams := make([][]database.Chunk, len(streams))
 	currentMsgNumbers := make(map[types.ConversationID]*int64)
 
-	for i, stream := range streams {
-		remainingStreams[i] = stream
-	}
+	copy(remainingStreams, streams)
 
 	for len(remainingStreams) != 0 {
 		n := rng.IntN(len(remainingStreams))
