@@ -6,12 +6,15 @@ import (
 	"time"
 )
 
-// An auxiliary type for managing stall deadlines within a replay session.
-// Stalling happens when one or more replayed streams is waiting for
-// future chunks from the database that are not available. This can happen if a
-// particular chunk is requested/sent out of order. Sometimes, this is normal
-// behavior and is only temporary, other times it could be due to a deadlock,
-// when all streams are stuck waiting for their turn that never arrives.
+// StallDeadline is an auxiliary type for managing stall deadlines within a
+// replay session. Stalling happens when one or more replayed streams is
+// waiting for future chunks from the database that are not available. This can
+// happen if a particular chunk is requested/sent out of order.
+//
+// Sometimes, this is normal behavior and is only temporary, other times it
+// could be due to a deadlock, when all streams are stuck waiting for their
+// turn that never arrives.
+//
 // Deadlocks are generally the client's fault. Setting a timeout for stalling
 // is the most robust way to detect them.
 type StallDeadline struct {
@@ -23,8 +26,9 @@ type StallDeadline struct {
 	stallers int
 }
 
-// Create a new [StallDeadline] that will call callback after the specified
-// timeout. If the timeout is 0, the timeout will never trigger.
+// NewStallDeadline creates a new [StallDeadline] that will call callback after
+// the specified timeout. If the timeout is 0, the timeout will never
+// trigger.
 func NewStallDeadline(timeout time.Duration, callback func()) *StallDeadline {
 	return &StallDeadline{
 		timeout:  timeout,
@@ -32,7 +36,7 @@ func NewStallDeadline(timeout time.Duration, callback func()) *StallDeadline {
 	}
 }
 
-// Reset the deadline timer if it's already running.
+// Heartbeat resets the deadline timer if it's already running.
 func (sd *StallDeadline) Heartbeat() {
 	sd.mutex.Lock()
 	defer sd.mutex.Unlock()
@@ -42,8 +46,8 @@ func (sd *StallDeadline) Heartbeat() {
 	}
 }
 
-// Stop the deadline timer if it's running. The object should not be used after
-// this method is called.
+// Stop stops the deadline timer if it's running. The object should not be used
+// after this method is called.
 func (sd *StallDeadline) Stop() {
 	sd.mutex.Lock()
 	defer sd.mutex.Unlock()
@@ -54,7 +58,7 @@ func (sd *StallDeadline) Stop() {
 	}
 }
 
-// Signal that there is a stalling process. This increments the number of
+// Stall signals that there is a stalling process. This increments the number of
 // stallers and starts the deadline if it's not running already.
 func (sd *StallDeadline) Stall() {
 	sd.mutex.Lock()
@@ -73,9 +77,9 @@ func (sd *StallDeadline) Stall() {
 	}
 }
 
-// Signal that a previously stalling process is no longer stalling. This
-// decrements the number of stallers and stops the deadline if there are no
-// more stalling processes.
+// Unstall signals that a previously stalling process is no longer stalling.
+// This decrements the number of stallers and stops the deadline if there are
+// no more stalling processes.
 func (sd *StallDeadline) Unstall() {
 	sd.mutex.Lock()
 	defer sd.mutex.Unlock()
@@ -92,7 +96,7 @@ func (sd *StallDeadline) Unstall() {
 	}
 }
 
-// Returns the stall deadline timeout.
+// Timeout returns the stall timeout.
 func (sd *StallDeadline) Timeout() time.Duration {
 	return sd.timeout
 }

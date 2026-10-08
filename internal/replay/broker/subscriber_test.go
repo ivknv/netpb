@@ -207,6 +207,10 @@ func TestSubscriberHedgeWorks(t *testing.T) {
 		if !errors.Is(err, errHedgeTest) {
 			t.Errorf("RecvChunk: expected err=%v, got %v instead", errHedgeTest, err)
 		}
+
+		if !errors.Is(err, ErrHedgeFailed) {
+			t.Errorf("RecvChunk: err=%v, is not wrapped by ErrHedgeFailed", err)
+		}
 	})
 
 	// Wait until only one subscriber (sub2) is left

@@ -40,7 +40,7 @@ func (s Subscriber) Subscribe(
 	trigger SubscriptionTrigger,
 	hedgeDelay time.Duration,
 ) Subscription {
-	internalCtx, cancel := context.WithCancelCause(ctx)
+	internalCtx, cancel := context.WithCancel(ctx)
 	wg := sync.WaitGroup{}
 
 	currentHash := s.broker.getCurrentHash(s.replayID, trigger.Slot)
@@ -56,12 +56,16 @@ func (s Subscriber) Subscribe(
 	// In other cases we know for sure that some matching chunk definitely
 	// exists at some point.
 	needQuery := s.broker.queryFunc != nil && (currentHash == "" || trigger.StreamHash != "")
+	var hedgeError error
 
 	if needQuery {
 		wg.Go(func() {
 			defer func() {
 				if err := recover(); err != nil {
-					cancel(fmt.Errorf("panic: %v\n%s", err, debug.Stack()))
+					if hedgeError == nil {
+						hedgeError = fmt.Errorf("panic: %v\n%s", err, debug.Stack())
+					}
+					cancel()
 				}
 			}()
 
@@ -92,10 +96,20 @@ func (s Subscriber) Subscribe(
 				candidateChunk, err := s.broker.queryFunc(internalCtx, state, minSequenceNumber, trigger)
 
 				if err != nil {
-					cancel(fmt.Errorf("%w: %w", errHedgeFailed, err))
+					hedgeError = fmt.Errorf("%w: %w", ErrHedgeFailed, err)
+					cancel()
 					return
 				} else if candidateChunk == nil {
-					cancel(fmt.Errorf("%w (replayID: %v, trigger: %+v, state: %v, minSequenceNumber: %v)", ErrUndeliverable, s.ReplayID(), trigger, state, minSequenceNumber))
+					err := fmt.Errorf(
+						"%w (replayID: %v, trigger: %+v, state: %v, minSequenceNumber: %v)",
+						ErrUndeliverable,
+						s.ReplayID(),
+						trigger,
+						state,
+						minSequenceNumber,
+					)
+					hedgeError = err
+					cancel()
 					return
 				}
 
@@ -127,24 +141,28 @@ func (s Subscriber) Subscribe(
 		onRecv: func(ctx context.Context) (*database.Chunk, error) {
 			select {
 			case chunk := <-internalSubscription.ChunkChannel():
+				cancel()
 				defer wg.Wait()
-				defer cancel(errHedgeCanceled)
 
 				return &chunk, nil
 			case <-internalSubscription.CancelChannel():
+				cancel()
 				defer wg.Wait()
-				defer cancel(errHedgeCanceled)
 
 				return nil, fmt.Errorf("%w: subscription was canceled", ErrUndeliverable)
 			case <-internalCtx.Done():
-				defer wg.Wait()
-				defer cancel(errHedgeCanceled)
+				s.broker.cancelSubscription(s.replayID, trigger.Slot, internalSubscription)
 
-				s.broker.cancelSubscription(s.replayID, trigger.Slot, internalSubscription)
-				return nil, context.Cause(internalCtx)
+				wg.Wait()
+				if hedgeError != nil {
+					return nil, hedgeError
+				}
+
+				return nil, internalCtx.Err()
 			case <-ctx.Done():
+				defer wg.Wait()
 				s.broker.cancelSubscription(s.replayID, trigger.Slot, internalSubscription)
-				return nil, context.Cause(ctx)
+				return nil, ctx.Err()
 			}
 		},
 		onAccept: func(ctx context.Context) error {
@@ -159,12 +177,13 @@ func (s Subscriber) Subscribe(
 			case <-internalSubscription.AckChannel():
 				return nil
 			case <-ctx.Done():
-				return context.Cause(ctx)
+				return ctx.Err()
 			}
 		},
 		onReject: func() {
+			cancel()
+
 			defer wg.Wait()
-			defer cancel(errHedgeCanceled)
 
 			s.broker.cancelSubscription(s.replayID, trigger.Slot, internalSubscription)
 		},

@@ -24,7 +24,7 @@ type MessageReplayWriter struct {
 //
 // Possible error codes:
 //   - [ErrChunkMismatch] - buffered data does not match the recorded chunk.
-//   - [ErrStall] - the session stalled while advancing to the next chunk.
+//   - context errors - on context cancellation.
 //
 // Context errors may also be returned at any point.
 func (w *MessageReplayWriter) Write(buf []byte) (int, error) {
@@ -46,7 +46,7 @@ func (w *MessageReplayWriter) Write(buf []byte) (int, error) {
 //
 // Returns:
 //   - [ErrChunkMismatch] - buffered data does not match the recorded message.
-//   - [ErrStall] - the session stalled while advancing chunks.
+//   - context errors - on context cancellation.
 //
 // Database and context errors may also be returned.
 func (w *MessageReplayWriter) Close() error {
@@ -123,7 +123,7 @@ func (w *MessageReplayWriter) getNextChunk(streamHash string) error {
 
 	chunk, err := subscription.Recv(w.ctx)
 	if errors.Is(err, broker.ErrUndeliverable) {
-		return fmt.Errorf("%w: %w", ErrChunkMismatch, err)
+		return fmt.Errorf("%w: %v", ErrChunkMismatch, err)
 	} else if err != nil {
 		return err
 	}

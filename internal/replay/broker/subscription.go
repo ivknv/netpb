@@ -10,20 +10,23 @@ import (
 type Subscription interface {
 	// Recv blocks until either the chunk was received from the broker or the
 	// provided context was canceled. If successful, returns the received chunk.
-	// Otherwise, returns the cancellation cause.
+	//
+	// This method may run a background goroutine to check for chunk's existence
+	// to detect when the chunk cannot be delivered. If this background goroutine
+	// fails with an error, it will be returned wrapped as [ErrHedgeFailed].
 	//
 	// If the requested chunk cannot be delivered (e.g. it doesn't exist or the
 	// conversation ends while waiting), returns [ErrUndeliverable].
 	//
 	// If the passed context gets canceled, the method exits and returns the
-	// error cause. This context error affects only this method call. This
-	// method is safe to call multiple times.
+	// context's error. This context error affects only this method call.
+	// This method is safe to call multiple times.
 	Recv(ctx context.Context) (*database.Chunk, error)
 
 	// Accept notifies the broker that the chunk has been accepted by the
 	// subscriber and unblocks the flow of chunks. It blocks until the broker
 	// fully closes the subscription. If the passed context gets canceled early,
-	// the error cause is returned.
+	// the context's error is returned.
 	Accept(ctx context.Context) error
 
 	// Reject cancels the subscription or rejects an already received but not

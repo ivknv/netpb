@@ -305,7 +305,11 @@ func (s *replayServer) SendMessage(
 	}
 
 	handleError := func(err error) (replayapi.SendMessageResponseObject, error) {
-		session.Cancel(err)
+		if errors.Is(err, context.Canceled) && session.Context().Err() != nil {
+			err = context.Cause(session.Context())
+		} else {
+			session.Cancel(err)
+		}
 
 		if replay.IsReplayError(err) {
 			return replayapi.SendMessage409JSONResponse(convertReplayError(err)), nil
@@ -418,7 +422,11 @@ func (r *receiveMessageResponse) VisitReceiveMessageResponse(w http.ResponseWrit
 			return nil
 		}
 
-		r.session.Cancel(err)
+		if errors.Is(err, context.Canceled) && r.session.Context().Err() != nil {
+			err = context.Cause(r.session.Context())
+		} else {
+			r.session.Cancel(err)
+		}
 
 		if !wroteHeader {
 			if replay.IsReplayError(err) {
@@ -554,7 +562,9 @@ func (r *probeConversationResponse) VisitProbeConversationResponse(w http.Respon
 			return nil
 		}
 
-		if !errors.Is(err, replay.ErrChunkMismatch) {
+		if errors.Is(err, context.Canceled) && r.session.Context().Err() != nil {
+			err = context.Cause(r.session.Context())
+		} else if !errors.Is(err, replay.ErrChunkMismatch) {
 			r.session.Cancel(err)
 		}
 

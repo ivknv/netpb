@@ -353,12 +353,12 @@ func (b *ChunkBroker) sendChunkImpl(ctx context.Context, chunk database.Chunk) (
 				case <-sub.CancelChannel():
 					continue
 				case <-ctx.Done():
-					return false, context.Cause(ctx)
+					return false, ctx.Err()
 				}
 			case <-sub.CancelChannel():
 				continue
 			case <-ctx.Done():
-				return false, context.Cause(ctx)
+				return false, ctx.Err()
 			}
 		}
 
@@ -419,7 +419,7 @@ func (b *ChunkBroker) waitForSubscription(ctx context.Context) error {
 	case <-b.publisherNotification:
 		return nil
 	case <-ctx.Done():
-		return context.Cause(ctx)
+		return ctx.Err()
 	}
 }
 

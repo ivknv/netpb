@@ -31,8 +31,7 @@ type MessageReplayReader struct {
 //
 // Possible errors:
 //   - [ErrChunkMismatch] on unexpected stream direction;
-//   - [ErrStall] if the session stalls while waiting for a chunk.
-//   - May also return context errors from the session.
+//   - context errors on context cancellation.
 func (r *MessageReplayReader) Read(buf []byte) (int, error) {
 	if len(buf) == 0 {
 		return 0, nil
@@ -181,7 +180,7 @@ func (r *MessageReplayReader) getNextChunk() error {
 
 	chunk, err := subscription.Recv(r.ctx)
 	if errors.Is(err, broker.ErrUndeliverable) {
-		return fmt.Errorf("%w: %w", ErrChunkMismatch, err)
+		return fmt.Errorf("%w: %v", ErrChunkMismatch, err)
 	} else if err != nil {
 		return err
 	}
