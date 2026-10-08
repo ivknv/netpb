@@ -162,7 +162,7 @@ func OpenPlaybook(ctx context.Context, path string, defaultChunkSize int, create
 
 	db.SetMaxIdleConns(50)
 
-	err = db.Ping()
+	err = db.PingContext(ctx)
 	if err != nil {
 		_ = db.Close()
 
