@@ -2,9 +2,13 @@ package replay
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"iter"
 	"log/slog"
+	"runtime/debug"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ivknv/netpb/internal/replay/broker"
@@ -13,11 +17,9 @@ import (
 	"github.com/ivknv/netpb/pkg/types"
 )
 
-// [ReplaySession] manages the replay of a previously recorded session. It
-// opens a database and dispatches chunks to individual streams in
-// recorded sequence order.
+// [ReplaySession] manages the replay of a previously recorded playbook.
 //
-// Use [OpenReplaySession] to create a session from a database file, then
+// Use [OpenReplaySession] to create a session by loading a database file, then
 // [ReplaySession.BeginConversation] to create conversation replays. Each
 // conversation manages its own streams (organized into slots), which
 // independently replay their incoming and outgoing messages.
@@ -31,8 +33,8 @@ import (
 // completion.
 //
 // A [StallDeadline] monitors for deadlocks: if the configured
-// [ReplaySessionConfig.StallTimeout] elapses with no chunk dispatch
-// progress, the session is cancelled with [ErrStall].
+// [ReplaySessionConfig.StallTimeout] elapses with no chunk dispatch progress,
+// the session is cancelled with [ErrStall].
 //
 // [ReplaySession] is safe for concurrent use.
 type ReplaySession struct {
@@ -44,8 +46,12 @@ type ReplaySession struct {
 
 	conversationReplays map[types.ConversationReplayID]*ConversationReplay
 	broker              *broker.ChunkBroker
+	publisher           broker.Publisher
+	stallDeadline       *stalldeadline.StallDeadline
 
-	dispatcher *replayDispatcher
+	done           atomic.Bool
+	sequenceNumber atomic.Int64
+	chunkCount     int64
 
 	playbook *database.Playbook
 }
@@ -70,61 +76,77 @@ type ReplaySessionConfig struct {
 	Logger *slog.Logger
 }
 
-// Opens a recorded chunk database and starts a replay session. dbPath must be
-// a valid SQLite URI (e.g., "file:/path/to/db?mode=ro").
-//
-// The session begins dispatching chunks in a background goroutine immediately.
-//
-// The session is tied to parentCtx: if parentCtx is cancelled, the session is
-// implicitly cancelled.
+// Opens a recorded chunk database (playbook) and creates a replay session.
+// dbPath must be a valid SQLite URI (e.g., "file:/path/to/db?mode=ro").
 //
 // If the database cannot be opened, returns [database.ErrCannotOpen], otherwise
 // if there was a different error, returns that error unchanged.
 func OpenReplaySession(
-	parentCtx context.Context,
+	ctx context.Context,
 	dbPath string,
 	config ReplaySessionConfig,
 ) (*ReplaySession, error) {
-	ctx, cancel := context.WithCancelCause(parentCtx)
-
 	config.Logger.Info("Opening replay session", "dbPath", dbPath)
 
 	db, err := database.OpenPlaybook(ctx, dbPath, 0, false)
 	if err != nil {
 		config.Logger.Error("OpenPlaybook", "dbPath", dbPath, "err", err)
-
-		cancel(err)
 		return nil, err
 	}
 
 	config.Logger.Info("Opened replay session", "dbPath", dbPath, "chunkSize", db.ChunkSize())
 
-	stallDeadline := stalldeadline.NewStallDeadline(
-		config.StallTimeout,
-		func() { cancel(ErrStall) },
-	)
-
 	session := ReplaySession{
-		ctx:                 ctx,
-		cancel:              cancel,
 		config:              config,
 		conversationReplays: make(map[types.ConversationReplayID]*ConversationReplay),
 		playbook:            db,
 	}
 
 	session.broker = broker.NewChunkBroker(session.queryChunk, session.queryConversation, session.checkConversationState)
-	session.dispatcher = newReplayDispatcher(replayDispatcherDeps{
-		Context:       ctx,
-		Cancel:        cancel,
-		Publisher:     session.broker.Publisher(),
-		StallDeadline: stallDeadline,
-		Playbook:      db,
-		Logger:        config.Logger,
-	})
-
-	session.wg.Go(session.dispatcher.DispatchLoop)
+	session.publisher = session.broker.Publisher()
+	session.stallDeadline = stalldeadline.NewStallDeadline(
+		config.StallTimeout,
+		func() { session.Cancel(ErrStall) },
+	)
 
 	return &session, nil
+}
+
+// Start starts the background goroutine that dispatches chunks, which effectively
+// drives the entire replay process.
+//
+// parentCtx is used as a parent context for the background dispatch loop. After
+// this function is called, [ReplaySession.Context] and [ReplaySession.Cancel]
+// can be used to check and cancel the replay session's context.
+//
+// This function must not be called more than once per replay session instance.
+func (s *ReplaySession) Start(parentCtx context.Context) {
+	ctx, cancel := context.WithCancelCause(parentCtx)
+	s.ctx, s.cancel = ctx, cancel
+
+	s.wg.Go(func() {
+		defer func() {
+			if err := recover(); err != nil {
+				s.config.Logger.Error("Panic in the dispatch loop", "err", err, "stack", debug.Stack())
+				s.Cancel(fmt.Errorf("panic: %v\n%s", err, debug.Stack()))
+			}
+
+			if ctx.Err() != nil && !errors.Is(context.Cause(ctx), context.Canceled) {
+				s.config.Logger.Error("Context error", "cause", context.Cause(ctx))
+			}
+
+			s.stallDeadline.Stop()
+			s.config.Logger.Info("Dispatch loop exited")
+		}()
+
+		err := s.dispatchLoop(ctx)
+		s.Cancel(err)
+	})
+}
+
+// Wait waits until the background dispatch loop exits.
+func (s *ReplaySession) Wait() {
+	s.wg.Wait()
 }
 
 // Replay session's context.
@@ -132,10 +154,18 @@ func (s *ReplaySession) Context() context.Context {
 	return s.ctx
 }
 
-// Cancel cancels replay session's context with cause.
+// Cancel cancels the replay session's context with cause, which is effectively
+// a session-wide error. If the background dispatch loop is not running, does
+// nothing.
 func (s *ReplaySession) Cancel(cause error) {
-	s.config.Logger.Info("Cancelling context", "cause", cause)
-	s.cancel(cause)
+	if s.cancel == nil {
+		return
+	}
+
+	if s.Context().Err() == nil {
+		s.config.Logger.Info("Cancelling context", "cause", cause)
+		s.cancel(cause)
+	}
 }
 
 // Close the replay session, release its associated resources. If the session
@@ -143,8 +173,8 @@ func (s *ReplaySession) Cancel(cause error) {
 func (s *ReplaySession) Close() error {
 	s.config.Logger.Info("Closing replay session")
 
-	s.cancel(nil)
-	s.wg.Wait()
+	s.Cancel(nil)
+	s.Wait()
 
 	s.cleanupReplays()
 
@@ -165,18 +195,18 @@ func (s *ReplaySession) Close() error {
 // Returns true if the replay session is done - all recorded chunks were fully
 // replayed without any errors. Otherwise, returns false.
 func (s *ReplaySession) IsDone() bool {
-	return s.dispatcher.IsDone()
+	return s.done.Load()
 }
 
-// Creates a new [ConversationReplay] instance for the given role pair.
+// BeginConversation creates a new [ConversationReplay] instance for the given
+// role pair.
 //
 // agentRole and serverRole are opaque labels that must match the roles
-// used during recording. They will be used for matching by sender and receiver
-// columns in the database.
+// used during recording.
 //
 // Possible errors:
 //   - [ErrSessionDone] when session is already done
-//   - any other context error
+//   - session-wide errors
 //
 // On success, returns a new [ConversationReplay] instance.
 func (s *ReplaySession) BeginConversation(agentRole types.AgentRole, serverRole types.ServerRole) (*ConversationReplay, error) {
@@ -209,9 +239,14 @@ func (s *ReplaySession) BeginConversation(agentRole types.AgentRole, serverRole 
 			ServerRole: serverRole,
 		},
 		ConversationReplayDeps{
-			Subscriber:       sub,
-			AckChunkCallback: s.dispatcher.AckChunk,
-			StallDeadline:    s.dispatcher.StallDeadline(),
+			Subscriber: sub,
+			AckChunkCallback: func(seqNum types.SequenceNumber) {
+				if seqNum >= types.SequenceNumber(s.chunkCount) {
+					s.done.Store(true)
+					s.config.Logger.Info("Replay session is done")
+				}
+			},
+			StallDeadline: s.stallDeadline,
 		},
 	)
 	s.conversationReplays[replayID] = conversationReplay
@@ -219,16 +254,18 @@ func (s *ReplaySession) BeginConversation(agentRole types.AgentRole, serverRole 
 	return conversationReplay, nil
 }
 
-func (s *ReplaySession) CloseConversation(replayID types.ConversationReplayID) {
+// DeleteConversation deletes the conversation replay with ID replayID from the
+// replay session.
+func (s *ReplaySession) DeleteConversation(replayID types.ConversationReplayID) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
 	delete(s.conversationReplays, replayID)
 }
 
-// Retrieve a [ConversationReplay] instance that was previously created with
-// [ReplaySession.BeginConversation]. If there's no active instance with the
-// specified ID, returns nil.
+// GetConversationReplay retrieves a [ConversationReplay] instance that was
+// previously created with [ReplaySession.BeginConversation]. If there's no
+// active instance with the specified ID, returns nil.
 func (s *ReplaySession) GetConversationReplay(replayID types.ConversationReplayID) *ConversationReplay {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
@@ -236,24 +273,85 @@ func (s *ReplaySession) GetConversationReplay(replayID types.ConversationReplayI
 	return s.conversationReplays[replayID]
 }
 
-// Get sequence number of the last chunk that was retrieved from the database.
-// This value gets updated every time the dispatch loop progresses.
+// SequenceNumber returns the sequence number of the current or last chunk that
+// is being processed by the replay session's dispatch loop. This value gets
+// updated every time the dispatch loop progresses.
 func (s *ReplaySession) SequenceNumber() types.SequenceNumber {
-	return s.dispatcher.SequenceNumber()
+	return types.SequenceNumber(s.sequenceNumber.Load())
 }
 
-// Get chunk size that is used within the replayed session.
+// ChunkSize returns the chunk size that is used within the replayed session.
 func (s *ReplaySession) ChunkSize() int {
 	return s.playbook.ChunkSize()
 }
 
-// Get the stall timeout that is used within the replayed session.
+// StallTimeout returns the stall timeout that is used within the replayed session.
 func (s *ReplaySession) StallTimeout() time.Duration {
-	return s.dispatcher.StallDeadline().Timeout()
+	return s.stallDeadline.Timeout()
 }
 
+// Config returns the replay session's configuration.
 func (s *ReplaySession) Config() ReplaySessionConfig {
 	return s.config
+}
+
+func (s *ReplaySession) dispatchLoop(ctx context.Context) error {
+	chunkCount, err := func() (int64, error) {
+		tx, err := s.playbook.Begin()
+		if err != nil {
+			return 0, err
+		}
+		defer func() { _ = tx.Rollback() }()
+
+		return tx.GetChunkCount(ctx)
+	}()
+	if err != nil {
+		return err
+	}
+
+	s.chunkCount = chunkCount
+
+	chunks := func(yield func(*database.Chunk, error) bool) {
+		tx, err := s.playbook.Begin()
+		if err != nil {
+			_ = yield(nil, err)
+			return
+		}
+		defer func() { _ = tx.Rollback() }()
+
+		tx.GetAllChunks(ctx)(yield)
+	}
+
+	for chunk, err := range chunks {
+		if err != nil {
+			return err
+		}
+
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+
+		s.config.Logger.Debug(
+			"Next chunk",
+			"SequenceNumber", chunk.SequenceNumber,
+			"ConversationID", chunk.ConversationID,
+			"ChunkNumber", chunk.ChunkNumber,
+			"Sender", chunk.Sender,
+			"Receiver", chunk.Receiver,
+		)
+
+		s.sequenceNumber.Store(int64(chunk.SequenceNumber))
+
+		// We reset the stall deadline every time there's progress in the
+		// replay session (every time we get the next chunk).
+		s.stallDeadline.Heartbeat()
+
+		if err := s.publisher.SendChunk(ctx, *chunk); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 func (s *ReplaySession) cleanupReplays() {
@@ -276,7 +374,7 @@ func (s *ReplaySession) cleanupReplays() {
 		}
 
 		for _, id := range ids {
-			s.CloseConversation(id)
+			s.DeleteConversation(id)
 		}
 	}
 }

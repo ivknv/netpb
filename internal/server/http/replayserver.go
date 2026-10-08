@@ -90,7 +90,7 @@ func (s *replayServer) StartReplaySession(
 	}
 
 	session, err := replay.OpenReplaySession(
-		context.Background(),
+		ctx,
 		dbUri,
 		replay.ReplaySessionConfig{
 			StallTimeout: stallTimeout,
@@ -107,6 +107,7 @@ func (s *replayServer) StartReplaySession(
 		return nil, err
 	}
 
+	session.Start(context.Background())
 	s.addSession(types.ReplaySessionID(sessionID), session)
 
 	return replayapi.StartReplaySession201JSONResponse{SessionId: int64(sessionID)}, nil
@@ -287,7 +288,7 @@ func (s *replayServer) DeleteConversationReplay(
 		}, nil
 	}
 
-	session.CloseConversation(replayID)
+	session.DeleteConversation(replayID)
 
 	return replayapi.DeleteConversationReplay204Response{}, nil
 }
@@ -304,12 +305,21 @@ func (s *replayServer) SendMessage(
 		}, nil
 	}
 
+	writeCtx, cancel := context.WithCancelCause(session.Context())
+	_ = context.AfterFunc(ctx, func() {
+		cancel(fmt.Errorf("HTTP request was interrupted: %w", ctx.Err()))
+	})
+
 	handleError := func(err error) (replayapi.SendMessageResponseObject, error) {
-		if errors.Is(err, context.Canceled) && session.Context().Err() != nil {
-			err = context.Cause(session.Context())
-		} else {
-			session.Cancel(err)
+		if errors.Is(err, context.Canceled) {
+			if session.Context().Err() != nil {
+				err = context.Cause(session.Context())
+			} else if writeCtx.Err() != nil {
+				err = context.Cause(writeCtx)
+			}
 		}
+
+		session.Cancel(err)
 
 		if replay.IsReplayError(err) {
 			return replayapi.SendMessage409JSONResponse(convertReplayError(err)), nil
@@ -337,7 +347,7 @@ func (s *replayServer) SendMessage(
 	}
 
 	writer, err := streamReplay.WriteMessage(
-		session.Context(),
+		writeCtx,
 		endOfStream,
 		endOfConversation,
 		queryDelay,
@@ -356,13 +366,14 @@ func (s *replayServer) SendMessage(
 	}
 
 	if conversationReplay.IsOver() {
-		session.CloseConversation(conversationReplay.Config().ReplayID)
+		session.DeleteConversation(conversationReplay.Config().ReplayID)
 	}
 
 	return replayapi.SendMessage204Response{}, nil
 }
 
 type receiveMessageResponse struct {
+	readCtx            context.Context
 	body               *replay.MessageReplayReader
 	session            *replay.ReplaySession
 	conversationReplay *replay.ConversationReplay
@@ -383,7 +394,7 @@ func (r *receiveMessageResponse) VisitReceiveMessageResponse(w http.ResponseWrit
 
 		eof := err == io.EOF
 		if r.conversationReplay.IsOver() {
-			r.session.CloseConversation(r.conversationReplay.Config().ReplayID)
+			r.session.DeleteConversation(r.conversationReplay.Config().ReplayID)
 		}
 
 		if n > 0 || eof {
@@ -422,11 +433,15 @@ func (r *receiveMessageResponse) VisitReceiveMessageResponse(w http.ResponseWrit
 			return nil
 		}
 
-		if errors.Is(err, context.Canceled) && r.session.Context().Err() != nil {
-			err = context.Cause(r.session.Context())
-		} else {
-			r.session.Cancel(err)
+		if errors.Is(err, context.Canceled) {
+			if r.session.Context().Err() != nil {
+				err = context.Cause(r.session.Context())
+			} else if r.readCtx.Err() != nil {
+				err = context.Cause(r.readCtx)
+			}
 		}
+
+		r.session.Cancel(err)
 
 		if !wroteHeader {
 			if replay.IsReplayError(err) {
@@ -477,7 +492,12 @@ func (s *replayServer) ReceiveMessage(
 		queryDelay = time.Millisecond * time.Duration(*req.Params.QueryDelayMs)
 	}
 
-	reader, err := streamReplay.ReadMessage(session.Context(), queryDelay)
+	readCtx, cancel := context.WithCancelCause(session.Context())
+	_ = context.AfterFunc(ctx, func() {
+		cancel(fmt.Errorf("HTTP request was interrupted: %w", ctx.Err()))
+	})
+
+	reader, err := streamReplay.ReadMessage(readCtx, queryDelay)
 	if err != nil {
 		session.Cancel(err)
 
@@ -489,6 +509,7 @@ func (s *replayServer) ReceiveMessage(
 	}
 
 	return &receiveMessageResponse{
+		readCtx:            readCtx,
 		body:               reader,
 		session:            session,
 		conversationReplay: conversationReplay,
@@ -496,6 +517,7 @@ func (s *replayServer) ReceiveMessage(
 }
 
 type probeConversationResponse struct {
+	readCtx            context.Context
 	body               *replay.MessageReplayReader
 	session            *replay.ReplaySession
 	conversationReplay *replay.ConversationReplay
@@ -516,7 +538,7 @@ func (r *probeConversationResponse) VisitProbeConversationResponse(w http.Respon
 
 		if r.conversationReplay.IsOver() || errors.Is(err, replay.ErrChunkMismatch) {
 			reader.Abandon()
-			r.session.CloseConversation(r.conversationReplay.Config().ReplayID)
+			r.session.DeleteConversation(r.conversationReplay.Config().ReplayID)
 		}
 
 		eof := err == io.EOF
@@ -562,9 +584,15 @@ func (r *probeConversationResponse) VisitProbeConversationResponse(w http.Respon
 			return nil
 		}
 
-		if errors.Is(err, context.Canceled) && r.session.Context().Err() != nil {
-			err = context.Cause(r.session.Context())
-		} else if !errors.Is(err, replay.ErrChunkMismatch) {
+		if errors.Is(err, context.Canceled) {
+			if r.session.Context().Err() != nil {
+				err = context.Cause(r.session.Context())
+			} else if r.readCtx.Err() != nil {
+				err = context.Cause(r.readCtx)
+			}
+		}
+
+		if !errors.Is(err, replay.ErrChunkMismatch) {
 			r.session.Cancel(err)
 		}
 
@@ -634,8 +662,13 @@ func (s *replayServer) ProbeConversation(
 		return nil, err
 	}
 
+	readCtx, cancel := context.WithCancelCause(session.Context())
+	_ = context.AfterFunc(ctx, func() {
+		cancel(fmt.Errorf("HTTP request was interrupted: %w", ctx.Err()))
+	})
+
 	streamReplay := conversationReplay.GetOrMakeStreamReplay(types.Slot(req.Params.Slot))
-	reader, err := streamReplay.ReadMessage(session.Context(), queryDelay)
+	reader, err := streamReplay.ReadMessage(readCtx, queryDelay)
 	if err != nil {
 		session.Cancel(err)
 
@@ -647,6 +680,7 @@ func (s *replayServer) ProbeConversation(
 	}
 
 	return &probeConversationResponse{
+		readCtx:            readCtx,
 		body:               reader,
 		session:            session,
 		conversationReplay: conversationReplay,

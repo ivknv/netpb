@@ -19,7 +19,6 @@ import (
 //
 // [RecordSession] is safe for concurrent use.
 type RecordSession struct {
-	ctx                context.Context
 	mutex              sync.Mutex
 	playbook           *database.Playbook
 	tx                 *database.PlaybookTx
@@ -59,7 +58,6 @@ func OpenRecordSession(ctx context.Context, dbPath string, chunkSize int) (*Reco
 	}
 
 	return &RecordSession{
-		ctx:           ctx,
 		playbook:      db,
 		tx:            tx,
 		chunkSize:     chunkSize,
@@ -159,13 +157,13 @@ func (s *RecordSession) deleteConversation(conversationID types.ConversationID) 
 	delete(s.conversations, conversationID)
 }
 
-func (s *RecordSession) writeChunk(chunk database.Chunk) error {
+func (s *RecordSession) writeChunk(ctx context.Context, chunk database.Chunk) error {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
 	chunk.SequenceNumber = s.lastSequenceNumber + 1
 
-	err := s.tx.AddChunk(s.ctx, chunk)
+	err := s.tx.AddChunk(ctx, chunk)
 	if err != nil {
 		return err
 	}

@@ -69,7 +69,7 @@ func (s *recordServer) StartRecordSession(
 		chunkSize = int(*req.Params.ChunkSize)
 	}
 
-	session, err := record.OpenRecordSession(context.Background(), dbUri, chunkSize)
+	session, err := record.OpenRecordSession(ctx, dbUri, chunkSize)
 	if err != nil {
 		return nil, err
 	}
@@ -199,6 +199,7 @@ func (s *recordServer) RecordMessage(
 	}
 
 	writer, err := stream.StartNewMessage(
+		ctx,
 		types.Sender(req.Params.Sender),
 		types.Receiver(req.Params.Receiver),
 		endOfStream,

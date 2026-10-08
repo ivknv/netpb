@@ -1,6 +1,7 @@
 package record
 
 import (
+	"context"
 	"fmt"
 	"sync"
 
@@ -41,6 +42,7 @@ func (s *RecordedStream) IsFinalized() bool {
 // Starts recording a new message. If there's an unfinished message, will fail with
 // [ErrUnfinishedMessage].
 func (s *RecordedStream) StartNewMessage(
+	ctx context.Context,
 	sender types.Sender,
 	receiver types.Receiver,
 	endOfStream bool,
@@ -65,7 +67,7 @@ func (s *RecordedStream) StartNewMessage(
 	s.lastMsgHeaders.EndOfConversation = endOfConversation
 
 	writer := NewMessageWriter(
-		&streamMessageWriterOutput{stream: s},
+		&streamMessageWriterOutput{ctx: ctx, stream: s},
 		s.hasher,
 		s.lastMsgHeaders,
 		s.chunkSize,
@@ -110,11 +112,12 @@ func (s *RecordedStream) Finalize() error {
 }
 
 type streamMessageWriterOutput struct {
+	ctx    context.Context
 	stream *RecordedStream
 }
 
 func (o *streamMessageWriterOutput) WriteChunk(chunk database.Chunk) error {
-	return o.stream.session.writeChunk(chunk)
+	return o.stream.session.writeChunk(o.ctx, chunk)
 }
 
 func (o *streamMessageWriterOutput) Close() error {

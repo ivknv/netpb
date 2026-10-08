@@ -151,9 +151,7 @@ func (r *MessageReplayReader) ackChunk() error {
 	r.state.parent.hasher.Write(common.MakeHashableChunk(*chunk))
 	r.state.currentChunk = nil
 
-	if err := r.state.parent.deps.AckChunkCallback(chunk.SequenceNumber); err != nil {
-		return err
-	}
+	r.state.parent.deps.AckChunkCallback(chunk.SequenceNumber)
 
 	if r.state.subscription != nil {
 		if err := r.state.subscription.Accept(r.ctx); err != nil {

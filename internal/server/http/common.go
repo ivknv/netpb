@@ -12,7 +12,7 @@ func validatePeerName(peerName commonapi.PeerName) *commonapi.Error {
 
 	if len(peerName) < minPeerNameLength || len(peerName) > maxPeerNameLength {
 		return &commonapi.Error{
-			Code: commonapi.ErrBadRequest,
+			Code:    commonapi.ErrBadRequest,
 			Message: "Peer names must be between 1 and 1024 characters (inclusive)",
 		}
 	}

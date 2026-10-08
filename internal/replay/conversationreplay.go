@@ -27,7 +27,7 @@ type ConversationReplayDeps struct {
 
 	// AckChunkCallback is a callback function that will be called every time
 	// a chunk is fully processed by the [StreamReplay] instance.
-	AckChunkCallback func(types.SequenceNumber) error
+	AckChunkCallback func(types.SequenceNumber)
 
 	// OnConversationEnd is a callback function that will be called when a
 	// chunk with EndOfConversation=true is encountered.

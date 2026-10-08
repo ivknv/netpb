@@ -111,7 +111,8 @@ func (w *MessageReplayWriter) ackChunk() error {
 		w.state.subscription = nil
 	}
 
-	return w.state.parent.deps.AckChunkCallback(chunk.SequenceNumber)
+	w.state.parent.deps.AckChunkCallback(chunk.SequenceNumber)
+	return nil
 }
 
 func (w *MessageReplayWriter) getNextChunk(streamHash string) error {
