@@ -52,7 +52,7 @@ func TestSubscriberHedgeDelayWorks(t *testing.T) {
 	chunk := database.Chunk{
 		SequenceNumber: 1,
 		Slot:           0,
-		StreamID:       1,
+		ConversationID: 1,
 		Data:           "first",
 		HashSoFar:      "s1",
 		PreviousHash:   "",
@@ -127,7 +127,7 @@ func TestSubscriberHedgeWorks(t *testing.T) {
 
 	chunk := database.Chunk{
 		SequenceNumber: 1,
-		StreamID:       1,
+		ConversationID: 1,
 		Slot:           0,
 		Data:           "first",
 		HashSoFar:      "s1",
@@ -244,7 +244,7 @@ func TestSubscriberRequeriesOnExpiration(t *testing.T) {
 
 	chunk1 := database.Chunk{
 		SequenceNumber: 1,
-		StreamID:       1,
+		ConversationID: 1,
 		Slot:           0,
 		Data:           "first",
 		HashSoFar:      "s1",
@@ -319,7 +319,7 @@ func TestSubscriptionTriggerCheck(t *testing.T) {
 
 	chunk := database.Chunk{
 		SequenceNumber: 123,
-		StreamID:       1,
+		ConversationID: 1,
 		Slot:           0,
 		MsgNumber:      3,
 		ChunkNumber:    7,

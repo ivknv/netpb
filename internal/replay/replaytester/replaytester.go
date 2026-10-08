@@ -256,7 +256,7 @@ func (w *replayWorker) run() {
 				newHashIndexKey(w.slot, w.conv.Peer1, w.conv.Peer2, result.Hash),
 				func(c *database.Chunk) bool {
 					innerFilter := func(chunk *database.Chunk) bool {
-						return chunk.StreamID == c.StreamID
+						return chunk.ConversationID == c.ConversationID
 					}
 
 					for slot, state := range states {
@@ -315,7 +315,7 @@ func (w *replayWorker) pickNextChunk() (*database.Chunk, error) {
 			newHashIndexKey(w.slot, w.conv.Peer1, w.conv.Peer2, candidate.HashSoFar),
 			func(c *database.Chunk) bool {
 				innerFilter := func(chunk *database.Chunk) bool {
-					return chunk.StreamID == c.StreamID
+					return chunk.ConversationID == c.ConversationID
 				}
 
 				for slot, state := range states {

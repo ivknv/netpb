@@ -5,25 +5,17 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"iter"
 
 	"github.com/ivknv/netpb/pkg/types"
 	sqlite "modernc.org/sqlite"
 	sqlitelib "modernc.org/sqlite/lib"
 )
 
-// [ErrStreamIsAmbiguous] is returned when a query matches more than one
-// recorded stream. This occurs when two streams start with identical
-// data and more information is needed to disambiguate.
-var ErrStreamIsAmbiguous = errors.New("there are multiple matching streams")
-
-// Returned by [PlaybookTx.GetMessageLength] and
-// [PlaybookTx.GetMinMessageLength] when a message is not found
-var ErrMessageNotFound = errors.New("message not found")
-
-// Returned by [OpenPlaybook] when database cannot be opened.
+// ErrCannotOpen is returned by [OpenPlaybook] when database cannot be opened.
 var ErrCannotOpen = errors.New("cannot open database")
 
-// [Playbook] provides read and write access to a recorded session stored
+// Playbook provides read and write access to a recorded session stored
 // in a SQLite database. Use [OpenPlaybook] to open an existing database
 // or create a new one.
 //
@@ -34,20 +26,17 @@ type Playbook struct {
 
 	db *sql.DB
 
-	addChunkQuery                       addChunkQuery
-	getAllChunksQuery                   getAllChunksQuery
-	getStreamChunksQuery                getStreamChunksQuery
-	indexStreamMessagesQuery            indexStreamMessagesQuery
-	endStreamQuery                      endStreamQuery
-	endConversationQuery                endConversationQuery
-	identifyStreamByContentQuery        identifyStreamByContentQuery
-	identifyMsgByDirectionWithHashQuery identifyMsgByDirectionWithHashQuery
-	identifyStreamByPeersQuery          identifyStreamByPeersQuery
-	getChunkQuery                       getChunkQuery
-	getChunkCountQuery                  getChunkCountQuery
+	addChunkQuery                                addChunkQuery
+	getAllChunksQuery                            getAllChunksQuery
+	getConversationChunksQuery                   getConversationChunksQuery
+	identifyChunkByContentQuery                  identifyChunkByContentQuery
+	identifyChunkByContentAndConversationIDQuery identifyChunkByContentAndConversationIDQuery
+	identifyNextChunkByDirectionQuery            identifyNextChunkByDirectionQuery
+	getChunkQuery                                getChunkQuery
+	getChunkCountQuery                           getChunkCountQuery
 }
 
-// [PlaybookTx] is a database transaction. All read and write operations
+// PlaybookTx is a database transaction. All read and write operations
 // on chunks happen within a transaction.
 //
 // [PlaybookTx] is not safe for concurrent use.
@@ -56,93 +45,62 @@ type PlaybookTx struct {
 	tx *sql.Tx
 }
 
-// [Chunk] represents a single fixed-size data unit within a message. Every
+// Chunk represents a single fixed-size data unit within a message. Every
 // chunk carries a rolling hash of all data up to and including this chunk in
-// the message, enabling message matching during replay.
+// the stream, enabling chunk matching during replay.
 //
 // If the chunk has EndOfMessage set to true, it may be shorter than the
 // configured chunk size.
 type Chunk struct {
 	SequenceNumber    types.SequenceNumber // Monotonically increasing global sequence number
-	StreamID          types.StreamID       // ID of the associated stream
+	ConversationID    types.ConversationID // ID of the associated conversation
 	Slot              types.Slot           // Stream's slot number
-	MsgID             types.MessageID      // ID of the associated message
+	MsgNumber         int64                // Zero-based message index within the stream
 	ChunkNumber       int64                // Zero-based index within the message
 	Sender            types.Sender         // String that identifies the sender peer of this chunk/message
 	Receiver          types.Receiver       // String that identifies the receiver peer of this chunk/message
 	Data              string               // Data that is carried by the chunk
-	HashSoFar         string               // hex-encoded 128-bit rolling hash of all data up to this chunk
-	PreviousHash      string               // Conversation hash of the previous chunk (or empty string if there is no previous chunk)
-	ConversationHash  string               // hex-encoded 128-bit conversation-wide hash that represents the current state
+	HashSoFar         string               // hex-encoded 128-bit rolling hash of all data in the stream up to this chunk
+	PreviousHash      string               // Hash of the previous chunk (or empty string if there is no previous chunk)
 	EndOfMessage      bool                 // True if this is the last chunk in the message
-	MsgNumber         int64                // Message index within the stream
-	EndOfStream       bool                 // True if this is the last chunk of the stream
-	EndOfConversation bool                 // True if this is the last chunk of the conversation
+	EndOfStream       bool                 // True if this is the last message of the stream
+	EndOfConversation bool                 // True if this is the last message of the conversation
 }
 
-// ChunkOrError pairs a [Chunk] with a potential error, for use in
-// streaming chunk retrieval via [PlaybookTx.GetAllChunks].
-type ChunkOrError struct {
-	Chunk *Chunk
-	Err   error
-}
-
-// Compare two [Chunk] instances for equality. Returns true if all fields are
-// equal.
+// Equal compares two [Chunk] instances for equality. Returns true if all
+// fields are equal.
 func (c Chunk) Equal(other Chunk) bool {
 	return c.SequenceNumber == other.SequenceNumber &&
-		c.StreamID == other.StreamID &&
+		c.ConversationID == other.ConversationID &&
 		c.Slot == other.Slot &&
-		c.MsgID == other.MsgID &&
 		c.ChunkNumber == other.ChunkNumber &&
 		c.Sender == other.Sender &&
 		c.Receiver == other.Receiver &&
 		c.Data == other.Data &&
 		c.HashSoFar == other.HashSoFar &&
 		c.PreviousHash == other.PreviousHash &&
-		c.ConversationHash == other.ConversationHash &&
 		c.MsgNumber == other.MsgNumber &&
 		c.EndOfMessage == other.EndOfMessage &&
 		c.EndOfStream == other.EndOfStream &&
 		c.EndOfConversation == other.EndOfConversation
 }
 
-// [ContentSignature] is a signature used to match streams based on the rolling
+// ContentSignature is a signature used to match streams based on the rolling
 // hash, which represents the stream's state at a particular point.
 type ContentSignature struct {
 	MinSequenceNumber types.SequenceNumber // Minimum sequence number to match
-	MinStreamID       types.StreamID       // Minimum stream ID to match
+	ConversationID    types.ConversationID // Conversation ID to match (ignored if set to 0)
 	HashSoFar         string               // Hex-encoded rolling hash up to the current chunk to match
 }
 
-// [DirectionWithHashSignature] is a signature used to match the next message
-// based on sender, receiver and the hash of a previous chunk.
-type DirectionWithHashSignature struct {
+// DirectionSignature is a signature used to match the next message based on
+// slot number, sender, receiver and the hash of a previous chunk.
+type DirectionSignature struct {
 	MinSequenceNumber types.SequenceNumber // Minimum sequence number to match
-	HashSoFar         string               // Hex-encoded rolling hash of the previous chunk to match
+	Slot              types.Slot           // Chunk's stream slot number
+	PreviousHash      string               // Hex-encoded rolling hash of the previous chunk to match
 	Sender            types.Sender         // Exact sender string to match
 	Receiver          types.Receiver       // Exact receiver string to match
-}
-
-// [PeerSignature] is a signature used to match the next stream based on peer
-// names. Unlike [DirectionSignature], this signature does not take into account
-// the direction of chunks. Either peer can be both sender or receiver. This is
-// useful in cases when the protocol agent has no way of knowing of what the
-// initial direction of the stream is supposed to be.
-type PeerSignature struct {
-	MinSequenceNumber types.SequenceNumber // Minimum sequence number to match
-	MinStreamID       types.StreamID       // Minimum stream ID to match
-	Peer1             types.PeerName       // Peer 1
-	Peer2             types.PeerName       // Peer 2
-}
-
-// Signature to be used with [PlaybookTx.GetMinMessageLength].
-type MinMessageLengthSignature struct {
-	MinSequenceNumber types.SequenceNumber // Minimum sequence number to match
-	MinStreamID       types.StreamID       // Minimum stream ID to match
-	Sender            types.Sender         // Exact sender string to match
-	Receiver          types.Receiver       // Exact receiver string to match
-	MinLength         int64                // Minimum message length to consider
 }
 
 func checkIfMetadataExists(ctx context.Context, db *sql.DB) (bool, error) {
@@ -184,11 +142,11 @@ func getChunkSizeFromMetadata(ctx context.Context, db *sql.DB) (int, error) {
 	return 0, rows.Err()
 }
 
-// Opens a SQLite database at the given path. If the database already contains
-// chunk metadata, the chunk size from that metadata is used instead of
-// defaultChunkSize. Otherwise, defaultChunkSize is stored in the metadata for
-// subsequent sessions. If create is true, the database tables will be created
-// after opening.
+// OpenPlaybook opens a SQLite database at the given path. If the database
+// already contains chunk metadata, the chunk size from that metadata is used
+// instead of defaultChunkSize. Otherwise, defaultChunkSize is stored in the
+// metadata for subsequent sessions. If create is true, the database tables
+// will be created after opening.
 //
 // WAL journal mode and normal synchronous mode are configured automatically.
 //
@@ -202,7 +160,9 @@ func OpenPlaybook(ctx context.Context, path string, defaultChunkSize int, create
 		return nil, err
 	}
 
-	_, err = db.Exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=normal;")
+	db.SetMaxIdleConns(50)
+
+	err = db.Ping()
 	if err != nil {
 		_ = db.Close()
 
@@ -253,27 +213,15 @@ func (d *Playbook) prepare(ctx context.Context) error {
 		return err
 	}
 
-	if err := d.indexStreamMessagesQuery.Prepare(ctx, d.db); err != nil {
+	if err := d.identifyChunkByContentQuery.Prepare(ctx, d.db); err != nil {
 		return err
 	}
 
-	if err := d.endStreamQuery.Prepare(ctx, d.db); err != nil {
+	if err := d.identifyChunkByContentAndConversationIDQuery.Prepare(ctx, d.db); err != nil {
 		return err
 	}
 
-	if err := d.endConversationQuery.Prepare(ctx, d.db); err != nil {
-		return err
-	}
-
-	if err := d.identifyStreamByContentQuery.Prepare(ctx, d.db); err != nil {
-		return err
-	}
-
-	if err := d.identifyMsgByDirectionWithHashQuery.Prepare(ctx, d.db); err != nil {
-		return err
-	}
-
-	if err := d.identifyStreamByPeersQuery.Prepare(ctx, d.db); err != nil {
+	if err := d.identifyNextChunkByDirectionQuery.Prepare(ctx, d.db); err != nil {
 		return err
 	}
 
@@ -281,7 +229,7 @@ func (d *Playbook) prepare(ctx context.Context) error {
 		return err
 	}
 
-	if err := d.getStreamChunksQuery.Prepare(ctx, d.db); err != nil {
+	if err := d.getConversationChunksQuery.Prepare(ctx, d.db); err != nil {
 		return err
 	}
 
@@ -318,9 +266,9 @@ func (d *Playbook) Begin() (tx *PlaybookTx, err error) {
 	return tx, nil
 }
 
-// A utility method that runs the specified function inside a transaction.
-// Returns the result of calling f. The transaction is automatically rolled
-// back after the function returns.
+// UseTx is a utility method that runs the specified function inside a
+// transaction. Returns the result of calling f. The transaction is
+// automatically rolled back after the function returns.
 func (d *Playbook) UseTx(f func(tx *PlaybookTx) (any, error)) (any, error) {
 	tx, err := d.Begin()
 	if err != nil {
@@ -337,27 +285,15 @@ func (d *Playbook) closeQueries() error {
 		return err
 	}
 
-	if err := d.indexStreamMessagesQuery.Close(); err != nil {
+	if err := d.identifyChunkByContentQuery.Close(); err != nil {
 		return err
 	}
 
-	if err := d.endStreamQuery.Close(); err != nil {
+	if err := d.identifyChunkByContentAndConversationIDQuery.Close(); err != nil {
 		return err
 	}
 
-	if err := d.endConversationQuery.Close(); err != nil {
-		return err
-	}
-
-	if err := d.identifyStreamByContentQuery.Close(); err != nil {
-		return err
-	}
-
-	if err := d.identifyMsgByDirectionWithHashQuery.Close(); err != nil {
-		return err
-	}
-
-	if err := d.identifyStreamByPeersQuery.Close(); err != nil {
+	if err := d.identifyNextChunkByDirectionQuery.Close(); err != nil {
 		return err
 	}
 
@@ -365,7 +301,7 @@ func (d *Playbook) closeQueries() error {
 		return err
 	}
 
-	if err := d.getStreamChunksQuery.Close(); err != nil {
+	if err := d.getConversationChunksQuery.Close(); err != nil {
 		return err
 	}
 
@@ -383,8 +319,7 @@ func (d *Playbook) closeQueries() error {
 // Commit closes all prepared statements and commits the transaction.
 // After Commit returns, the transaction must not be used.
 //
-// Returns a database error if a statement cannot be closed or the
-// commit fails.
+// Returns an error if a statement cannot be closed or the commit fails.
 func (tx *PlaybookTx) Commit() error {
 	if tx.tx != nil {
 		if err := tx.tx.Commit(); err != nil {
@@ -400,8 +335,7 @@ func (tx *PlaybookTx) Commit() error {
 // Rollback closes all prepared statements and rolls back the transaction.
 // After Rollback returns, the transaction must not be used.
 //
-// Returns a database error if a statement cannot be closed or the
-// rollback fails.
+// Returns an error if a statement cannot be closed or the rollback fails.
 func (tx *PlaybookTx) Rollback() error {
 	if tx.tx != nil {
 		if err := tx.tx.Rollback(); err != nil {
@@ -434,46 +368,42 @@ func (d *Playbook) Close() error {
 	return firstErr
 }
 
-// Creates the database, its tables and indexes. Can be safely called multiple
-// times. Once the table is created, it will enforce chunk size to match the
-// value that was passed to [OpenPlaybook], even after the database is
-// reopened. If there's a mismatch, database queries may fail.
-//
-// Returns a database error if the schema cannot be created.
 func (d *Playbook) create(ctx context.Context) error {
 	_, err := d.db.ExecContext(ctx, fmt.Sprintf(`
 	CREATE TABLE IF NOT EXISTS chunks(
 		seqnum      INTEGER PRIMARY KEY NOT NULL,
-		streamid    INTEGER             NOT NULL,
+		convid      INTEGER             NOT NULL,
 		slot        INTEGER             NOT NULL,
-		msgid       INTEGER             NOT NULL,
 		chunknum    INTEGER             NOT NULL CHECK(chunknum >= 0),
 		sender      TEXT                NOT NULL,
 		receiver    TEXT                NOT NULL,
 		data        BLOB                NOT NULL CHECK(length(data) == %d OR (length(data) <= %d AND endofmsg == 1)),
 		hash        TEXT                NOT NULL CHECK(length(hash) == 32),
 		prevhash    TEXT                NOT NULL CHECK(length(prevhash) == 0 OR length(prevhash) == 32),
-		convhash    TEXT                         CHECK(convhash IS NULL OR (length(convhash) == 32)),
 		endofmsg    INTEGER             NOT NULL CHECK(endofmsg IN (0, 1)),
 		msgnum      INTEGER             NOT NULL CHECK(msgnum >= 0),
 		endofstream INTEGER             NOT NULL CHECK(endofstream IN (0, 1)),
 		endofconv   INTEGER             NOT NULL CHECK(endofconv IN (0, 1))
 	);
 
-	CREATE INDEX IF NOT EXISTS stream_index ON chunks(streamid ASC, seqnum ASC);
-	CREATE INDEX IF NOT EXISTS message_index ON chunks(msgid ASC, seqnum ASC);
-	CREATE INDEX IF NOT EXISTS send_signature_index ON chunks(
+	CREATE INDEX IF NOT EXISTS conversation_index ON chunks(convid ASC, seqnum ASC);
+	CREATE INDEX IF NOT EXISTS content_signature_index ON chunks(
 		hash,
-		seqnum ASC,
-		streamid ASC
+		seqnum ASC
 	);
-	CREATE INDEX IF NOT EXISTS recv_signature_index ON chunks(
-		msgnum ASC,
-		chunknum ASC,
+
+	CREATE INDEX IF NOT EXISTS conversation_content_signature_index ON chunks(
+		hash,
+		convid,
+		seqnum ASC
+	);
+
+	CREATE INDEX IF NOT EXISTS direction_signature_index ON chunks(
+		slot,
 		sender,
 		receiver,
-		seqnum ASC,
-		streamid ASC
+		prevhash,
+		seqnum ASC
 	);
 
 	CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY, value BLOB);
@@ -482,12 +412,11 @@ func (d *Playbook) create(ctx context.Context) error {
 	return err
 }
 
-// Inserts a single chunk into the database. The chunk data must satisfy the
-// schema constraints: data length must equal the configured chunk size (unless
-// [Chunk.EndOfMessage] is true, in which case it may be smaller), and
-// [Chunk.HashSoFar] must be exactly 32 characters.
-//
-// Returns a database error if the insert fails.
+// AddChunk inserts a single chunk into the database. The chunk data must
+// satisfy the schema constraints: data length must equal to the configured
+// chunk size (unless [Chunk.EndOfMessage] is true, in which case it may be
+// smaller), [Chunk.HashSoFar] and [Chunk.PreviousHash] must be exactly 32
+// characters.
 func (tx *PlaybookTx) AddChunk(ctx context.Context, chunk Chunk) error {
 	if err := tx.pb.addChunkQuery.Exec(ctx, tx.tx, chunk); err != nil {
 		return err
@@ -496,92 +425,49 @@ func (tx *PlaybookTx) AddChunk(ctx context.Context, chunk Chunk) error {
 	return nil
 }
 
-// FinalizeStream numbers messages in the stream and marks last
-// chunk of the given stream as the end of the stream. This method
-// should be called after the stream is fully written.
+// MatchByContent queries the database for a recorded chunk matching the
+// specified rolling hash. It searches chunks with matching rolling hash that
+// represents stream state at that chunk. It also filters by minimum sequence
+// number and by conversation ID (if it's not 0). Results are sorted by
+// sequence number in ascending order.
 //
-// Returns a database error if the update fails.
-func (tx *PlaybookTx) FinalizeStream(ctx context.Context, streamID types.StreamID) error {
-	if err := tx.pb.endStreamQuery.Exec(ctx, tx.tx, streamID); err != nil {
-		return err
+// Returns an iterator of matching chunks.
+func (tx *PlaybookTx) MatchByContent(ctx context.Context, sig ContentSignature) iter.Seq2[*Chunk, error] {
+	if sig.ConversationID != 0 {
+		return tx.pb.identifyChunkByContentAndConversationIDQuery.Many(ctx, tx.tx, sig)
+	} else {
+		return tx.pb.identifyChunkByContentQuery.Many(ctx, tx.tx, sig)
 	}
-
-	return tx.pb.indexStreamMessagesQuery.Exec(ctx, tx.tx, streamID)
 }
 
-// FinalizeConversation marks last chunk of the given conversation as the end
-// of conversation. This method should be called after the conversation is
-// fully written.
-//
-// Returns a database error if the update fails.
-func (tx *PlaybookTx) FinalizeConversation(ctx context.Context, conversationID types.ConversationID) error {
-	return tx.pb.endConversationQuery.Exec(ctx, tx.tx, conversationID)
-}
-
-// Queries the database for a recorded chunk matching the specified rolling
-// hash. It searches chunks with matching rolling hash that represents stream
-// state at that chunk. It also filters by minimum sequence number and minimum
-// stream ID. Results are sorted by sequence number in ascending order.
-//
-// Returns the matched chunk on success or nil with no error if no match is
-// found.
-func (tx *PlaybookTx) MatchByContent(ctx context.Context, signature ContentSignature) (*Chunk, error) {
-	return tx.pb.identifyStreamByContentQuery.One(ctx, tx.tx, signature)
-}
-
-// MatchByDirectionWithHash queries the database for the first message chunk
+// MatchByDirection queries the database for the first message chunk
 // matching the given signature. Results are sorted by sequence number in
 // ascending order.
 //
-// Returns the matched chunk on success. Returns nil with no error if no match
-// is found. Database errors may also be returned.
-func (tx *PlaybookTx) MatchByDirectionWithHash(ctx context.Context, signature DirectionWithHashSignature) (*Chunk, error) {
-	return tx.pb.identifyMsgByDirectionWithHashQuery.One(ctx, tx.tx, signature)
+// Returns an iterator of matching chunks.
+func (tx *PlaybookTx) MatchByDirection(ctx context.Context, sig DirectionSignature) iter.Seq2[*Chunk, error] {
+	return tx.pb.identifyNextChunkByDirectionQuery.Many(ctx, tx.tx, sig)
 }
 
-// Queries the database for the first matching stream starting message based
-// on the specified peer names. The matching chunk's direction can be either
-// outgoing or incoming. This method is useful for cases when the protocol
-// agent doesn't have a way to tell what the initial direction of the stream is
-// supposed to be. Like the other Match* methods, it can also filter by minimum
-// sequence number and minimum stream ID. Results are sorted by sequence number
-// in ascending order.
-//
-// Returns the matched chunk on success. Returns nil with no error if no match
-// is found. Database errors may also be returned.
-func (tx *PlaybookTx) MatchByPeerNames(ctx context.Context, signature PeerSignature) (*Chunk, error) {
-	return tx.pb.identifyStreamByPeersQuery.One(ctx, tx.tx, signature)
-}
-
-// Reads all chunks from the database in sequence order and sends them to the
-// channel as [ChunkOrError] values. The channel is closed when all chunks have
-// been sent or an error occurs.
-//
-// Errors are communicated through the channel. If ctx is cancelled, the
-// function stops sending and closes the channel.
-func (tx *PlaybookTx) GetAllChunks(ctx context.Context) <-chan ChunkOrError {
+// GetAllChunks reads all chunks from the database in sequence order.
+func (tx *PlaybookTx) GetAllChunks(ctx context.Context) iter.Seq2[*Chunk, error] {
 	return tx.pb.getAllChunksQuery.Many(ctx, tx.tx)
 }
 
-// Reads stream chunks from the database in sequence order and sends them to the
-// channel as [ChunkOrError] values. The channel is closed when all chunks have
-// been sent or an error occurs.
-//
-// Errors are communicated through the channel. If ctx is cancelled, the
-// function stops sending and closes the channel.
-func (tx *PlaybookTx) GetStreamChunks(ctx context.Context, streamID types.StreamID) <-chan ChunkOrError {
-	return tx.pb.getStreamChunksQuery.Many(ctx, tx.tx, streamID)
+// GetConversationChunks reads conversation chunks from the database in
+// sequence order.
+func (tx *PlaybookTx) GetConversationChunks(ctx context.Context, conversationID types.ConversationID) iter.Seq2[*Chunk, error] {
+	return tx.pb.getConversationChunksQuery.Many(ctx, tx.tx, conversationID)
 }
 
 // GetChunk queries a single chunk by its sequence number. Returns the matching
 // chunk on success, or nil with no error if no chunk has the given sequence
-// number. Database errors may also be returned.
+// number.
 func (tx *PlaybookTx) GetChunk(ctx context.Context, sequenceNumber types.SequenceNumber) (*Chunk, error) {
 	return tx.pb.getChunkQuery.One(ctx, tx.tx, sequenceNumber)
 }
 
 // GetChunkCount returns the total number of chunks in the database.
-// Returns a database error if the query fails.
 func (tx *PlaybookTx) GetChunkCount(ctx context.Context) (int64, error) {
 	return tx.pb.getChunkCountQuery.One(ctx, tx.tx)
 }

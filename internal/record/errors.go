@@ -3,13 +3,13 @@ package record
 import "errors"
 
 var (
-	ErrConflict                = errors.New("resource already in use")
+	ErrConflict                = errors.New("resource is already in use")
 	ErrUnfinishedMessage       = errors.New("previous message was left unfinished")
 	ErrUnfinishedConversations = errors.New("there are unfinished conversations")
 	ErrUnfinishedStreams       = errors.New("there are unfinished streams")
-	ErrMessageIsFinalized      = errors.New("message is already finalized")
-	ErrStreamIsFinalized       = errors.New("stream is already finalized")
-	ErrConversationIsFinalized = errors.New("conversation is already finalized")
+	ErrStreamFinalized         = errors.New("stream is already finalized")
+	ErrConversationFinalized   = errors.New("conversation is already finalized")
+	ErrConversationNotEmpty    = errors.New("conversation is not empty")
 )
 
 // Returns true if err is associated with [RecordSession].
@@ -18,7 +18,7 @@ func IsRecordError(err error) bool {
 		errors.Is(err, ErrUnfinishedMessage) ||
 		errors.Is(err, ErrUnfinishedConversations) ||
 		errors.Is(err, ErrUnfinishedStreams) ||
-		errors.Is(err, ErrMessageIsFinalized) ||
-		errors.Is(err, ErrStreamIsFinalized) ||
-		errors.Is(err, ErrConversationIsFinalized)
+		errors.Is(err, ErrStreamFinalized) ||
+		errors.Is(err, ErrConversationFinalized) ||
+		errors.Is(err, ErrConversationNotEmpty)
 }

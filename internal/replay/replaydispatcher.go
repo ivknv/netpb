@@ -8,48 +8,34 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/ivknv/netpb/internal/replay/broker"
 	"github.com/ivknv/netpb/internal/replay/stalldeadline"
+	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
 type replayDispatcher struct {
-	router        *streamRouter
-	queries       *replayQueries
-	stallDeadline *stalldeadline.StallDeadline
+	deps replayDispatcherDeps
 
 	done           atomic.Bool
 	sequenceNumber atomic.Int64
 	lastAck        atomic.Int64
 	chunkCount     int64
 
-	ctx    context.Context
-	cancel context.CancelCauseFunc
-	logger *slog.Logger
-
-	// Channel used for confirming that the dispatched chunks have been fully
-	// processed
-	ackCh chan types.SequenceNumber
-
 	wg sync.WaitGroup
 }
 
-func newReplayDispatcher(
-	ctx context.Context,
-	cancel context.CancelCauseFunc,
-	logger *slog.Logger,
-	router *streamRouter,
-	queries *replayQueries,
-	stallDeadline *stalldeadline.StallDeadline,
-) *replayDispatcher {
-	return &replayDispatcher{
-		ctx:           ctx,
-		cancel:        cancel,
-		logger:        logger,
-		router:        router,
-		queries:       queries,
-		ackCh:         make(chan types.SequenceNumber),
-		stallDeadline: stallDeadline,
-	}
+type replayDispatcherDeps struct {
+	Context       context.Context
+	Cancel        context.CancelCauseFunc
+	Publisher     broker.Publisher
+	StallDeadline *stalldeadline.StallDeadline
+	Playbook      *database.Playbook
+	Logger        *slog.Logger
+}
+
+func newReplayDispatcher(deps replayDispatcherDeps) *replayDispatcher {
+	return &replayDispatcher{deps: deps}
 }
 
 // Get sequence number of the last chunk that was retrieved from the database.
@@ -59,180 +45,95 @@ func (d *replayDispatcher) SequenceNumber() types.SequenceNumber {
 }
 
 func (d *replayDispatcher) StallDeadline() *stalldeadline.StallDeadline {
-	return d.stallDeadline
+	return d.deps.StallDeadline
 }
 
 // AckChunk acknowledges that a chunk has been processed
 func (d *replayDispatcher) AckChunk(sequenceNumber types.SequenceNumber) error {
-	for {
-		lastAck := d.lastAck.Load()
-		if sequenceNumber <= types.SequenceNumber(lastAck) {
-			return nil
-		}
-
-		if d.lastAck.CompareAndSwap(lastAck, int64(sequenceNumber)) {
-			break
-		}
+	if int64(sequenceNumber) >= d.chunkCount {
+		d.setDone()
 	}
 
-	select {
-	case d.ackCh <- sequenceNumber:
-		if int64(sequenceNumber) >= d.chunkCount {
-			d.setDone()
-		}
-
-		return nil
-	case <-d.ctx.Done():
-		return context.Cause(d.ctx)
-	}
+	return nil
 }
 
 func (d *replayDispatcher) DispatchLoop() {
-	// This is the heart of the whole replay session.
-	// Here we distribute chunks in a strict order of the recorded playbook to
-	// consumers using many channels.
-
 	defer func() {
 		if err := recover(); err != nil {
-			d.logger.Error("Panic in the dispatch loop", "err", err, "stack", debug.Stack())
-			d.cancel(fmt.Errorf("panic: %v\n%s", err, debug.Stack()))
+			d.deps.Logger.Error("Panic in the dispatch loop", "err", err, "stack", debug.Stack())
+			d.deps.Cancel(fmt.Errorf("panic: %v\n%s", err, debug.Stack()))
 		}
 
-		if d.ctx.Err() != nil && context.Cause(d.ctx) != context.Canceled {
-			d.logger.Error("Context error", "cause", context.Cause(d.ctx))
+		if d.deps.Context.Err() != nil && context.Cause(d.deps.Context) != context.Canceled {
+			d.deps.Logger.Error("Context error", "cause", context.Cause(d.deps.Context))
 		}
 
-		d.stallDeadline.Stop()
-		d.router.CleanupStreams()
-		d.cancel(nil)
+		d.deps.StallDeadline.Stop()
+		d.deps.Cancel(nil)
 
-		d.logger.Debug("Waiting for background goroutines to finish")
+		d.deps.Logger.Debug("Waiting for background goroutines to finish")
 		d.wg.Wait()
 
-		d.logger.Info("Dispatch loop exited")
+		d.deps.Logger.Info("Dispatch loop exited")
 	}()
 
-	chunkCount, err := d.queries.GetChunkCount()
+	chunkCount, err := func() (int64, error) {
+		tx, err := d.deps.Playbook.Begin()
+		if err != nil {
+			return 0, err
+		}
+		defer func() { _ = tx.Rollback() }()
+
+		return tx.GetChunkCount(d.deps.Context)
+	}()
 	if err != nil {
-		d.cancel(err)
+		d.deps.Cancel(err)
 		return
 	}
 
 	d.chunkCount = chunkCount
 
-	chunkCh, err := d.queries.GetAllChunks()
-	if err != nil {
-		d.cancel(err)
-		return
-	}
-
-	for {
-		select {
-		case <-d.ctx.Done():
-			d.logger.Info("Dispatch loop: context canceled", "cause", context.Cause(d.ctx))
-			return
-		case chunkOrError, ok := <-chunkCh:
-			if !ok {
-				return
-			} else if chunkOrError.Err != nil {
-				d.cancel(chunkOrError.Err)
-				return
-			}
-
-			chunk := chunkOrError.Chunk
-
-			d.logger.Debug(
-				"Next chunk",
-				"SequenceNumber", chunk.SequenceNumber,
-				"StreamID", chunk.StreamID,
-				"MsgID", chunk.MsgID,
-				"ChunkNumber", chunk.ChunkNumber,
-				"Sender", chunk.Sender,
-				"Receiver", chunk.Receiver,
-			)
-
-			d.sequenceNumber.Store(int64(chunk.SequenceNumber))
-
-			// We reset the stall deadline every time there's progress in
-			// the replay session (every time there's chunk message). This
-			// works for both send and receive directions, since they both
-			// involve reading from the chunk channel.
-			d.stallDeadline.Heartbeat()
-
-			if err := d.router.SendChunk(*chunk); err != nil {
-				// Context was canceled
-				return
-			}
-
-			d.queries.SetMinSequenceNumber(chunk.SequenceNumber + 1)
-			d.router.SetMinSequenceNumber(chunk.SequenceNumber + 1)
-			d.logger.Debug("Waiting for ACK", "sequenceNumber", chunk.SequenceNumber)
-
-			select {
-			case ackSeqNum := <-d.ackCh:
-				d.logger.Debug("ACK", "sequenceNumber", ackSeqNum)
-
-				if ackSeqNum != chunk.SequenceNumber {
-					d.cancel(
-						fmt.Errorf(
-							"replay dispatch loop: got ACK for the wrong sequence number (expected %d, got %d)",
-							chunk.SequenceNumber,
-							ackSeqNum,
-						),
-					)
-					return
-				}
-			case <-d.ctx.Done():
-				return
-			}
-
-			if chunk.EndOfStream {
-				d.router.DeleteStream(chunk.StreamID)
-			}
-		}
-	}
-}
-
-func (d *replayDispatcher) ReplayStream(streamID types.StreamID, maxMsgNumber int64, maxChunkNumber int64) {
-	d.logger.Debug(
-		"Replaying stream",
-		"streamID", streamID,
-		"maxMsgNumber", maxMsgNumber,
-		"maxChunkNumber", maxChunkNumber,
-	)
-
-	d.wg.Go(func() {
-		ctx, cancel := context.WithCancel(d.ctx)
-		defer cancel()
-
-		chunks, err := d.queries.GetStreamChunks(ctx, streamID)
+	chunks := func(yield func(*database.Chunk, error) bool) {
+		tx, err := d.deps.Playbook.Begin()
 		if err != nil {
-			d.cancel(fmt.Errorf("replayDispatcher.ReplayStream(): %w", err))
+			_ = yield(nil, err)
+			return
+		}
+		defer func() { _ = tx.Rollback() }()
+
+		tx.GetAllChunks(d.deps.Context)(yield)
+	}
+
+	for chunk, err := range chunks {
+		if err != nil {
+			d.deps.Cancel(err)
 			return
 		}
 
-		for chunkOrError := range chunks {
-			if chunkOrError.Err != nil {
-				d.cancel(fmt.Errorf("replayDispatcher.ReplayStream(): %w", chunkOrError.Err))
-				return
-			}
-
-			chunk := chunkOrError.Chunk
-
-			if chunk.MsgNumber > maxMsgNumber {
-				break
-			}
-
-			if chunk.MsgNumber == maxMsgNumber && chunk.ChunkNumber > maxChunkNumber {
-				break
-			}
-
-			if err := d.router.SendChunk(*chunk); err != nil {
-				d.cancel(fmt.Errorf("replayDispatcher.ReplayStream(): %w", err))
-				return
-			}
+		if d.deps.Context.Err() != nil {
+			return
 		}
-	})
+
+		d.deps.Logger.Debug(
+			"Next chunk",
+			"SequenceNumber", chunk.SequenceNumber,
+			"ConversationID", chunk.ConversationID,
+			"ChunkNumber", chunk.ChunkNumber,
+			"Sender", chunk.Sender,
+			"Receiver", chunk.Receiver,
+		)
+
+		d.sequenceNumber.Store(int64(chunk.SequenceNumber))
+
+		// We reset the stall deadline every time there's progress in the
+		// replay session (every time we get the next chunk).
+		d.deps.StallDeadline.Heartbeat()
+
+		if err := d.deps.Publisher.SendChunk(d.deps.Context, *chunk); err != nil {
+			d.deps.Cancel(err)
+			return
+		}
+	}
 }
 
 func (d *replayDispatcher) IsDone() bool {
@@ -241,5 +142,5 @@ func (d *replayDispatcher) IsDone() bool {
 
 func (d *replayDispatcher) setDone() {
 	d.done.Store(true)
-	d.logger.Info("Replay session is done")
+	d.deps.Logger.Info("Replay session is done")
 }

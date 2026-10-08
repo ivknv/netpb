@@ -28,9 +28,9 @@ type HalfDuplexPlaybookSpec struct {
 	PeerCount  int
 	Charset    string
 
-	CloneCount int
+	CloneCount     int
 	MutationChance float32
-	MaxMutations int
+	MaxMutations   int
 }
 
 func GenerateHalfDuplexPlaybook(rng *rand.Rand, spec HalfDuplexPlaybookSpec) []database.Chunk {
@@ -102,7 +102,7 @@ func GenerateHalfDuplexPlaybook(rng *rand.Rand, spec HalfDuplexPlaybookSpec) []d
 				currentChunk, ok := next()
 
 				if lastChunkValid {
-					lastChunk.StreamID = types.StreamID(i + 1)
+					lastChunk.ConversationID = types.ConversationID(i + 1)
 					lastChunk.EndOfConversation = !ok
 					streams[i] = append(streams[i], lastChunk)
 				}
@@ -122,7 +122,7 @@ func GenerateHalfDuplexPlaybook(rng *rand.Rand, spec HalfDuplexPlaybookSpec) []d
 		streamClone := slices.Clone(stream)
 
 		for i := range streamClone {
-			streamClone[i].StreamID = types.StreamID(len(streams) + 1)
+			streamClone[i].ConversationID = types.ConversationID(len(streams) + 1)
 		}
 
 		mutationCount := 0
@@ -172,7 +172,7 @@ func AddRandomMessage(rng *rand.Rand, charset string, chunkSize int, chunks []da
 		return chunks
 	}
 
-	pos := rng.IntN(maxChunkPos+1)
+	pos := rng.IntN(maxChunkPos + 1)
 	tmpl := chunks[pos]
 
 	for !chunks[pos].EndOfMessage {
@@ -184,15 +184,15 @@ func AddRandomMessage(rng *rand.Rand, charset string, chunkSize int, chunks []da
 		buf[i] = charset[rng.IntN(len(charset))]
 	}
 	newChunk := database.Chunk{
-		Slot:         tmpl.Slot,
-		StreamID:     tmpl.StreamID,
-		Sender:       tmpl.Sender,
-		Receiver:     tmpl.Receiver,
-		Data:         string(buf),
-		ChunkNumber:  0,
-		EndOfMessage: true,
+		Slot:           tmpl.Slot,
+		ConversationID: tmpl.ConversationID,
+		Sender:         tmpl.Sender,
+		Receiver:       tmpl.Receiver,
+		Data:           string(buf),
+		ChunkNumber:    0,
+		EndOfMessage:   true,
 	}
-	return slices.Insert(chunks, pos + 1, newChunk)
+	return slices.Insert(chunks, pos+1, newChunk)
 }
 
 func SwapRandomMessageDirection(rng *rand.Rand, chunks []database.Chunk) {

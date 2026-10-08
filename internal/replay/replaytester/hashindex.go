@@ -71,7 +71,7 @@ func (i *hashIndex) AddChunk(key hashIndexKey, chunk *database.Chunk) {
 		i.hash2Conversation[key] = chunks
 	}
 
-	chunks[types.ConversationID(chunk.StreamID)] = chunk
+	chunks[chunk.ConversationID] = chunk
 }
 
 func (i *hashIndex) Len() int {

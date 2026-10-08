@@ -2,7 +2,6 @@
 openapi: "3.1.0"
 info:
   title: "Common OpenAPI definitions for netpb"
-  description: "This service is used for running netpb replay sessions."
   version: "1.0.0"
 components:
   schemas:
@@ -24,22 +23,7 @@ components:
       description: Stream's slot number within a conversation
       type: integer
       format: int64
-      minimum: 0
       example: 0
-
-    StreamID:
-      description: Stream ID
-      type: integer
-      format: int64
-      minimum: 1
-      example: 7
-
-    MessageID:
-      description: Message ID
-      type: integer
-      format: int64
-      minimum: 1
-      example: 2
 
     PeerName:
       description: |
@@ -78,25 +62,25 @@ components:
         code:
           type: string
           enum:
-            - BadRequest
-            - InvalidPlaybookFilename
-            - SessionNotFound
-            - SessionNotDone
-            - MessageMismatch
-            - NoMatchingMessage
-            - ReplaySessionStalled
-            - ReplayCanceled
-            - ReplayFailed
-            - CannotOpenPlaybook
-            - ConversationNotFound
-            - StreamNotFound
-            - MessageNotFound
-            - ConflictError
-            - UnfinishedMessageError
-            - UnfinishedStreamsError
-            - UnfinishedConversationsError
-            - MessageIsFinalizedError
-            - RecordingFailed
+            - ErrBadRequest
+            - ErrInvalidPlaybookFilename
+            - ErrSessionNotFound
+            - ErrSessionNotDone
+            - ErrSessionDone
+            - ErrChunkMismatch
+            - ErrStall
+            - ErrCanceled
+            - ErrFailed
+            - ErrCannotOpenPlaybook
+            - ErrConversationNotFound
+            - ErrStreamNotFound
+            - ErrConflict
+            - ErrUnfinishedMessage
+            - ErrUnfinishedStreams
+            - ErrUnfinishedConversations
+            - ErrStreamFinalized
+            - ErrConversationFinalized
+            - ErrConversationNotEmpty
       example:
         message: Invalid playbook filename
-        code: InvalidPlaybookFilename
+        code: ErrInvalidPlaybookFilename

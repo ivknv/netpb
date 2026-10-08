@@ -21,11 +21,11 @@ type FullDuplexPlaybookSpec struct {
 	MinMsgLength int
 	MaxMsgLength int
 
-	InputSlot types.Slot
+	InputSlot  types.Slot
 	OutputSlot types.Slot
 
-	PeerCount  int
-	Charset    string
+	PeerCount int
+	Charset   string
 
 	CloneCount     int
 	MutationChance float32
@@ -93,7 +93,7 @@ func GenerateFullDuplexPlaybook(rng *rand.Rand, spec FullDuplexPlaybookSpec) []d
 				currentChunk, ok := next()
 
 				if lastChunkValid {
-					lastChunk.StreamID = types.StreamID(i + 1)
+					lastChunk.ConversationID = types.ConversationID(i + 1)
 					conversations[slot][i] = append(conversations[slot][i], lastChunk)
 				}
 
@@ -114,7 +114,7 @@ func GenerateFullDuplexPlaybook(rng *rand.Rand, spec FullDuplexPlaybookSpec) []d
 		streamClone := slices.Clone(conversations[spec.InputSlot][conversationIdx])
 
 		for i := range streamClone {
-			streamClone[i].StreamID = types.StreamID(conversationCount + 1)
+			streamClone[i].ConversationID = types.ConversationID(conversationCount + 1)
 		}
 
 		mutationCount := 0
@@ -157,7 +157,7 @@ func GenerateFullDuplexPlaybook(rng *rand.Rand, spec FullDuplexPlaybookSpec) []d
 			}()
 		}
 
-		outputStream[len(outputStream) - 1].EndOfConversation = true
+		outputStream[len(outputStream)-1].EndOfConversation = true
 		conversations[spec.OutputSlot][i] = outputStream
 	}
 
@@ -188,11 +188,11 @@ func concatenateFullDuplexStreamsRandomly(rng *rand.Rand, inputSlot types.Slot, 
 		}
 
 		chunk := stream[0]
-		currentMsgNumber := currentMsgNumbers[types.ConversationID(chunk.StreamID)]
+		currentMsgNumber := currentMsgNumbers[chunk.ConversationID]
 
 		if chunk.Slot == inputSlot {
 			if chunk.EndOfMessage {
-				currentMsgNumbers[types.ConversationID(chunk.StreamID)] = new(chunk.MsgNumber)
+				currentMsgNumbers[chunk.ConversationID] = new(chunk.MsgNumber)
 			}
 		} else if currentMsgNumber == nil || *currentMsgNumber < chunk.MsgNumber {
 			continue

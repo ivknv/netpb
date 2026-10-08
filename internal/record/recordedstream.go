@@ -11,23 +11,18 @@ import (
 
 // Provides an interface to record messages as part of the stream.
 type RecordedStream struct {
-	id        types.StreamID
 	chunkSize int
 
-	session *RecordSession
+	session      *RecordSession
 	conversation *RecordedConversation
-	slot types.Slot
+	slot         types.Slot
 
-	mutex         sync.Mutex
-	currentWriter *MessageWriter
-	hasher        *common.ChunkHasher
+	mutex          sync.Mutex
+	currentWriter  *MessageWriter
+	lastMsgHeaders MessageHeaders
+	hasher         *common.ChunkHasher
 
 	finalized bool
-}
-
-// ID returns the stream ID.
-func (s *RecordedStream) ID() types.StreamID {
-	return s.id
 }
 
 // Slot returns the stream's slot number.
@@ -45,33 +40,38 @@ func (s *RecordedStream) IsFinalized() bool {
 
 // Starts recording a new message. If there's an unfinished message, will fail with
 // [ErrUnfinishedMessage].
-func (s *RecordedStream) StartNewMessage(sender types.Sender, receiver types.Receiver) (*MessageWriter, error) {
+func (s *RecordedStream) StartNewMessage(
+	sender types.Sender,
+	receiver types.Receiver,
+	endOfStream bool,
+	endOfConversation bool,
+) (*MessageWriter, error) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
 	if s.finalized {
-		return nil, fmt.Errorf("cannot start new message: %w", ErrStreamIsFinalized)
+		return nil, fmt.Errorf("cannot start new message: %w", ErrStreamFinalized)
 	}
 
 	if s.currentWriter != nil {
 		return nil, fmt.Errorf("cannot start new message: %w", ErrUnfinishedMessage)
 	}
 
-	msgID := s.session.allocateNewMsgID()
+	s.lastMsgHeaders.ConversationID = s.conversation.ID()
+	s.lastMsgHeaders.Slot = s.slot
+	s.lastMsgHeaders.Sender = sender
+	s.lastMsgHeaders.Receiver = receiver
+	s.lastMsgHeaders.EndOfStream = endOfStream
+	s.lastMsgHeaders.EndOfConversation = endOfConversation
 
 	writer := NewMessageWriter(
 		&streamMessageWriterOutput{stream: s},
 		s.hasher,
-		MessageHeaders{
-			StreamID: s.id,
-			Slot:     s.slot,
-			MsgID:    msgID,
-			Sender:   sender,
-			Receiver: receiver,
-		},
+		s.lastMsgHeaders,
 		s.chunkSize,
 	)
 
+	s.lastMsgHeaders.MsgNumber++
 	s.currentWriter = writer
 
 	return writer, nil
@@ -94,7 +94,19 @@ func (s *RecordedStream) Close() error {
 //
 // If there's an unfinished message, will fail with [ErrUnfinishedMessage].
 func (s *RecordedStream) Finalize() error {
-	return s.session.finalizeStream(s)
+	s.conversation.mutex.Lock()
+	defer s.conversation.mutex.Unlock()
+
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	if s.currentWriter != nil {
+		return fmt.Errorf("cannot finalize stream: %w", ErrUnfinishedMessage)
+	}
+
+	s.finalized = true
+
+	return nil
 }
 
 type streamMessageWriterOutput struct {
@@ -102,7 +114,7 @@ type streamMessageWriterOutput struct {
 }
 
 func (o *streamMessageWriterOutput) WriteChunk(chunk database.Chunk) error {
-	return o.stream.session.writeChunk(o.stream.conversation.hasher, chunk)
+	return o.stream.session.writeChunk(chunk)
 }
 
 func (o *streamMessageWriterOutput) Close() error {

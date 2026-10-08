@@ -7,34 +7,33 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/ivknv/netpb/pkg/agents/loopback"
-	"github.com/ivknv/netpb/pkg/client"
+	"github.com/ivknv/netpb/internal/replay/testplaybooks"
+	"github.com/ivknv/netpb/pkg/client/record"
 	"github.com/ivknv/netpb/pkg/database"
+	"github.com/ivknv/netpb/pkg/types"
 )
 
 func TestRecordServer(t *testing.T) {
+	t.Parallel()
+
 	tmpDir := t.TempDir()
-	addr := setupTestServer(t, tmpDir)
+	transport := setupTestServer(t, tmpDir)
+	httpClient := http.Client{Transport: &transport}
+	addr := "http://localhost"
 
-	tests := []struct {
-		name string
-		playbook []database.Chunk
-		chunkSize int
-	}{
-		{"Playbook 1", testPlaybook1, 8},
-		{"Playbook 2", testPlaybook2, 8},
-		{"Playbook 4", testPlaybook4, 8},
-	}
+	for i, playbook := range testplaybooks.AllPlaybooks {
+		chunkSize := getMaxPlaybookChunkSize(playbook)
 
-	for i, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
+		t.Run(fmt.Sprintf("Playbook_%d", i+1), func(t *testing.T) {
+			t.Parallel()
+
 			dbName := fmt.Sprintf("test-session-%d.db", i)
-			recordClient := client.NewRecordClient(addr, &http.Client{})
+			recordClient := record.NewRecordClient(addr, &httpClient)
 			sessionID, err := recordClient.StartSession(
 				context.Background(),
-				client.RecordSessionConfig{
+				record.RecordSessionConfig{
 					PlaybookName: dbName,
-					ChunkSize:    test.chunkSize,
+					ChunkSize:    chunkSize,
 				},
 			)
 			if err != nil {
@@ -43,26 +42,12 @@ func TestRecordServer(t *testing.T) {
 
 			defer func() { _ = recordClient.CancelSession(context.Background(), sessionID) }()
 
-			agent := loopback.NewLoopbackRecordAgent(recordClient, sessionID)
-			defer agent.Close()
-
 			ctx := context.Background()
-
-			for _, chunk := range test.playbook {
-				err := agent.Step(ctx, chunk)
-				if err != nil {
-					t.Fatalf("agent.Step(): %v", err)
-				}
-			}
-
-			err = recordClient.SavePlaybook(ctx, sessionID)
-			if err != nil {
-				t.Fatalf("recordClient.SavePlaybook(): %v", err)
-			}
+			runRecordTest(t, ctx, playbook, recordClient, sessionID)
 
 			// Now check the database contents
 			dbPath := filepath.Join(tmpDir, dbName)
-			db, err := database.OpenPlaybook(context.Background(), dbPath, test.chunkSize, false)
+			db, err := database.OpenPlaybook(context.Background(), dbPath, chunkSize, false)
 			if err != nil {
 				t.Fatalf("OpenPlaybook(): %v", err)
 			}
@@ -77,23 +62,96 @@ func TestRecordServer(t *testing.T) {
 			ch := tx.GetAllChunks(context.Background())
 			chunkCount := 0
 
-			for storedChunk := range ch {
-				if storedChunk.Err != nil {
-					t.Fatalf("GetAllChunks(): %v", storedChunk.Err)
+			for storedChunk, err := range ch {
+				if err != nil {
+					t.Fatalf("GetAllChunks(): %v", err)
 				}
 
 				chunkCount++
 
-				if chunkCount > len(test.playbook) {
-					t.Fatalf("store more chunks (%d) than recorded (%d)", chunkCount, len(test.playbook))
+				if chunkCount > len(playbook) {
+					t.Fatalf("stored more chunks (%d) than recorded (%d)", chunkCount, len(playbook))
 				}
 
-				expectedChunk := test.playbook[chunkCount-1]
+				expectedChunk := playbook[chunkCount-1]
 
-				if !storedChunk.Chunk.Equal(expectedChunk) {
-					t.Fatalf("Stored chunk %d doesn't match the expected", storedChunk.Chunk.SequenceNumber)
+				if !storedChunk.Equal(expectedChunk) {
+					t.Fatalf("stored chunk %d doesn't match the expected\nexpected:%+v\ngot:%+v", storedChunk.SequenceNumber, expectedChunk, storedChunk)
 				}
 			}
 		})
+	}
+}
+
+func runRecordTest(
+	t *testing.T,
+	ctx context.Context,
+	playbook []database.Chunk,
+	recordClient *record.RecordClient,
+	sessionID types.RecordSessionID,
+) {
+	type streamKey struct {
+		conversationID types.ConversationID
+		slot           types.Slot
+	}
+
+	msgClients := map[streamKey]*record.MessageRecorderClient{}
+	activeConversations := map[types.ConversationID]struct{}{}
+
+	for _, chunk := range playbook {
+		k := streamKey{
+			conversationID: chunk.ConversationID,
+			slot:           chunk.Slot,
+		}
+
+		if _, ok := activeConversations[k.conversationID]; !ok {
+			conversationID, err := recordClient.StartNewConversation(ctx, sessionID)
+			if err != nil {
+				t.Fatalf("recordClient.StartNewConversation: %v", err)
+			}
+
+			activeConversations[conversationID] = struct{}{}
+		}
+
+		msgClient, ok := msgClients[k]
+		if !ok {
+			msgClient = recordClient.RecordMessage(
+				ctx,
+				sessionID,
+				k.conversationID,
+				k.slot,
+				record.RecordMessageParams{
+					Sender:            chunk.Sender,
+					Receiver:          chunk.Receiver,
+					EndOfStream:       chunk.EndOfStream,
+					EndOfConversation: chunk.EndOfConversation,
+				},
+			)
+			msgClients[k] = msgClient
+		}
+
+		n, err := msgClient.Write([]byte(chunk.Data))
+		if err != nil {
+			t.Fatalf("msgClient.Write, chunk=%+v: %v", chunk, err)
+		}
+		if n != len(chunk.Data) {
+			t.Fatalf("unexpected n for msgClient.Write, chunk=%+v: got %v, expected %v", chunk, n, len(chunk.Data))
+		}
+
+		if chunk.EndOfMessage {
+			if err := msgClient.Close(); err != nil {
+				t.Fatalf("msgClient.Close, chunk=%+v: %v", chunk, err)
+			}
+
+			delete(msgClients, k)
+
+			if chunk.EndOfConversation {
+				delete(activeConversations, k.conversationID)
+			}
+		}
+	}
+
+	if err := recordClient.SavePlaybook(ctx, sessionID); err != nil {
+		t.Fatalf("recordClient.SavePlaybook: %v", err)
 	}
 }

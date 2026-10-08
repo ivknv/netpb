@@ -541,7 +541,7 @@ func makeChunkQueryFunc(chunks []database.Chunk, checkState CheckStateQueryFunc)
 		}
 
 		for chunk := range candidates {
-			ok, err := checkState(ctx, types.ConversationID(chunk.StreamID), currentHashes)
+			ok, err := checkState(ctx, chunk.ConversationID, currentHashes)
 			if err != nil {
 				return nil, err
 			}
@@ -566,7 +566,7 @@ func makeCheckStateQueryFunc(chunks []database.Chunk) CheckStateQueryFunc {
 	index := make(map[key]struct{})
 	for i := range chunks {
 		chunk := &chunks[i]
-		index[key{id: types.ConversationID(chunk.StreamID), hash: chunk.HashSoFar}] = struct{}{}
+		index[key{id: chunk.ConversationID, hash: chunk.HashSoFar}] = struct{}{}
 	}
 
 	return func(
@@ -593,7 +593,7 @@ func makeConversationQueryFunc(chunks []database.Chunk) ConversationQueryFunc {
 	index := make(map[types.ConversationID][]*database.Chunk)
 	for i := range chunks {
 		chunk := &chunks[i]
-		index[types.ConversationID(chunk.StreamID)] = append(index[types.ConversationID(chunk.StreamID)], chunk)
+		index[chunk.ConversationID] = append(index[chunk.ConversationID], chunk)
 	}
 
 	return func(ctx context.Context, conversationID types.ConversationID) iter.Seq2[*database.Chunk, error] {

@@ -98,7 +98,7 @@ func (b ChunkListBuilder) Chunk(data string, endOfMessage bool) ChunkListBuilder
 	state := b.getOrMakeSlotState()
 	chunk := database.Chunk{
 		SequenceNumber:    b.state.sequenceNumber,
-		StreamID:          types.StreamID(b.state.conversationID),
+		ConversationID:    b.state.conversationID,
 		Slot:              b.state.slot,
 		MsgNumber:         state.msgNumber,
 		ChunkNumber:       state.chunkNumber,

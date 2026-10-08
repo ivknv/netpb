@@ -2,11 +2,12 @@ package replay
 
 import (
 	"context"
-	"fmt"
+	"iter"
 	"log/slog"
 	"sync"
 	"time"
 
+	"github.com/ivknv/netpb/internal/replay/broker"
 	"github.com/ivknv/netpb/internal/replay/stalldeadline"
 	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
@@ -17,18 +18,17 @@ import (
 // recorded sequence order.
 //
 // Use [OpenReplaySession] to create a session from a database file, then
-// [ReplaySession.BeginStream] to create replay streams. Each
-// stream independently replays its send and receive messages.
+// [ReplaySession.BeginConversation] to create conversation replays. Each
+// conversation manages its own streams (organized into slots), which
+// independently replay their incoming and outgoing messages.
 //
 // Chunk dispatch runs in a background goroutine that reads chunks from the
-// database sequentially and feeds them into per-stream channels. A
-// stream blocks on its channel until its turn in the recorded
-// sequence, which provides reordering tolerance.
+// database sequentially and feeds them into a broker, which ensures the chunks
+// are delivered in the original recorded order to all the subscribers.
 //
-// If any stream encounters a terminal error, the session is cancelled
-// and all subsequent streams fail. Use [ReplaySession.Cancel] to
-// abort a session early, and [ReplaySession.Close] to release resources
-// after completion.
+// [ReplaySession.Cancel] can be used to abort a session early.
+// [ReplaySession.Close] must be always called to release resources after
+// completion.
 //
 // A [StallDeadline] monitors for deadlocks: if the configured
 // [ReplaySessionConfig.StallTimeout] elapses with no chunk dispatch
@@ -39,11 +39,15 @@ type ReplaySession struct {
 	ctx    context.Context
 	cancel context.CancelCauseFunc
 	wg     sync.WaitGroup
-	logger *slog.Logger
+	config ReplaySessionConfig
+	mutex  sync.Mutex
 
-	router     *streamRouter
-	queries    *replayQueries
+	conversationReplays map[types.ConversationReplayID]*ConversationReplay
+	broker              *broker.ChunkBroker
+
 	dispatcher *replayDispatcher
+
+	playbook *database.Playbook
 }
 
 // Configuration for [ReplaySession].
@@ -53,6 +57,15 @@ type ReplaySessionConfig struct {
 	// A zero value disables stall detection.
 	StallTimeout time.Duration
 
+	// QueryDelay is a duration of time after which the database is queried in
+	// an attempt to detect a replay mismatch instead of waiting for the
+	// session to stall.
+	//
+	// Bigger value reduces the database overhead but may delay replay mismatch
+	// detection in some case. For most cases, a small value like 50
+	// milliseconds is recommended.
+	QueryDelay time.Duration
+
 	// Logger that will be used by the replay session.
 	Logger *slog.Logger
 }
@@ -61,12 +74,9 @@ type ReplaySessionConfig struct {
 // a valid SQLite URI (e.g., "file:/path/to/db?mode=ro").
 //
 // The session begins dispatching chunks in a background goroutine immediately.
-// Streams created via [ReplaySession.BeginStream] block on their
-// per-stream channel until the dispatcher reaches their position in the
-// recorded sequence.
 //
 // The session is tied to parentCtx: if parentCtx is cancelled, the session is
-// implicitly cancelled. Use [ReplaySession.Close] to release resources.
+// implicitly cancelled.
 //
 // If the database cannot be opened, returns [database.ErrCannotOpen], otherwise
 // if there was a different error, returns that error unchanged.
@@ -87,27 +97,32 @@ func OpenReplaySession(
 		return nil, err
 	}
 
-	config.Logger.Info("Opened replay session", "dbPath", dbPath, "chunkSize", db.ChunkSize)
+	config.Logger.Info("Opened replay session", "dbPath", dbPath, "chunkSize", db.ChunkSize())
 
-	stallDeadline := stalldeadline.NewStallDeadline(config.StallTimeout, func() { cancel(ErrStall) })
-
-	claimCache := newStreamClaimCache()
-	router := newStreamRouter(ctx, config.Logger, claimCache)
-	queries := newReplayQueries(ctx, config.Logger, claimCache, db)
-	dispatcher := newReplayDispatcher(ctx, cancel, config.Logger, router, queries, stallDeadline)
-
-	router.dispatcher = dispatcher
+	stallDeadline := stalldeadline.NewStallDeadline(
+		config.StallTimeout,
+		func() { cancel(ErrStall) },
+	)
 
 	session := ReplaySession{
-		ctx:        ctx,
-		cancel:     cancel,
-		logger:     config.Logger,
-		router:     router,
-		queries:    queries,
-		dispatcher: dispatcher,
+		ctx:                 ctx,
+		cancel:              cancel,
+		config:              config,
+		conversationReplays: make(map[types.ConversationReplayID]*ConversationReplay),
+		playbook:            db,
 	}
 
-	session.wg.Go(dispatcher.DispatchLoop)
+	session.broker = broker.NewChunkBroker(session.queryChunk, session.queryConversation, session.checkConversationState)
+	session.dispatcher = newReplayDispatcher(replayDispatcherDeps{
+		Context:       ctx,
+		Cancel:        cancel,
+		Publisher:     session.broker.Publisher(),
+		StallDeadline: stallDeadline,
+		Playbook:      db,
+		Logger:        config.Logger,
+	})
+
+	session.wg.Go(session.dispatcher.DispatchLoop)
 
 	return &session, nil
 }
@@ -119,22 +134,29 @@ func (s *ReplaySession) Context() context.Context {
 
 // Cancel cancels replay session's context with cause.
 func (s *ReplaySession) Cancel(cause error) {
-	s.logger.Info("Cancelling context", "cause", cause)
+	s.config.Logger.Info("Cancelling context", "cause", cause)
 	s.cancel(cause)
 }
 
 // Close the replay session, release its associated resources. If the session
 // is still running, the context will be canceled with nil cause first.
 func (s *ReplaySession) Close() error {
-	s.logger.Info("Closing replay session")
+	s.config.Logger.Info("Closing replay session")
 
 	s.cancel(nil)
 	s.wg.Wait()
 
-	s.router.CleanupStreamReplays()
+	s.cleanupReplays()
 
-	if err := s.queries.Close(); err != nil {
-		return err
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	if s.playbook != nil {
+		if err := s.playbook.Close(); err != nil {
+			return err
+		}
+
+		s.playbook = nil
 	}
 
 	return nil
@@ -146,48 +168,72 @@ func (s *ReplaySession) IsDone() bool {
 	return s.dispatcher.IsDone()
 }
 
-// Creates a new [StreamReplay] instance for the given role pair. The
-// stream begins in an idle state; call [StreamReplay.BeginSend] or
-// [StreamReplay.BeginRecv] to start the first message.
+// Creates a new [ConversationReplay] instance for the given role pair.
 //
-// The clientRole and serverRole are opaque labels that must match the roles
+// agentRole and serverRole are opaque labels that must match the roles
 // used during recording. They will be used for matching by sender and receiver
 // columns in the database.
 //
 // Possible errors:
-//   - [ErrNoMatchingStream] when session is already done
+//   - [ErrSessionDone] when session is already done
 //   - any other context error
 //
-// On success, returns a new [StreamReplay] instance.
-func (s *ReplaySession) BeginStream(agentRole types.AgentRole, serverRole types.ServerRole) (*StreamReplay, error) {
+// On success, returns a new [ConversationReplay] instance.
+func (s *ReplaySession) BeginConversation(agentRole types.AgentRole, serverRole types.ServerRole) (*ConversationReplay, error) {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
 	if s.IsDone() {
-		return nil, fmt.Errorf("%w: session is already done", ErrNoMatchingStream)
+		return nil, ErrSessionDone
 	}
 
 	if s.ctx.Err() != nil {
 		return nil, context.Cause(s.ctx)
 	}
 
-	streamReplayID := s.router.AllocateStreamReplayID()
+	sub := s.broker.NewSubscriber()
+	replayID := sub.ReplayID()
 
-	s.logger.Debug(
-		"Starting a new stream replay",
-		"streamReplayID", streamReplayID,
+	s.config.Logger.Debug(
+		"Starting a new conversation replay",
+		"replayID", replayID,
 		"agentRole", agentRole,
 		"serverRole", serverRole,
 	)
 
-	streamReplay := newStreamReplay(s, streamReplayID, agentRole, serverRole)
-	s.router.AddStreamReplay(streamReplay)
+	conversationReplay := NewConversationReplay(
+		ConversationReplayConfig{
+			ReplayID:   replayID,
+			ChunkSize:  s.ChunkSize(),
+			AgentRole:  agentRole,
+			ServerRole: serverRole,
+		},
+		ConversationReplayDeps{
+			Subscriber:       sub,
+			AckChunkCallback: s.dispatcher.AckChunk,
+			StallDeadline:    s.dispatcher.StallDeadline(),
+		},
+	)
+	s.conversationReplays[replayID] = conversationReplay
 
-	return streamReplay, nil
+	return conversationReplay, nil
 }
 
-// Retrieve a [StreamReplay] instance that was previously created with
-// [ReplaySession.BeginStream]. If there's no active instance with the
+func (s *ReplaySession) CloseConversation(replayID types.ConversationReplayID) {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	delete(s.conversationReplays, replayID)
+}
+
+// Retrieve a [ConversationReplay] instance that was previously created with
+// [ReplaySession.BeginConversation]. If there's no active instance with the
 // specified ID, returns nil.
-func (s *ReplaySession) GetStreamReplay(streamReplayID types.StreamReplayID) *StreamReplay {
-	return s.router.GetStreamReplay(streamReplayID)
+func (s *ReplaySession) GetConversationReplay(replayID types.ConversationReplayID) *ConversationReplay {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	return s.conversationReplays[replayID]
 }
 
 // Get sequence number of the last chunk that was retrieved from the database.
@@ -198,10 +244,153 @@ func (s *ReplaySession) SequenceNumber() types.SequenceNumber {
 
 // Get chunk size that is used within the replayed session.
 func (s *ReplaySession) ChunkSize() int {
-	return s.queries.playbook.ChunkSize()
+	return s.playbook.ChunkSize()
 }
 
 // Get the stall timeout that is used within the replayed session.
 func (s *ReplaySession) StallTimeout() time.Duration {
 	return s.dispatcher.StallDeadline().Timeout()
+}
+
+func (s *ReplaySession) Config() ReplaySessionConfig {
+	return s.config
+}
+
+func (s *ReplaySession) cleanupReplays() {
+	s.config.Logger.Debug("Cleaning up conversation replays")
+
+	for {
+		ids := make([]types.ConversationReplayID, 0)
+
+		func() {
+			s.mutex.Lock()
+			defer s.mutex.Unlock()
+
+			for id := range s.conversationReplays {
+				ids = append(ids, id)
+			}
+		}()
+
+		if len(ids) == 0 {
+			break
+		}
+
+		for _, id := range ids {
+			s.CloseConversation(id)
+		}
+	}
+}
+
+func (s *ReplaySession) queryChunk(
+	ctx context.Context,
+	currentHashes map[types.Slot]string,
+	minSequenceNumber types.SequenceNumber,
+	trigger broker.SubscriptionTrigger,
+) (*database.Chunk, error) {
+	tx, err := s.playbook.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var chunks iter.Seq2[*database.Chunk, error]
+	if len(trigger.StreamHash) != 0 {
+		chunks = tx.MatchByContent(
+			ctx,
+			database.ContentSignature{
+				MinSequenceNumber: minSequenceNumber,
+				HashSoFar:         trigger.StreamHash,
+			},
+		)
+	} else {
+		chunks = tx.MatchByDirection(
+			ctx,
+			database.DirectionSignature{
+				MinSequenceNumber: minSequenceNumber,
+				PreviousHash:      currentHashes[trigger.Slot],
+				Slot:              trigger.Slot,
+				Sender:            trigger.Sender,
+				Receiver:          trigger.Receiver,
+			},
+		)
+	}
+
+	needStateCheck := len(currentHashes) > 1 || (len(currentHashes) == 1 && currentHashes[trigger.Slot] == "")
+
+	for chunk, err := range chunks {
+		if err != nil {
+			return nil, err
+		}
+
+		// Avoid clearly unnecessary database queries
+		if needStateCheck {
+			ok, err := s.checkConversationState(ctx, chunk.ConversationID, currentHashes)
+			if err != nil {
+				return nil, err
+			}
+
+			if !ok {
+				continue
+			}
+		}
+
+		return chunk, nil
+	}
+
+	return nil, nil
+}
+
+func (s *ReplaySession) queryConversation(
+	ctx context.Context,
+	conversationID types.ConversationID,
+) iter.Seq2[*database.Chunk, error] {
+	return func(yield func(*database.Chunk, error) bool) {
+		tx, err := s.playbook.Begin()
+		if err != nil {
+			_ = yield(nil, err)
+			return
+		}
+		defer func() { _ = tx.Rollback() }()
+
+		for chunk, err := range tx.GetConversationChunks(ctx, conversationID) {
+			if !yield(chunk, err) {
+				return
+			}
+		}
+	}
+}
+
+func (s *ReplaySession) checkConversationState(
+	ctx context.Context,
+	conversationID types.ConversationID,
+	currentHashes map[types.Slot]string,
+) (bool, error) {
+	tx, err := s.playbook.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	for _, hash := range currentHashes {
+		if hash == "" {
+			continue
+		}
+
+		sig := database.ContentSignature{ConversationID: conversationID, HashSoFar: hash}
+		found := false
+		for _, err := range tx.MatchByContent(ctx, sig) {
+			if err != nil {
+				return false, err
+			}
+
+			found = true
+			break
+		}
+
+		if !found {
+			return false, nil
+		}
+	}
+
+	return true, nil
 }

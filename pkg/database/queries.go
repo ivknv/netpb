@@ -3,8 +3,7 @@ package database
 import (
 	"context"
 	"database/sql"
-	"fmt"
-	"runtime/debug"
+	"iter"
 
 	"github.com/ivknv/netpb/pkg/types"
 )
@@ -14,10 +13,10 @@ type addChunkQuery struct{ queryBase }
 func (q *addChunkQuery) Prepare(ctx context.Context, db *sql.DB) error {
 	return q.queryBase.Prepare(ctx, db, `
 	INSERT INTO chunks(
-		seqnum, streamid, slot, msgid, chunknum, sender, receiver, data,
-		hash, prevhash, convhash, endofmsg, msgnum, endofstream, endofconv
+		seqnum, convid, slot, chunknum, sender, receiver, data,
+		hash, prevhash, endofmsg, msgnum, endofstream, endofconv
 	)
-	VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15);
+	VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13);
 	`)
 }
 
@@ -25,16 +24,14 @@ func (q *addChunkQuery) Exec(ctx context.Context, tx *sql.Tx, chunk Chunk) error
 	_, err := q.Stmt(ctx, tx).ExecContext(
 		ctx,
 		chunk.SequenceNumber,
-		chunk.StreamID,
+		chunk.ConversationID,
 		chunk.Slot,
-		chunk.MsgID,
 		chunk.ChunkNumber,
 		chunk.Sender,
 		chunk.Receiver,
 		[]byte(chunk.Data),
 		chunk.HashSoFar,
 		chunk.PreviousHash,
-		chunk.ConversationHash,
 		chunk.EndOfMessage,
 		chunk.MsgNumber,
 		chunk.EndOfStream,
@@ -48,37 +45,18 @@ type getAllChunksQuery struct{ queryBase }
 func (q *getAllChunksQuery) Prepare(ctx context.Context, db *sql.DB) error {
 	return q.queryBase.Prepare(ctx, db, `
 	SELECT
-		seqnum, streamid, slot, msgid, chunknum, sender, receiver, data,
-		hash, prevhash, convhash, endofmsg, msgnum, endofstream, endofconv
+		seqnum, convid, slot, chunknum, sender, receiver, data,
+		hash, prevhash, endofmsg, msgnum, endofstream, endofconv
 	FROM chunks
 	ORDER BY seqnum ASC;
 	`)
 }
 
-func (q *getAllChunksQuery) Many(ctx context.Context, tx *sql.Tx) <-chan ChunkOrError {
-	ch := make(chan ChunkOrError, 8)
-
-	trySend := func(result ChunkOrError) bool {
-		select {
-		case <-ctx.Done():
-			return false
-		case ch <- result:
-			return true
-		}
-	}
-
-	go func() {
-		defer close(ch)
-
-		defer func() {
-			if err := recover(); err != nil {
-				trySend(ChunkOrError{Err: fmt.Errorf("panic: %v\n%s", err, debug.Stack())})
-			}
-		}()
-
+func (q *getAllChunksQuery) Many(ctx context.Context, tx *sql.Tx) iter.Seq2[*Chunk, error] {
+	return func(yield func(*Chunk, error) bool) {
 		rows, err := q.Stmt(ctx, tx).QueryContext(ctx)
 		if err != nil {
-			trySend(ChunkOrError{Err: err})
+			_ = yield(nil, err)
 			return
 		}
 		defer func() { _ = rows.Close() }()
@@ -88,201 +66,120 @@ func (q *getAllChunksQuery) Many(ctx context.Context, tx *sql.Tx) <-chan ChunkOr
 
 			err = rows.Scan(
 				&chunk.SequenceNumber,
-				&chunk.StreamID,
+				&chunk.ConversationID,
 				&chunk.Slot,
-				&chunk.MsgID,
 				&chunk.ChunkNumber,
 				&chunk.Sender,
 				&chunk.Receiver,
 				&chunk.Data,
 				&chunk.HashSoFar,
 				&chunk.PreviousHash,
-				&chunk.ConversationHash,
 				&chunk.EndOfMessage,
 				&chunk.MsgNumber,
 				&chunk.EndOfStream,
 				&chunk.EndOfConversation,
 			)
 			if err != nil {
-				trySend(ChunkOrError{Err: err})
+				_ = yield(nil, err)
 				return
 			}
 
-			if !trySend(ChunkOrError{Chunk: &chunk}) {
+			if !yield(&chunk, nil) {
 				return
 			}
 		}
 
 		if err := rows.Err(); err != nil {
-			trySend(ChunkOrError{Err: err})
+			_ = yield(nil, err)
 		}
-	}()
-
-	return ch
+	}
 }
 
-type getStreamChunksQuery struct{ queryBase }
+type getConversationChunksQuery struct{ queryBase }
 
-func (q *getStreamChunksQuery) Prepare(ctx context.Context, db *sql.DB) error {
+func (q *getConversationChunksQuery) Prepare(ctx context.Context, db *sql.DB) error {
 	return q.queryBase.Prepare(ctx, db, `
 	SELECT
-		seqnum, slot, msgid, chunknum, sender, receiver, data,
-		hash, prevhash, convhash, endofmsg, msgnum, endofstream, endofconv
+		seqnum, slot, chunknum, sender, receiver, data, hash, prevhash,
+		endofmsg, msgnum, endofstream, endofconv
 	FROM chunks
-	WHERE streamid=?1
+	WHERE convid=?1
 	ORDER BY seqnum ASC;
 	`)
 }
 
-func (q *getStreamChunksQuery) Many(ctx context.Context, tx *sql.Tx, streamID types.StreamID) <-chan ChunkOrError {
-	ch := make(chan ChunkOrError, 8)
-
-	trySend := func(result ChunkOrError) bool {
-		select {
-		case <-ctx.Done():
-			return false
-		case ch <- result:
-			return true
-		}
-	}
-
-	go func() {
-		defer close(ch)
-
-		defer func() {
-			if err := recover(); err != nil {
-				trySend(ChunkOrError{Err: fmt.Errorf("panic: %v\n%s", err, debug.Stack())})
-			}
-		}()
-
-		rows, err := q.Stmt(ctx, tx).QueryContext(ctx, streamID)
+func (q *getConversationChunksQuery) Many(ctx context.Context, tx *sql.Tx, conversationID types.ConversationID) iter.Seq2[*Chunk, error] {
+	return func(yield func(*Chunk, error) bool) {
+		rows, err := q.Stmt(ctx, tx).QueryContext(ctx, conversationID)
 		if err != nil {
-			trySend(ChunkOrError{Err: err})
+			_ = yield(nil, err)
 			return
 		}
 		defer func() { _ = rows.Close() }()
 
 		for rows.Next() {
-			chunk := Chunk{StreamID: streamID}
+			chunk := Chunk{ConversationID: conversationID}
 
 			err = rows.Scan(
 				&chunk.SequenceNumber,
 				&chunk.Slot,
-				&chunk.MsgID,
 				&chunk.ChunkNumber,
 				&chunk.Sender,
 				&chunk.Receiver,
 				&chunk.Data,
 				&chunk.HashSoFar,
 				&chunk.PreviousHash,
-				&chunk.ConversationHash,
 				&chunk.EndOfMessage,
 				&chunk.MsgNumber,
 				&chunk.EndOfStream,
 				&chunk.EndOfConversation,
 			)
 			if err != nil {
-				trySend(ChunkOrError{Err: err})
+				_ = yield(nil, err)
 				return
 			}
 
-			if !trySend(ChunkOrError{Chunk: &chunk}) {
+			if !yield(&chunk, nil) {
 				return
 			}
 		}
 
 		if err := rows.Err(); err != nil {
-			trySend(ChunkOrError{Err: err})
+			_ = yield(nil, err)
 		}
-	}()
-
-	return ch
+	}
 }
 
-type indexStreamMessagesQuery struct{ queryBase }
+type identifyChunkByContentQuery struct{ queryBase }
 
-func (q *indexStreamMessagesQuery) Prepare(ctx context.Context, db *sql.DB) error {
-	return q.queryBase.Prepare(ctx, db, `
-	UPDATE chunks SET msgnum=idx-1 FROM (
-		SELECT msgid AS ranked_msgid, ROW_NUMBER() OVER (ORDER BY seqnum) as idx
-		FROM chunks
-		WHERE streamid=?1 AND chunknum=0
-	) WHERE msgid=ranked_msgid AND streamid=?1;
-	`)
-}
-
-func (q *indexStreamMessagesQuery) Exec(ctx context.Context, tx *sql.Tx, streamID types.StreamID) error {
-	_, err := q.Stmt(ctx, tx).ExecContext(ctx, streamID)
-	return err
-}
-
-type endStreamQuery struct{ queryBase }
-
-func (q *endStreamQuery) Prepare(ctx context.Context, db *sql.DB) error {
-	return q.queryBase.Prepare(ctx, db, `
-	UPDATE chunks
-	SET endofstream = 1
-	WHERE streamid = ?1 AND seqnum=(
-		SELECT seqnum FROM chunks WHERE streamid=?1 ORDER BY seqnum DESC LIMIT 1
-	);
-	`)
-}
-
-func (q *endStreamQuery) Exec(ctx context.Context, tx *sql.Tx, streamID types.StreamID) error {
-	_, err := q.Stmt(ctx, tx).ExecContext(ctx, streamID)
-	return err
-}
-
-type endConversationQuery struct{ queryBase }
-
-func (q *endConversationQuery) Prepare(ctx context.Context, db *sql.DB) error {
-	return q.queryBase.Prepare(ctx, db, `
-	UPDATE chunks
-	SET endofconv = 1
-	WHERE streamid = ?1 AND seqnum=(
-		SELECT seqnum FROM chunks WHERE streamid=?1 ORDER BY seqnum DESC LIMIT 1
-	);
-	`)
-}
-
-func (q *endConversationQuery) Exec(ctx context.Context, tx *sql.Tx, conversationID types.ConversationID) error {
-	_, err := q.Stmt(ctx, tx).ExecContext(ctx, conversationID)
-	return err
-}
-
-type identifyStreamByContentQuery struct{ queryBase }
-
-func (q *identifyStreamByContentQuery) Prepare(ctx context.Context, db *sql.DB) error {
+func (q *identifyChunkByContentQuery) Prepare(ctx context.Context, db *sql.DB) error {
 	return q.queryBase.Prepare(ctx, db, `
 	SELECT
-		seqnum, streamid, slot, msgid, chunknum, sender, receiver, data,
-		prevhash, convhash, endofmsg, msgnum, endofstream, endofconv
+		seqnum, convid, slot, chunknum, sender, receiver, data,
+		prevhash, endofmsg, msgnum, endofstream, endofconv
 	FROM chunks
-	WHERE seqnum>=?1 AND streamid>=?2 AND hash=?3
+	WHERE seqnum>=?1 AND hash=?2
 	ORDER BY seqnum ASC;
 	`)
 }
 
-func (q *identifyStreamByContentQuery) Query(ctx context.Context, tx *sql.Tx, sig ContentSignature) (*sql.Rows, error) {
+func (q *identifyChunkByContentQuery) Query(ctx context.Context, tx *sql.Tx, sig ContentSignature) (*sql.Rows, error) {
 	return q.Stmt(ctx, tx).QueryContext(ctx,
 		sig.MinSequenceNumber,
-		sig.MinStreamID,
 		sig.HashSoFar,
 	)
 }
 
-func (q *identifyStreamByContentQuery) ScanRows(rows *sql.Rows, chunk *Chunk) error {
+func (q *identifyChunkByContentQuery) ScanRows(rows *sql.Rows, chunk *Chunk) error {
 	return rows.Scan(
 		&chunk.SequenceNumber,
-		&chunk.StreamID,
+		&chunk.ConversationID,
 		&chunk.Slot,
-		&chunk.MsgID,
 		&chunk.ChunkNumber,
 		&chunk.Sender,
 		&chunk.Receiver,
 		&chunk.Data,
 		&chunk.PreviousHash,
-		&chunk.ConversationHash,
 		&chunk.EndOfMessage,
 		&chunk.MsgNumber,
 		&chunk.EndOfStream,
@@ -290,155 +187,164 @@ func (q *identifyStreamByContentQuery) ScanRows(rows *sql.Rows, chunk *Chunk) er
 	)
 }
 
-func (q *identifyStreamByContentQuery) One(ctx context.Context, tx *sql.Tx, sig ContentSignature) (*Chunk, error) {
-	rows, err := q.Query(ctx, tx, sig)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
+func (q *identifyChunkByContentQuery) Many(ctx context.Context, tx *sql.Tx, sig ContentSignature) iter.Seq2[*Chunk, error] {
+	return func(yield func(*Chunk, error) bool) {
+		rows, err := q.Query(ctx, tx, sig)
+		if err != nil {
+			_ = yield(nil, err)
+			return
+		}
+		defer func() { _ = rows.Close() }()
 
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			return nil, err
+		for rows.Next() {
+			chunk := Chunk{HashSoFar: sig.HashSoFar}
+			if err := q.ScanRows(rows, &chunk); err != nil {
+				_ = yield(nil, err)
+				return
+			}
+
+			if !yield(&chunk, nil) {
+				return
+			}
 		}
 
-		return nil, nil
+		if err := rows.Err(); err != nil {
+			_ = yield(nil, err)
+			return
+		}
 	}
-
-	chunk := Chunk{HashSoFar: sig.HashSoFar}
-	if err = q.ScanRows(rows, &chunk); err != nil {
-		return nil, err
-	}
-
-	return &chunk, nil
 }
 
-type identifyMsgByDirectionWithHashQuery struct{ queryBase }
+type identifyChunkByContentAndConversationIDQuery struct{ queryBase }
 
-func (q *identifyMsgByDirectionWithHashQuery) Prepare(ctx context.Context, db *sql.DB) error {
+func (q *identifyChunkByContentAndConversationIDQuery) Prepare(ctx context.Context, db *sql.DB) error {
 	return q.queryBase.Prepare(ctx, db, `
 	SELECT
-		c2.seqnum, c2.streamid, c2.slot, c2.msgid, c2.data, c2.hash, c2.prevhash, c2.convhash,
-		c2.endofmsg, c2.msgnum, c2.endofstream, c2.endofconv
-	FROM chunks AS c1
-	INNER JOIN chunks AS c2 ON c2.msgnum = c1.msgnum + 1
-	WHERE
-		c1.hash = ?2  AND
-		c1.endofmsg=1 AND
-
-		c2.seqnum >= ?1  AND
-		c2.sender = ?3   AND
-		c2.receiver = ?4 AND
-		c2.chunknum = 0
-	ORDER BY c1.seqnum ASC, c2.seqnum ASC
-	LIMIT 1;
+		seqnum, slot, chunknum, sender, receiver, data,
+		prevhash, endofmsg, msgnum, endofstream, endofconv
+	FROM chunks
+	WHERE seqnum>=?1 AND convid=?2 AND hash=?3
+	ORDER BY seqnum ASC;
 	`)
 }
 
-func (q *identifyMsgByDirectionWithHashQuery) One(ctx context.Context, tx *sql.Tx, sig DirectionWithHashSignature) (*Chunk, error) {
-	rows, err := q.Stmt(ctx, tx).QueryContext(ctx,
+func (q *identifyChunkByContentAndConversationIDQuery) Query(ctx context.Context, tx *sql.Tx, sig ContentSignature) (*sql.Rows, error) {
+	return q.Stmt(ctx, tx).QueryContext(ctx,
 		sig.MinSequenceNumber,
+		sig.ConversationID,
 		sig.HashSoFar,
-		sig.Sender,
-		sig.Receiver,
 	)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
+}
 
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			return nil, err
-		}
-
-		return nil, nil
-	}
-
-	chunk := Chunk{Sender: sig.Sender, Receiver: sig.Receiver}
-	err = rows.Scan(
+func (q *identifyChunkByContentAndConversationIDQuery) ScanRows(rows *sql.Rows, chunk *Chunk) error {
+	return rows.Scan(
 		&chunk.SequenceNumber,
-		&chunk.StreamID,
 		&chunk.Slot,
-		&chunk.MsgID,
+		&chunk.ChunkNumber,
+		&chunk.Sender,
+		&chunk.Receiver,
 		&chunk.Data,
-		&chunk.HashSoFar,
 		&chunk.PreviousHash,
-		&chunk.ConversationHash,
 		&chunk.EndOfMessage,
 		&chunk.MsgNumber,
 		&chunk.EndOfStream,
 		&chunk.EndOfConversation,
 	)
-	if err != nil {
-		return nil, err
-	}
-
-	return &chunk, nil
 }
 
-type identifyStreamByPeersQuery struct{ queryBase }
+func (q *identifyChunkByContentAndConversationIDQuery) Many(ctx context.Context, tx *sql.Tx, sig ContentSignature) iter.Seq2[*Chunk, error] {
+	return func(yield func(*Chunk, error) bool) {
+		rows, err := q.Query(ctx, tx, sig)
+		if err != nil {
+			_ = yield(nil, err)
+			return
+		}
+		defer func() { _ = rows.Close() }()
 
-func (q *identifyStreamByPeersQuery) Prepare(ctx context.Context, db *sql.DB) error {
+		for rows.Next() {
+			chunk := Chunk{HashSoFar: sig.HashSoFar, ConversationID: sig.ConversationID}
+			if err := q.ScanRows(rows, &chunk); err != nil {
+				_ = yield(nil, err)
+				return
+			}
+
+			if !yield(&chunk, nil) {
+				return
+			}
+		}
+
+		if err := rows.Err(); err != nil {
+			_ = yield(nil, err)
+			return
+		}
+	}
+}
+
+type identifyNextChunkByDirectionQuery struct{ queryBase }
+
+func (q *identifyNextChunkByDirectionQuery) Prepare(ctx context.Context, db *sql.DB) error {
 	return q.queryBase.Prepare(ctx, db, `
-	SELECT 
-		seqnum, streamid, slot, msgid, chunknum, sender, receiver, data,
-		hash, prevhash, convhash, endofmsg, endofstream, endofconv
+	SELECT seqnum, convid, msgnum, chunknum, data, hash, endofmsg, endofstream, endofconv
 	FROM chunks
 	WHERE
-		seqnum >= ?1   AND
-		streamid >= ?2 AND
-		chunknum=0     AND
-		sender   IN (?3, ?4) AND
-		receiver IN (?3, ?4) AND
-		msgnum=0
-	ORDER BY seqnum ASC
-	LIMIT 1;
+		seqnum   >= ?1 AND
+		slot      = ?2 AND
+		prevhash  = ?3 AND
+		sender    = ?4 AND
+		receiver  = ?5
+	ORDER BY seqnum ASC;
 	`)
 }
 
-func (q *identifyStreamByPeersQuery) One(ctx context.Context, tx *sql.Tx, sig PeerSignature) (*Chunk, error) {
-	rows, err := q.Stmt(ctx, tx).QueryContext(ctx,
-		sig.MinSequenceNumber,
-		sig.MinStreamID,
-		sig.Peer1,
-		sig.Peer2,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
+func (q *identifyNextChunkByDirectionQuery) Many(ctx context.Context, tx *sql.Tx, sig DirectionSignature) iter.Seq2[*Chunk, error] {
+	return func(yield func(*Chunk, error) bool) {
+		rows, err := q.Stmt(ctx, tx).QueryContext(ctx,
+			sig.MinSequenceNumber,
+			sig.Slot,
+			sig.PreviousHash,
+			sig.Sender,
+			sig.Receiver,
+		)
+		if err != nil {
+			_ = yield(nil, err)
+			return
+		}
+		defer func() { _ = rows.Close() }()
 
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			return nil, err
+		for rows.Next() {
+			chunk := Chunk{
+				Slot:         sig.Slot,
+				Sender:       sig.Sender,
+				Receiver:     sig.Receiver,
+				PreviousHash: sig.PreviousHash,
+			}
+			err := rows.Scan(
+				&chunk.SequenceNumber,
+				&chunk.ConversationID,
+				&chunk.MsgNumber,
+				&chunk.ChunkNumber,
+				&chunk.Data,
+				&chunk.HashSoFar,
+				&chunk.EndOfMessage,
+				&chunk.EndOfStream,
+				&chunk.EndOfConversation,
+			)
+
+			if err != nil {
+				_ = yield(nil, err)
+				return
+			}
+
+			if !yield(&chunk, nil) {
+				return
+			}
 		}
 
-		return nil, nil
+		if err := rows.Err(); err != nil {
+			_ = yield(nil, err)
+			return
+		}
 	}
-
-	chunk := Chunk{MsgNumber: 0}
-	err = rows.Scan(
-		&chunk.SequenceNumber,
-		&chunk.StreamID,
-		&chunk.Slot,
-		&chunk.MsgID,
-		&chunk.ChunkNumber,
-		&chunk.Sender,
-		&chunk.Receiver,
-		&chunk.Data,
-		&chunk.HashSoFar,
-		&chunk.PreviousHash,
-		&chunk.ConversationHash,
-		&chunk.EndOfMessage,
-		&chunk.EndOfStream,
-		&chunk.EndOfConversation,
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	return &chunk, nil
 }
 
 type getChunkQuery struct{ queryBase }
@@ -446,8 +352,8 @@ type getChunkQuery struct{ queryBase }
 func (q *getChunkQuery) Prepare(ctx context.Context, db *sql.DB) error {
 	return q.queryBase.Prepare(ctx, db, `
 	SELECT
-		streamid, slot, msgid, chunknum, sender, receiver, data,
-		hash, prevhash, convhash, endofmsg, msgnum, endofstream, endofconv
+		convid, slot, chunknum, sender, receiver, data, hash, prevhash,
+		endofmsg, msgnum, endofstream, endofconv
 	FROM chunks
 	WHERE seqnum = ?1
 	LIMIT 1;
@@ -471,16 +377,14 @@ func (q *getChunkQuery) One(ctx context.Context, tx *sql.Tx, sequenceNumber type
 
 	chunk := Chunk{SequenceNumber: sequenceNumber}
 	err = rows.Scan(
-		&chunk.StreamID,
+		&chunk.ConversationID,
 		&chunk.Slot,
-		&chunk.MsgID,
 		&chunk.ChunkNumber,
 		&chunk.Sender,
 		&chunk.Receiver,
 		&chunk.Data,
 		&chunk.HashSoFar,
 		&chunk.PreviousHash,
-		&chunk.ConversationHash,
 		&chunk.EndOfMessage,
 		&chunk.MsgNumber,
 		&chunk.EndOfStream,

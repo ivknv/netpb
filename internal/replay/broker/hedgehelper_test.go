@@ -14,13 +14,13 @@ func TestHedgeHelperNotification(t *testing.T) {
 	helper := internal.NewHedgeHelper()
 
 	chunk := database.Chunk{
-		SequenceNumber:   123,
-		Slot:             0,
-		Data:             "first",
-		HashSoFar:        "s1",
-		PreviousHash:     "",
-		Sender:           "S",
-		Receiver:         "R",
+		SequenceNumber: 123,
+		Slot:           0,
+		Data:           "first",
+		HashSoFar:      "s1",
+		PreviousHash:   "",
+		Sender:         "S",
+		Receiver:       "R",
 	}
 
 	replayID := types.ConversationReplayID(1)

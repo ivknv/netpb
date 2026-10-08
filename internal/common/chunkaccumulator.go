@@ -7,22 +7,19 @@ type ChunkAccumulatorCallback func(chunk []byte, eof bool) error
 // ChunkAccumulator accumulates bytes into chunks of fixed size.
 type ChunkAccumulator struct {
 	currentChunk []byte
-	chunkSize int
-
-	callback ChunkAccumulatorCallback
+	chunkSize    int
 }
 
 // NewChunkAccumulator creates a new chunk accumulator instance. chunkSize is
-// the minimum chunk size to accumulate bytes into. callback is the function that
-// will be called every time when a chunk is accumulated.
-func NewChunkAccumulator(chunkSize int, callback ChunkAccumulatorCallback) *ChunkAccumulator {
-	return &ChunkAccumulator{chunkSize: chunkSize, callback: callback}
+// the minimum chunk size to accumulate bytes into.
+func NewChunkAccumulator(chunkSize int) *ChunkAccumulator {
+	return &ChunkAccumulator{chunkSize: chunkSize}
 }
 
 // Write accumulates bytes into a chunk and calls the callback function when
 // enough data is accumulated (with eof=false). If the callback returns an
 // error, it's propagated.
-func (c *ChunkAccumulator) Write(buf []byte) (int, error) {
+func (c *ChunkAccumulator) Write(buf []byte, callback ChunkAccumulatorCallback) (int, error) {
 	offset := 0
 
 	for len(buf) > 0 {
@@ -30,7 +27,7 @@ func (c *ChunkAccumulator) Write(buf []byte) (int, error) {
 		buf = buf[n:]
 		offset += n
 
-		if err := c.Flush(len(buf) > 0); err != nil {
+		if err := c.Flush(len(buf) > 0, callback); err != nil {
 			return offset, err
 		}
 	}
@@ -41,16 +38,16 @@ func (c *ChunkAccumulator) Write(buf []byte) (int, error) {
 // WriteSingleChunk writes at most one chunk of data. Does not trigger the
 // callback. Returns the number of written bytes.
 func (c *ChunkAccumulator) WriteSingleChunk(buf []byte) int {
-	n := min(len(buf), c.Cap() - c.Len())
+	n := min(len(buf), c.Cap()-c.Len())
 	c.currentChunk = append(c.currentChunk, buf[:n]...)
 	return n
 }
 
 // Flush triggers the callback (with eof=false) if the buffer is full and there
 // is more data expected (moreToFollow=true).
-func (c *ChunkAccumulator) Flush(moreToFollow bool) error {
+func (c *ChunkAccumulator) Flush(moreToFollow bool, callback ChunkAccumulatorCallback) error {
 	if c.IsFull() && moreToFollow {
-		err := c.callback(c.currentChunk, false)
+		err := callback(c.currentChunk, false)
 		c.currentChunk = nil
 
 		return err
@@ -62,11 +59,13 @@ func (c *ChunkAccumulator) Flush(moreToFollow bool) error {
 // Finalize flushes the current buffered data to the callback even if it's
 // smaller than the configured chunk size (with eof=true). If the callback
 // returns an error, it's propagated.
-func (c *ChunkAccumulator) Finalize() error {
-	err := c.callback(c.currentChunk, true)
+func (c *ChunkAccumulator) Finalize(callback ChunkAccumulatorCallback) error {
+	if err := callback(c.currentChunk, true); err != nil {
+		return err
+	}
 	c.currentChunk = nil
 
-	return err
+	return nil
 }
 
 // CurrentChunk returns the currently buffered chunk.

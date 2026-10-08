@@ -15,7 +15,7 @@ type SubscriptionTrigger struct {
 	StreamHash string
 
 	// Sender that the chunk must match. Checked only if StreamHash is empty.
-	Sender   types.Sender
+	Sender types.Sender
 
 	// Receiver that the chunk must match. Checked only if StreamHash is empty.
 	Receiver types.Receiver

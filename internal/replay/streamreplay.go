@@ -1,466 +1,157 @@
 package replay
 
 import (
-	"bytes"
-	"errors"
-	"log/slog"
+	"context"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/ivknv/netpb/internal/common"
-	"github.com/ivknv/netpb/pkg/database"
+	"github.com/ivknv/netpb/internal/replay/broker"
+	"github.com/ivknv/netpb/internal/replay/stalldeadline"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
-type StreamReplayDirection int32
-
-const (
-	// Neither [StreamReplay.Read] nor [StreamReplay.Write] are expected
-	StreamReplayDirectionNone StreamReplayDirection = 0
-
-	// [StreamReplay.Read] is expected
-	StreamReplayDirectionRecv StreamReplayDirection = 1
-
-	// [StreamReplay.Write] is expected
-	StreamReplayDirectionSend StreamReplayDirection = 2
-
-	// Either [StreamReplay.Read] or [StreamReplay.Write] are expected
-	StreamReplayDirectionEither StreamReplayDirection = StreamReplayDirectionSend | StreamReplayDirectionRecv
-)
-
-// [StreamReplay] manages the replay of a single bidirectional stream.
-// It behaves a lot like [io.ReadWriter].
+// StreamReplay manages the replay of a single bidirectional stream.
 //
-// A stream alternates between outgoing messages (client to server) and
-// incoming messages (server to client). Callers begin the stream with
-// [StreamReplay.Begin], then use [StreamReplay.Write] and [StreamReplay.Read]
-// to write or read data respectively. [StreamReplay.EndMessage] terminates the
-// current message. [StreamReplay.Begin] must be called only once.
+// A stream alternates between outgoing messages (agent to server) and
+// incoming messages (server to agent). Callers use [StreamReplay.ReadMessage]
+// and [StreamReplay.WriteMessage] to read/write messages.
 //
-// [StreamReplay.IsOver] reports whether all messages in the stream
-// have been replayed. The caller must call [StreamReplay.Close] to
-// release resources when done.
-//
-// [StreamReplay.Close] is called automatically when the end of
-// stream is detected during reading/writing. If the stream does
-// not reach the end, it must be closed explicitly.
-//
-// Concurrent use of [StreamReplay] does not make sense but is safe.
+// Concurrent use of [StreamReplay] does not make sense (except for
+// [StreamReplay.ReaderStatus]) and will likely lead to errors but will not
+// lead to undefined behavior.
 type StreamReplay struct {
-	router     *streamRouter
-	dispatcher *replayDispatcher
-	queries    *replayQueries
+	config StreamReplayConfig
+	deps   StreamReplayDeps
 
-	streamReplayID types.StreamReplayID
-	agentRole      types.AgentRole
-	serverRole     types.ServerRole
-	chunkSize      int
-	logger         *slog.Logger
-	currentChunk   *database.Chunk
-	lastChunk      *database.Chunk
-	direction      atomic.Int32
+	mutex       sync.Mutex
+	writerState *messageReplayWriterState
+	readerState *messageReplayReaderState
+	hasher      *common.ChunkHasher
 
-	mutex sync.Mutex
-
-	sendSide streamReplaySendSide
-	recvSide streamReplayRecvSide
-
-	hasher *common.ChunkHasher
+	readerMsgPosition  atomic.Int64
+	readerEndOfMessage atomic.Bool
 }
 
-func newStreamReplay(
-	session *ReplaySession,
-	streamReplayID types.StreamReplayID,
-	agentRole types.AgentRole,
-	serverRole types.ServerRole,
-) *StreamReplay {
-	logger := session.logger.With("streamReplayID", streamReplayID)
+// StreamReplayDeps groups dependencies for [StreamReplay].
+type StreamReplayDeps struct {
+	// Subscriber is an instance of [broker.Subscriber] that will be used for
+	// interacting with the chunk broker that drives the actual replay.
+	Subscriber broker.Subscriber
 
-	hasher := common.NewChunkHasher()
+	// AckChunkCallback is a callback function that will be called every time
+	// a chunk is fully processed by the [StreamReplay] instance.
+	AckChunkCallback func(types.SequenceNumber) error
 
-	streamReplay := StreamReplay{
-		router:         session.router,
-		dispatcher:     session.dispatcher,
-		queries:        session.queries,
-		streamReplayID: streamReplayID,
-		agentRole:      agentRole,
-		serverRole:     serverRole,
-		chunkSize:      session.ChunkSize(),
-		logger:         logger,
-		hasher:         hasher,
+	// OnConversationEnd is a callback function that will be called when a
+	// chunk with EndOfConversation=true is encountered.
+	OnConversationEnd func()
 
-		sendSide: streamReplaySendSide{
-			logger:     logger.With("side", "send"),
-			dispatcher: session.dispatcher,
-		},
-		recvSide: streamReplayRecvSide{
-			buf:        bytes.NewBuffer(make([]byte, 0)),
-			logger:     logger.With("side", "recv"),
-			dispatcher: session.dispatcher,
-		},
+	// StallDeadline is deadline that is used to detect stalling (when there's
+	// no progress).
+	StallDeadline *stalldeadline.StallDeadline
+}
+
+// StreamReplayConfig groups key static properties for [StreamReplay].
+type StreamReplayConfig struct {
+	ReplayID   types.ConversationReplayID // Associated conversation replay's ID
+	Slot       types.Slot                 // Stream's slot number
+	ChunkSize  int                        // Chunk size
+	AgentRole  types.AgentRole            // Agent's role in the replay
+	ServerRole types.ServerRole           // Server's role in the replay
+}
+
+// ReaderStatus provides status information about the stream replay's current
+// reader's state.
+type ReaderStatus struct {
+	EndOfMessage bool  // If true, the reader has hit an EndOfMessage
+	Position     int64 // Current reader's position within the message
+}
+
+// NewStreamReplay creates a new stream replay instance.
+func NewStreamReplay(config StreamReplayConfig, deps StreamReplayDeps) *StreamReplay {
+	return &StreamReplay{
+		config: config,
+		deps:   deps,
+		hasher: common.NewChunkHasher(),
 	}
-
-	streamReplay.direction.Store(int32(StreamReplayDirectionEither))
-
-	streamReplay.sendSide.accumulator = common.NewChunkAccumulator(
-		streamReplay.chunkSize,
-		streamReplay.sendSide.onChunkAccumulated,
-	)
-	streamReplay.sendSide.streamReplay = &streamReplay
-	streamReplay.recvSide.streamReplay = &streamReplay
-
-	return &streamReplay
 }
 
-// Get current stream replay's direction.
-func (r *StreamReplay) Direction() StreamReplayDirection {
-	return StreamReplayDirection(r.direction.Load())
-}
-
-// Prepares the stream for either send- or incoming message. It queries the
-// database for a message matching the (server, agent) role pair.
+// ReadMessage begins reading the next incoming message replay and returns the
+// associated [MessageReplayReader] instance. If the previous message has not
+// been fully read, returns the old reader instance instead.
+//
+// queryDelay specifies the query delay that the new reader instance will use.
+// ctx is the context that will be used by the reader.
 //
 // Possible errors:
-//   - [ErrNoMatchingStream] if there are no messages available to replay for the
-//     given role pair. Whether or not this is a replay failure is up for
-//     interpretation by the client. This error can be used as a sentinel value
-//     to detect end of data gracefully (nothing more to receive).
-//
-// May also return database or context errors.
-func (r *StreamReplay) Begin() error {
-	// Automatically close the [StreamReplay] instance if we detect it's over
-	defer r.autoClose()
-
+//   - [ErrChunkMismatch] - there's an unfinished outgoing message (writer is still active).
+func (r *StreamReplay) ReadMessage(
+	ctx context.Context,
+	queryDelay time.Duration,
+) (*MessageReplayReader, error) {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 
-	r.logger.Debug(
-		"Matching stream by peer names",
-		"agentRole", r.agentRole,
-		"serverRole", r.serverRole,
-	)
-
-	sig := database.PeerSignature{
-		Peer2: types.PeerName(r.serverRole),
-		Peer1: types.PeerName(r.agentRole),
+	if r.writerState != nil {
+		return nil, ErrChunkMismatch
 	}
 
-	for {
-		chunk, err := r.queries.MatchByPeerNames(sig)
-		if err != nil {
-			return err
-		}
-
-		claimErr := r.router.ClaimStream(r.streamReplayID, sig, chunk)
-		if claimErr != nil {
-			r.logger.Debug(
-				"Retrying match based on peer names due to conflict (stream already claimed)",
-				"SequenceNumber", chunk.SequenceNumber,
-				"StreamID", chunk.StreamID,
-				"MsgID", chunk.MsgID,
-				"ChunkNumber", chunk.ChunkNumber,
-				"Sender", chunk.Sender,
-				"Receiver", chunk.Receiver,
-				"agentRole", r.agentRole,
-				"serverRole", r.serverRole,
-			)
-
-			if claimErr == errClaimConflict {
-				sig.MinStreamID = chunk.StreamID + 1
-			}
-		} else {
-			if chunk.Sender == types.Sender(r.agentRole) {
-				r.direction.Store(int32(StreamReplayDirectionSend))
-			} else {
-				r.direction.Store(int32(StreamReplayDirectionRecv))
-			}
-			break
-		}
+	if r.readerState == nil {
+		r.readerState = &messageReplayReaderState{parent: r}
+		r.readerMsgPosition.Store(0)
+		r.readerEndOfMessage.Store(false)
 	}
 
-	return nil
+	reader := &MessageReplayReader{ctx: ctx, queryDelay: queryDelay, state: r.readerState}
+	return reader, nil
 }
 
-// Reads replayed response data into buf. It behaves similarly to
-// [io.Reader]: it returns the number of bytes read, and [io.EOF] when all
-// recorded data from the server role has been exhausted.
+// ReaderStatus returns status information about the current stream replay's
+// reader. This method does not block.
+func (r *StreamReplay) ReaderStatus() ReaderStatus {
+	return ReaderStatus{
+		EndOfMessage: r.readerEndOfMessage.Load(),
+		Position:     r.readerMsgPosition.Load(),
+	}
+}
+
+// WriteMessage begins writing the next outgoing message in the replay and
+// returns the associated [MessageReplayWriter] instance. If the previous
+// message has not been fully written, returns the old writer instance
+// instead.
 //
-// Read blocks if the internal buffer is empty but more chunks are expected
-// — it waits for the next chunk from the database, subject to the session's
-// stall timeout.
+// endOfStream and endOfConversation specify the corresponding flags for the
+// message. queryDelay specifies the query delay that the new writer instance
+// will use.
 //
 // Possible errors:
-//   - [ErrStreamMismatch] on unexpected stream direction;
-//   - [ErrStall] if the session stalls while waiting for a chunk.
-//   - May also return context errors from the session.
-func (r *StreamReplay) Read(buf []byte) (int, error) {
-	// Automatically close the [StreamReplay] instance if we detect it's over
-	defer r.autoClose()
-
+//   - [ErrChunkMismatch] - there's an unfinished incoming message (reader is still active).
+func (r *StreamReplay) WriteMessage(
+	ctx context.Context,
+	endOfStream bool,
+	endOfConversation bool,
+	queryDelay time.Duration,
+) (*MessageReplayWriter, error) {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 
-	return r.recvSide.Read(buf)
-}
-
-// Write handles incoming outgoing message data. It serves two phases:
-//
-//  1. Stream identification — until the stream is identified
-//     (only on the first outgoing message), Write hashes the data and queries
-//     the database to find a matching recorded message.
-//  2. Data verification — once identified, Write buffers the remaining data
-//     and verifies it chunk-by-chunk against the recorded message.
-//
-// The number of bytes consumed from buf is returned as n. Callers must
-// always check n, even when an error is returned, as partial progress
-// may have been made.
-//
-// Errors are grouped by phase:
-//
-// Phase 1 (identification):
-//   - [ErrNoMatchingStream] — the data does not match any recorded message.
-//   - [ErrStreamMismatch] — the stream's direction is inconsistent
-//     (e.g., Write called during an incoming message).
-//
-// Phase 2 (verification):
-//   - [ErrStreamMismatch] — buffered data does not match the recorded chunk.
-//   - [ErrStall] — the session stalled while advancing to the next chunk.
-//
-// All of these errors are terminal: the stream must be abandoned and the
-// session should be cancelled. Phase 2 errors indicate the application under
-// test produced unexpected output.
-//
-// Database and context errors may also be returned at any point.
-func (r *StreamReplay) Write(buf []byte) (int, error) {
-	// Automatically close the [StreamReplay] instance if we detect it's over
-	defer r.autoClose()
-
-	r.mutex.Lock()
-	defer r.mutex.Unlock()
-
-	return r.sendSide.Write(buf)
-}
-
-// Signals that the incoming message has been fully consumed.
-//
-// Must be called after the last [StreamReplay.Read] for the current message.
-//
-// Returns:
-//   - [ErrStreamMismatch] — buffered data does not match the recorded message,
-func (r *StreamReplay) FinalizeRead() error {
-	// Automatically close the [StreamReplay] instance if we detect it's over
-	defer r.autoClose()
-
-	r.mutex.Lock()
-	defer r.mutex.Unlock()
-
-	return r.recvSide.FinalizeRead()
-}
-
-// Signals the end of the current outgoing message. It flushes any remaining
-// buffered data and verifies it against the recorded message.
-//
-// Must be called after the last [StreamReplay.Write] for the current
-// message.
-//
-// Returns:
-//   - [ErrNoMatchingStream] — accumulated data does not match any recorded message.
-//   - [ErrStreamMismatch] — buffered data does not match the recorded message,
-//     or the stream's direction is inconsistent.
-//   - [ErrStall] — the session stalled while advancing chunks.
-//
-// Database and context errors may also be returned.
-func (r *StreamReplay) FinalizeWrite() error {
-	// Automatically close the [StreamReplay] instance if we detect it's over
-	defer r.autoClose()
-
-	r.mutex.Lock()
-	defer r.mutex.Unlock()
-
-	return r.sendSide.FinalizeWrite()
-}
-
-// Get ID of the stream replay. This is a separate ID completely unrelated
-// to [StreamReplay.StreamID].
-func (r *StreamReplay) StreamReplayID() types.StreamReplayID {
-	return r.streamReplayID
-}
-
-// Check if the stream is over.
-func (r *StreamReplay) IsOver() bool {
-	return r.Direction() == StreamReplayDirectionNone
-}
-
-// Get the server's role in this stream replay.
-func (r *StreamReplay) ServerRole() types.ServerRole {
-	return r.serverRole
-}
-
-// Get the client's role in this stream replay.
-func (r *StreamReplay) AgentRole() types.AgentRole {
-	return r.agentRole
-}
-
-// Close the stream replay. It should not be used in any way afterwards.
-func (r *StreamReplay) Close() error {
-	defer r.router.DeleteStreamReplay(r.streamReplayID)
-
-	r.logger.Debug("Closing StreamReplay")
-
-	return nil
-}
-
-func (r *StreamReplay) autoClose() {
-	if r.IsOver() {
-		r.logger.Debug("autoClose() triggered")
-		_ = r.Close()
-	}
-}
-
-func (r *StreamReplay) requestNextChunk(verifyChunk func(chunk *database.Chunk) bool) (bool, error) {
-	r.logger.Debug("Next chunk requested")
-
-	r.dispatcher.StallDeadline().Stall()
-	defer r.dispatcher.StallDeadline().Unstall()
-
-	if err := r.ackCurrentChunk(); err != nil {
-		return false, err
+	if r.readerState != nil {
+		return nil, ErrChunkMismatch
 	}
 
-	if r.lastChunk != nil && r.lastChunk.EndOfStream {
-		r.acceptChunk(nil)
-		return verifyChunk(nil), nil
-	}
-
-	var nextMsgNumber int64
-	var nextChunkNumber int64
-
-	if r.lastChunk != nil {
-		if r.lastChunk.EndOfMessage {
-			nextMsgNumber = r.lastChunk.MsgNumber + 1
-		} else {
-			nextMsgNumber = r.lastChunk.MsgNumber
-			nextChunkNumber = r.lastChunk.ChunkNumber + 1
+	if r.writerState == nil {
+		r.writerState = &messageReplayWriterState{
+			parent:            r,
+			endOfStream:       endOfStream,
+			endOfConversation: endOfConversation,
+			accumulator:       common.NewChunkAccumulator(r.config.ChunkSize),
 		}
+	} else if r.writerState.endOfStream != endOfStream || r.writerState.endOfConversation != endOfConversation {
+		return nil, ErrChunkMismatch
 	}
 
-	r.logger.Debug("Receiving next chunk", "nextMsgNumber", nextMsgNumber, "nextChunkNumber", nextChunkNumber)
-
-	chunk, isCorrect, err := r.router.RecvChunk(r.streamReplayID, nextMsgNumber, nextChunkNumber, verifyChunk)
-	if err != nil {
-		return false, err
-	}
-
-	r.acceptChunk(chunk)
-	return isCorrect, nil
-}
-
-func (r *StreamReplay) ackCurrentChunk() error {
-	if err := r.sendSide.AckChunk(); err != nil {
-		return err
-	}
-
-	if err := r.recvSide.AckChunk(); err != nil {
-		return err
-	}
-
-	if r.currentChunk != nil {
-		r.currentChunk = nil
-		r.direction.Store(int32(StreamReplayDirectionEither))
-	}
-
-	return nil
-}
-
-func (r *StreamReplay) acceptChunk(chunk *database.Chunk) {
-	if chunk == nil {
-		r.direction.Store(int32(StreamReplayDirectionNone))
-	} else if chunk.Sender == types.Sender(r.agentRole) {
-		r.direction.Store(int32(StreamReplayDirectionSend))
-	} else {
-		r.direction.Store(int32(StreamReplayDirectionRecv))
-	}
-
-	if chunk != nil {
-		r.lastChunk = chunk
-	}
-
-	r.currentChunk = chunk
-	r.sendSide.AcceptChunk(chunk)
-	r.recvSide.AcceptChunk(chunk)
-}
-
-type streamSwitchMatchFunc func(minSequenceNumber types.SequenceNumber) (*database.Chunk, error)
-
-func (r *StreamReplay) switchStream(matchFunc streamSwitchMatchFunc) error {
-	r.logger.Debug("Switching streams")
-
-	r.dispatcher.StallDeadline().Stall()
-	defer r.dispatcher.StallDeadline().Unstall()
-
-	var minSequenceNumber types.SequenceNumber
-
-	for {
-		chunk, err := matchFunc(minSequenceNumber)
-		if err != nil {
-			return err
-		} else if chunk == nil {
-			return ErrStreamMismatch
-		}
-
-		err = r.router.RerouteStream(r.streamReplayID, r.lastChunk.StreamID, chunk)
-		if err != nil {
-			if !errors.Is(err, errStaleReroute) {
-				minSequenceNumber = chunk.SequenceNumber + 1
-				continue
-			}
-
-			r.logger.Debug("Got rerouted by another stream")
-		} else {
-			r.logger.Debug(
-				"Stream switching succeeded",
-				"StreamID", chunk.StreamID,
-				"SequenceNumber", chunk.SequenceNumber,
-			)
-		}
-
-		receivedChunk, success, err := r.router.RecvChunk(
-			r.streamReplayID,
-			chunk.MsgNumber,
-			chunk.ChunkNumber,
-			func(receivedChunk *database.Chunk) bool {
-				return receivedChunk != nil && receivedChunk.HashSoFar == chunk.HashSoFar
-			},
-		)
-		if err != nil {
-			return err
-		}
-
-		if success {
-			r.acceptChunk(receivedChunk)
-			return nil
-		}
-	}
-}
-
-func (r *StreamReplay) switchStreamByDirection(sender types.Sender, receiver types.Receiver) error {
-	signature := database.DirectionWithHashSignature{
-		HashSoFar: r.hasher.HexSum(),
-		Sender:    sender,
-		Receiver:  receiver,
-	}
-
-	return r.switchStream(func(minSequenceNumber types.SequenceNumber) (*database.Chunk, error) {
-		signature.MinSequenceNumber = minSequenceNumber
-		return r.queries.MatchByDirectionWithHash(signature)
-	})
-}
-
-func (r *StreamReplay) switchStreamByContent() error {
-	signature := database.ContentSignature{HashSoFar: r.hasher.HexSum()}
-
-	return r.switchStream(func(minSequenceNumber types.SequenceNumber) (*database.Chunk, error) {
-		signature.MinSequenceNumber = minSequenceNumber
-		return r.queries.MatchStreamByContent(signature)
-	})
+	writer := &MessageReplayWriter{ctx: ctx, queryDelay: queryDelay, state: r.writerState}
+	return writer, nil
 }

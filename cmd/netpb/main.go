@@ -41,26 +41,26 @@ func main() {
 	cmd := &cli.Command{
 		Commands: []*cli.Command{
 			{
-				Name: "serve",
+				Name:  "serve",
 				Usage: "Run a netpb HTTP server",
 				Flags: []cli.Flag{
 					&cli.StringFlag{
-						Name: "listen",
+						Name:    "listen",
 						Aliases: []string{"l"},
-						Value: "0.0.0.0",
-						Usage: "Address on which to listen for connections",
+						Value:   "0.0.0.0",
+						Usage:   "Address on which to listen for connections",
 					},
 					&cli.Int16Flag{
-						Name: "port",
+						Name:    "port",
 						Aliases: []string{"p"},
-						Value: 8080,
-						Usage: "Port number for the server",
+						Value:   8080,
+						Usage:   "Port number for the server",
 					},
 					&cli.StringFlag{
-						Name: "output",
+						Name:    "output",
 						Aliases: []string{"o"},
-						Value: ".",
-						Usage: "Directory where all the playbooks will be stored and loaded from",
+						Value:   ".",
+						Usage:   "Directory where all the playbooks will be stored and loaded from",
 					},
 				},
 				Action: func(ctx context.Context, cmd *cli.Command) error {

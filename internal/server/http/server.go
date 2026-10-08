@@ -37,7 +37,7 @@ func NewServer(config config.ServerConfig) *Server {
 		w.WriteHeader(http.StatusBadRequest)
 		_ = json.NewEncoder(w).Encode(map[string]string{
 			"message": err.Error(),
-			"code":    string(commonapi.BadRequest),
+			"code":    string(commonapi.ErrBadRequest),
 		})
 	}
 
@@ -96,7 +96,7 @@ func (s *Server) Close() error {
 
 type statusRecorder struct {
 	http.ResponseWriter
-	statusCode int
+	statusCode   int
 	errorMessage []byte
 }
 

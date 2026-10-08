@@ -20,10 +20,11 @@ paths:
             type: string
         - name: stall_timeout_ms
           description: |
-            Stall timeout in milliseconds. If there is no progress during a
-            stream replay after this amount of time, the replay session
-            will fail. This is useful for detecting deadlocks. If the timeout
-            is set to 0, it will be disabled, no stalling will be detected.
+            Stall timeout in milliseconds. If there is no progress while
+            sending/receiving a replayed message, the replay session will fail
+            after this amount of time. This is useful for detecting deadlocks.
+            If the timeout is set to 0, it will be disabled, no stalling will
+            be detected.
           in: query
           required: false
           schema:
@@ -31,6 +32,25 @@ paths:
             format: int64
             minimum: 0
             default: 0
+        - name: query_delay_ms
+          description: |
+            Database query delay (specified in milliseconds) - duration of time
+            after which the database is queried in an attempt to detect a
+            replay mismatch instead of waiting for the session to stall.
+
+            Bigger value reduces the database overhead but may delay replay
+            mismatch detection in some case. For most cases, a small value like
+            50 milliseconds is recommended.
+
+            This parameter configures the default session-wide value. Query
+            delay can be overridden on a per message basis.
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+            default: 50
       responses:
         "201":
           description: New replay session has been started
@@ -91,10 +111,42 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
 
-  /replay/sessions/{session_id}/cancel:
+  /replay/sessions/{session_id}:
+    delete:
+      description: Cancel and delete the replay session.
+      operationId: deleteReplaySession
+      tags:
+        - session-control
+      parameters:
+        - name: session_id
+          description: Session ID that should be canceled and deleted
+          in: path
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/SessionID"
+      responses:
+        "204":
+          description: Replay session has been successfully canceled and deleted
+        "400":
+          description: "Bad request"
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+        "404":
+          description: "Session was not found"
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+
+  /replay/sessions/{session_id}/fail:
     post:
-      description: Cancel the replay session
-      operationId: cancelReplaySession
+      description: |
+        Fail the replay session without deleting it. Only the first request can
+        have an effect. If the explanation string is too long (over 32 KiB), it
+        may be truncated to the maximum allowed length.
+      operationId: failReplaySession
       tags:
         - session-control
       parameters:
@@ -104,9 +156,18 @@ paths:
           required: true
           schema:
             $ref: "../common/common.yaml#/components/schemas/SessionID"
+      requestBody:
+        description: Plain text explanation for the failure cause.
+        required: false
+        content:
+          text/plain:
+            schema:
+              type: string
+              minLength: 0
+              maxLength: 32768
       responses:
         "204":
-          description: Replay session has been successfully canceled
+          description: Replay session has been marked as failed
         "400":
           description: "Bad request"
           content:
@@ -153,10 +214,10 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
 
-  /replay/sessions/{session_id}/replay-stream:
+  /replay/sessions/{session_id}/replay-conversation:
     post:
-      description: Start replaying a stream within the specified session
-      operationId: replayStream
+      description: Start replaying a conversation within the specified session
+      operationId: replayConversation
       tags:
         - replay
       parameters:
@@ -169,39 +230,27 @@ paths:
         - name: agent_role
           description: |
             A string that identifies the agent's (the API client) role in the
-            stream
+            conversation.
           in: query
           required: true
           schema:
             $ref: "../common/common.yaml#/components/schemas/PeerName"
             example: http-client
         - name: server_role
-          description: A string that identifies the server's role in the stream
+          description: |
+            A string that identifies the server's role in the conversation.
           in: query
           required: true
           schema:
             $ref: "../common/common.yaml#/components/schemas/PeerName"
             example: http-server
-        - name: require_match
-          description: |
-            A flag that when set, will cause the request to fail the replay
-            session if no matching message was found at this stage.
-          in: query
-          required: false
-          schema:
-            type: boolean
-            default: true
       responses:
         "201":
-          description: Stream replay has been started
+          description: Conversation replay has been started
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ReplayStreamResponse"
-        "204":
-          description: |
-            No stream matched. This status code is returned only if
-            require_match flag is set to false.
+                $ref: "#/components/schemas/ReplayConversationResponse"
         "400":
           description: "Bad request"
           content:
@@ -216,14 +265,52 @@ paths:
                 $ref: "../common/common.yaml#/components/schemas/Error"
         "409":
           description: |
-            Replay session has failed. The exact cause is specified in the
-            returned error object.
+            Replay session has failed or is already done. The exact cause is
+            specified in the returned error object.
           content:
             application/json:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
 
-  /replay/sessions/{session_id}/streams/{stream_replay_id}/send:
+  /replay/sessions/{session_id}/conversations/{conversation_replay_id}:
+    delete:
+      description: |
+        Delete a previously started conversation replay. Deleting a
+        conversation replay that has previously consumed any chunks will lead
+        to stalling of the replay session.
+      operationId: deleteConversationReplay
+      tags:
+        - replay
+      parameters:
+        - name: session_id
+          description: Session ID
+          in: path
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/SessionID"
+        - name: conversation_replay_id
+          description: Conversation replay ID that will be deleted
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/ConversationReplayID"
+      responses:
+        "204":
+          description: Conversation replay has been successfully deleted.
+        "400":
+          description: "Bad request"
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+        "404":
+          description: Session/conversation replay was not found.
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+
+  /replay/sessions/{session_id}/conversations/{conversation_replay_id}/streams/{slot}/send:
     post:
       description: |
         Verify an outgoing message and advance the stream: client sends chunks
@@ -238,12 +325,44 @@ paths:
           required: true
           schema:
             $ref: "../common/common.yaml#/components/schemas/SessionID"
-        - name: stream_replay_id
-          description: Stream replay ID
+        - name: conversation_replay_id
+          description: Conversation replay ID
           in: path
           required: true
           schema:
-            $ref: "#/components/schemas/StreamReplayID"
+            $ref: "#/components/schemas/ConversationReplayID"
+        - name: slot
+          description: Stream's slot number
+          in: path
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/Slot"
+        - name: end_of_stream
+          description: Flag that specifies if this is the final message in the stream
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+        - name: end_of_conversation
+          description: Flag that specifies if this is the final message in the conversation
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+        - name: query_delay_ms
+          in: query
+          required: false
+          description: |
+            Database query delay (specified in milliseconds) - duration of time
+            after which the database is queried in an attempt to detect a
+            replay mismatch. This parameter overrides the default session-wide
+            value.
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
       requestBody:
         description: |
           Message data that matches the replayed playbook. Data is expected to be
@@ -256,7 +375,7 @@ paths:
               format: binary
       responses:
         "204":
-          description: Sent message matches the playbook. Client can continue this replay stream.
+          description: Sent message matches the playbook. Client can continue the replay.
         "400":
           description: "Bad request"
           content:
@@ -264,7 +383,7 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
         "404":
-          description: Session/replay stream was not found.
+          description: Session/conversation replay was not found.
           content:
             application/json:
               schema:
@@ -278,11 +397,16 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
 
-  /replay/sessions/{session_id}/streams/{stream_replay_id}/receive:
+  /replay/sessions/{session_id}/conversations/{conversation_replay_id}/streams/{slot}/receive:
     post:
       description: |
         Read an incoming message: client receives chunks of data and advances
         the stream.
+
+        The server may close the connection if it already sent the 200 OK
+        status but then encountered an error. In that case, the client should
+        check the replay session status to find out if the replay session has
+        failed and why.
       operationId: receiveMessage
       tags:
         - replay
@@ -293,15 +417,44 @@ paths:
           required: true
           schema:
             $ref: "../common/common.yaml#/components/schemas/SessionID"
-        - name: stream_replay_id
-          description: Stream replay ID
+        - name: conversation_replay_id
+          description: Conversation replay ID
           in: path
           required: true
           schema:
-            $ref: "#/components/schemas/StreamReplayID"
+            $ref: "#/components/schemas/ConversationReplayID"
+        - name: slot
+          description: Stream's slot number
+          in: path
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/Slot"
+        - name: query_delay_ms
+          in: query
+          required: false
+          description: |
+            Database query delay (specified in milliseconds) - duration of time
+            after which the database is queried in an attempt to detect a
+            replay mismatch. This parameter overrides the default session-wide
+            value.
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
       responses:
         "200":
           description: Data has been successfully replayed and sent to the client.
+          headers:
+            X-End-Of-Stream:
+              description: "If set to true, this is the final message in the stream."
+              required: true
+              schema:
+                type: boolean
+            X-End-Of-Conversation:
+              description: "If set to true, this is the final message in the conversation."
+              required: true
+              schema:
+                type: boolean
           content:
             application/octet-stream:
               schema:
@@ -314,7 +467,7 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
         "404":
-          description: Session/replay stream was not found.
+          description: Session/conversation replay was not found.
           content:
             application/json:
               schema:
@@ -328,13 +481,169 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
 
+  /replay/sessions/{session_id}/probe-conversation:
+    post:
+      description: |
+        Attempt to start a new conversation replay and read an incoming
+        message. If there is no message to read, the conversation replay is
+        immediately deleted with no consequences. If the message has been
+        successfully read, its contents are sent in the response, along with
+        the newly started conversation replay's ID.
+
+        This operation is designed for cases when the protocol agent initiates
+        conversations by receiving messages rather than sending and does not
+        know ahead of time when to stop.
+
+        Much like with the receiveMessage operation, the server may close the
+        connection if it already sent the 200 OK status but then encountered an
+        error. In that case, the client should check the replay session status
+        to find out if the replay session has failed and why.
+      operationId: probeConversation
+      tags:
+        - replay
+      parameters:
+        - name: session_id
+          description: Session ID
+          in: path
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/SessionID"
+        - name: slot
+          description: Stream's slot number
+          in: query
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/Slot"
+        - name: agent_role
+          description: |
+            A string that identifies the agent's (the API client) role in the
+            conversation.
+          in: query
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/PeerName"
+            example: http-client
+        - name: server_role
+          description: |
+            A string that identifies the server's role in the conversation.
+          in: query
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/PeerName"
+            example: http-server
+        - name: query_delay_ms
+          in: query
+          required: false
+          description: |
+            Database query delay (specified in milliseconds) - duration of time
+            after which the database is queried in an attempt to detect a
+            replay mismatch. This parameter overrides the default session-wide
+            value.
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+      responses:
+        "200":
+          description: Conversation replay has been started and the message has been found.
+          headers:
+            X-Conversation-Replay-ID:
+              description: "ID of the newly started conversation replay."
+              required: true
+              schema:
+                $ref: "#/components/schemas/ConversationReplayID"
+            X-End-Of-Stream:
+              description: "If set to true, this is the final message in the stream."
+              required: true
+              schema:
+                type: boolean
+            X-End-Of-Conversation:
+              description: "If set to true, this is the final message in the conversation."
+              required: true
+              schema:
+                type: boolean
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "204":
+          description: There were no messages to receive.
+        "400":
+          description: "Bad request"
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+        "404":
+          description: Session was not found.
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+        "409":
+          description: |
+            Replay session has failed. The exact cause is specified in the
+            returned error object.
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+
+  /replay/sessions/{session_id}/conversations/{conversation_replay_id}/streams/{slot}/reader-status:
+    get:
+      description: |
+        Get stream's current status. This operation is meant primarily for
+        testing purposes.
+      operationId: getStreamReaderStatus
+      tags:
+        - replay
+      parameters:
+        - name: session_id
+          description: Session ID
+          in: path
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/SessionID"
+        - name: conversation_replay_id
+          description: Conversation replay ID
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/ConversationReplayID"
+        - name: slot
+          description: Stream's slot number
+          in: path
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/Slot"
+      responses:
+        "200":
+          description: Successfully retrieved the reader's status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GetStreamReaderStatusResponse"
+        "400":
+          description: "Bad request"
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+        "404":
+          description: Session/conversation/stream replay was not found.
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+
 components:
   schemas:
-    StreamReplayID:
+    ConversationReplayID:
       description: |
-        Stream replay ID. This refers to the replay specifically and is
-        not related to stream ID. These IDs are allocated every time a
-        new stream replay is started.
+        Conversation replay ID. This refers to the replay specifically and is
+        not related to conversation ID. These IDs are allocated every time a
+        new conversation replay is started.
       type: integer
       format: int64
       minimum: 1
@@ -348,13 +657,27 @@ components:
         session_id:
           $ref: "../common/common.yaml#/components/schemas/SessionID"
 
-    ReplayStreamResponse:
-      description: Response for the replayStream operation
+    ReplayConversationResponse:
+      description: Response for the replayConversation operation
       type: object
-      required: [stream_replay_id]
+      required: [conversation_replay_id]
       properties:
-        stream_replay_id:
-          $ref: "#/components/schemas/StreamReplayID"
+        conversation_replay_id:
+          $ref: "#/components/schemas/ConversationReplayID"
+
+    GetStreamReaderStatusResponse:
+      description: Response for getStreamReaderStatus operation.
+      type: object
+      required: [end_of_message, position]
+      properties:
+        end_of_message:
+          description: Flag that tells if the end of message has been reached.
+          type: boolean
+        position:
+          description: Current position (in bytes) within the message.
+          type: integer
+          format: int64
+          minimum: 0
 
     ReplaySessionStatus:
       description: Current status of a replay session
@@ -367,6 +690,7 @@ components:
           enum: [in-progress, success, failed]
         error:
           description: Error that caused the session to fail (included only when status is "failed")
+          type: object
           $ref: "../common/common.yaml#/components/schemas/Error"
         chunk_size:
           description: Chunk size used by the replay session (in bytes)
@@ -388,25 +712,37 @@ components:
           description: Replay session has succeeded and is now done
           value:
             status: success
+            chunk_size: 32768
+            stall_timeout_ms: 5000
+            sequence_number: 63
         InProgress:
           description: Replay sessions is active, it can continue
           value:
             status: in-progress
+            chunk_size: 32768
+            stall_timeout_ms: 5000
+            sequence_number: 47
         Failed:
           description: Replay session has failed
           value:
             status: failed
             error:
-              code: MessageMismatch
-              message: Message mismatch, got an unexpected chunk of data
+              code: ErrChunkMismatch
+              message: Got an unexpected chunk of data
+            chunk_size: 32768
+            stall_timeout_ms: 5000
+            sequence_number: 60
       example:
         status: failed
         error:
-          code: MessageMismatch
-          message: Message mismatch, got an unexpected chunk of data
+          code: ErrChunkMismatch
+          message: Got an unexpected chunk of data
+        chunk_size: 32768
+        stall_timeout_ms: 5000
+        sequence_number: 60
 
 tags:
   - name: session-control
     description: Operations for session control
   - name: replay
-    description: Operations for replaying streams within a session
+    description: Operations for replaying conversations within a session

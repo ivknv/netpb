@@ -36,9 +36,9 @@ func (c *recordingCallback) fn(data []byte, eof bool) error {
 
 func TestChunkAccumulator_Write_PartialDoesNotFlush(t *testing.T) {
 	cb := &recordingCallback{}
-	acc := NewChunkAccumulator(8, cb.fn)
+	acc := NewChunkAccumulator(8)
 
-	n, err := acc.Write([]byte("hello"))
+	n, err := acc.Write([]byte("hello"), cb.fn)
 	if err != nil {
 		t.Fatalf("Write() returned unexpected error: %v", err)
 	}
@@ -55,13 +55,13 @@ func TestChunkAccumulator_Write_PartialDoesNotFlush(t *testing.T) {
 
 func TestChunkAccumulator_Write_FlushesFullChunksAcrossCalls(t *testing.T) {
 	tests := []struct {
-		name           string
-		chunkSize      int
-		writes         []string
-		wantCalls      []string
-		wantEOFs       []bool
-		wantBuffered   string
-		wantConsumed   []int
+		name         string
+		chunkSize    int
+		writes       []string
+		wantCalls    []string
+		wantEOFs     []bool
+		wantBuffered string
+		wantConsumed []int
 	}{
 		{
 			name:         "single write fills one chunk plus trailing partial",
@@ -95,10 +95,10 @@ func TestChunkAccumulator_Write_FlushesFullChunksAcrossCalls(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			cb := &recordingCallback{}
-			acc := NewChunkAccumulator(test.chunkSize, cb.fn)
+			acc := NewChunkAccumulator(test.chunkSize)
 
 			for i, w := range test.writes {
-				n, err := acc.Write([]byte(w))
+				n, err := acc.Write([]byte(w), cb.fn)
 				if err != nil {
 					t.Fatalf("Write(%q) returned unexpected error: %v", w, err)
 				}
@@ -127,9 +127,9 @@ func TestChunkAccumulator_Write_FlushesFullChunksAcrossCalls(t *testing.T) {
 
 func TestChunkAccumulator_Write_DoesNotFlushTrailingFullChunk(t *testing.T) {
 	cb := &recordingCallback{}
-	acc := NewChunkAccumulator(4, cb.fn)
+	acc := NewChunkAccumulator(4)
 
-	n, err := acc.Write([]byte("abcdefgh"))
+	n, err := acc.Write([]byte("abcdefgh"), cb.fn)
 	if err != nil {
 		t.Fatalf("Write() returned unexpected error: %v", err)
 	}
@@ -149,13 +149,13 @@ func TestChunkAccumulator_Write_DoesNotFlushTrailingFullChunk(t *testing.T) {
 
 func TestChunkAccumulator_Finalize_FlushesRemainingWithEOFTrue(t *testing.T) {
 	cb := &recordingCallback{}
-	acc := NewChunkAccumulator(4, cb.fn)
+	acc := NewChunkAccumulator(4)
 
-	if _, err := acc.Write([]byte("abcdefgh")); err != nil {
+	if _, err := acc.Write([]byte("abcdefgh"), cb.fn); err != nil {
 		t.Fatalf("Write() returned unexpected error: %v", err)
 	}
 
-	if err := acc.Finalize(); err != nil {
+	if err := acc.Finalize(cb.fn); err != nil {
 		t.Fatalf("Finalize() returned unexpected error: %v", err)
 	}
 	if len(cb.calls) != 2 {
@@ -172,9 +172,9 @@ func TestChunkAccumulator_Finalize_FlushesRemainingWithEOFTrue(t *testing.T) {
 func TestChunkAccumulator_Write_CallbackErrorIsPropagated(t *testing.T) {
 	cb := &recordingCallback{}
 	cb.reset(1)
-	acc := NewChunkAccumulator(4, cb.fn)
+	acc := NewChunkAccumulator(4)
 
-	n, err := acc.Write([]byte("abcdef"))
+	n, err := acc.Write([]byte("abcdef"), cb.fn)
 	if err == nil {
 		t.Fatal("Write() returned nil error, want the callback error")
 	}

@@ -6,7 +6,6 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/ivknv/netpb/internal/common"
 	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
 )
@@ -15,8 +14,8 @@ import (
 // written atomically: everything is staged in a transaction until
 // [RecordSession.Commit] or [RecordSession.Rollback] is called.
 //
-// Use [OpenRecordSession] to create a new session. Within a session, create
-// streams with [RecordSession.StartNewStream].
+// Use [OpenRecordSession] to create a new recording session. Within a session,
+// record conversations with [RecordSession.StartNewConversation].
 //
 // [RecordSession] is safe for concurrent use.
 type RecordSession struct {
@@ -25,7 +24,6 @@ type RecordSession struct {
 	playbook           *database.Playbook
 	tx                 *database.PlaybookTx
 	lastSequenceNumber types.SequenceNumber
-	lastMsgID          atomic.Int64
 	lastConversationID atomic.Int64
 	chunkSize          int
 
@@ -78,7 +76,6 @@ func (s *RecordSession) StartNewConversation() *RecordedConversation {
 		chunkSize: s.chunkSize,
 		session:   s,
 		slots:     make(map[types.Slot]*RecordedStream),
-		hasher:    common.NewConversationHasher(),
 	}
 
 	s.mutex.Lock()
@@ -100,6 +97,8 @@ func (s *RecordSession) GetConversation(conversationID types.ConversationID) *Re
 
 // Persists all recorded data to the database atomically. The session must not
 // be used after [RecordSession.Commit] returns.
+//
+// If there unfinished conversations, fails with [ErrUnfinishedConversations]
 //
 // Returns a database error if the transaction or database file cannot be
 // closed.
@@ -153,66 +152,18 @@ func (s *RecordSession) allocateNewConversationID() types.ConversationID {
 	return types.ConversationID(s.lastConversationID.Add(1))
 }
 
-func (s *RecordSession) allocateNewMsgID() types.MessageID {
-	return types.MessageID(s.lastMsgID.Add(1))
-}
-
-func (s *RecordSession) finalizeStream(stream *RecordedStream) error {
+func (s *RecordSession) deleteConversation(conversationID types.ConversationID) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
-	stream.conversation.mutex.Lock()
-	defer stream.conversation.mutex.Unlock()
-
-	stream.mutex.Lock()
-	defer stream.mutex.Unlock()
-
-	if stream.currentWriter != nil {
-		return fmt.Errorf("cannot finalize stream: %w", ErrUnfinishedMessage)
-	}
-
-	if err := s.tx.FinalizeStream(s.ctx, stream.id); err != nil {
-		return err
-	}
-
-	stream.finalized = true
-
-	return nil
+	delete(s.conversations, conversationID)
 }
 
-func (s *RecordSession) finalizeConversation(conversation *RecordedConversation) error {
+func (s *RecordSession) writeChunk(chunk database.Chunk) error {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
-
-	conversation.mutex.Lock()
-	defer conversation.mutex.Unlock()
-
-	for _, stream := range conversation.slots {
-		if !stream.IsFinalized() {
-			return fmt.Errorf("cannot finalize conversation: %w", ErrUnfinishedStreams)
-		}
-	}
-
-	if err := s.tx.FinalizeConversation(s.ctx, conversation.id); err != nil {
-		return err
-	}
-
-	conversation.finalized = true
-	delete(s.conversations, conversation.id)
-
-	return conversation.closeUnsafe()
-}
-
-func (s *RecordSession) writeChunk(hasher *common.ConversationHasher, chunk database.Chunk) error {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
-	previousHash := hasher.HexSum()
-	hasher.UpdateSlot(chunk.Slot, chunk.HashSoFar)
 
 	chunk.SequenceNumber = s.lastSequenceNumber + 1
-	chunk.ConversationHash = hasher.HexSum()
-	chunk.PreviousHash = previousHash
 
 	err := s.tx.AddChunk(s.ctx, chunk)
 	if err != nil {

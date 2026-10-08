@@ -26,7 +26,7 @@ func newConversationMap() conversationMap {
 }
 
 func (m conversationMap) AddChunk(chunk *database.Chunk) {
-	entry, ok := m.conversations[types.ConversationID(chunk.StreamID)]
+	entry, ok := m.conversations[chunk.ConversationID]
 	if !ok {
 		entry = &conversationEntry{Slots: make(map[types.Slot][]*database.Chunk)}
 		entry.Peer1 = types.PeerName(chunk.Sender)
@@ -36,7 +36,7 @@ func (m conversationMap) AddChunk(chunk *database.Chunk) {
 			entry.Peer1, entry.Peer2 = entry.Peer2, entry.Peer1
 		}
 
-		m.conversations[types.ConversationID(chunk.StreamID)] = entry
+		m.conversations[chunk.ConversationID] = entry
 	}
 
 	entry.Slots[chunk.Slot] = append(entry.Slots[chunk.Slot], chunk)

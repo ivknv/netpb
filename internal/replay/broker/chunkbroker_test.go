@@ -21,26 +21,26 @@ func TestChunkBrokerSendAfterRecv(t *testing.T) {
 	slot := types.Slot(0)
 
 	chunk1 := database.Chunk{
-		StreamID:     1,
-		MsgNumber:    0,
-		ChunkNumber:  0,
-		Slot:         slot,
-		Data:         "first",
-		HashSoFar:    "s1",
-		PreviousHash: "",
-		Sender:       "S",
-		Receiver:     "R",
+		ConversationID: 1,
+		MsgNumber:      0,
+		ChunkNumber:    0,
+		Slot:           slot,
+		Data:           "first",
+		HashSoFar:      "s1",
+		PreviousHash:   "",
+		Sender:         "S",
+		Receiver:       "R",
 	}
 	chunk2 := database.Chunk{
-		StreamID:     1,
-		MsgNumber:    0,
-		ChunkNumber:  1,
-		Slot:         slot,
-		Data:         "second",
-		HashSoFar:    "s2",
-		PreviousHash: "s1",
-		Sender:       "S",
-		Receiver:     "R",
+		ConversationID: 1,
+		MsgNumber:      0,
+		ChunkNumber:    1,
+		Slot:           slot,
+		Data:           "second",
+		HashSoFar:      "s2",
+		PreviousHash:   "s1",
+		Sender:         "S",
+		Receiver:       "R",
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -99,7 +99,7 @@ func TestChunkBrokerSendBeforeRecv(t *testing.T) {
 
 	chunk := database.Chunk{
 		SequenceNumber: 1,
-		StreamID:       1,
+		ConversationID: 1,
 		Slot:           3,
 		MsgNumber:      0,
 		ChunkNumber:    0,
@@ -158,7 +158,7 @@ func TestChunkBrokerPredicates(t *testing.T) {
 
 	chunkA := database.Chunk{
 		SequenceNumber: 1,
-		StreamID:       1,
+		ConversationID: 1,
 		Slot:           slot,
 		Data:           "A",
 		HashSoFar:      "sA",
@@ -170,7 +170,7 @@ func TestChunkBrokerPredicates(t *testing.T) {
 	}
 	chunkB := database.Chunk{
 		SequenceNumber: 2,
-		StreamID:       2,
+		ConversationID: 2,
 		Slot:           slot,
 		Data:           "B",
 		HashSoFar:      "sB",
@@ -183,7 +183,7 @@ func TestChunkBrokerPredicates(t *testing.T) {
 
 	chunkC := database.Chunk{
 		SequenceNumber: 3,
-		StreamID:       1,
+		ConversationID: 1,
 		Slot:           slot,
 		Data:           "C",
 		HashSoFar:      "sC",
@@ -196,7 +196,7 @@ func TestChunkBrokerPredicates(t *testing.T) {
 
 	chunkD := database.Chunk{
 		SequenceNumber: 4,
-		StreamID:       2,
+		ConversationID: 2,
 		Slot:           slot,
 		Data:           "D",
 		HashSoFar:      "sD",
@@ -291,7 +291,7 @@ func TestChunkBrokerSlots(t *testing.T) {
 
 	chunkA := database.Chunk{
 		SequenceNumber: 1,
-		StreamID:       1,
+		ConversationID: 1,
 		MsgNumber:      0,
 		ChunkNumber:    0,
 		Slot:           slotA,
@@ -303,7 +303,7 @@ func TestChunkBrokerSlots(t *testing.T) {
 	}
 	chunkB := database.Chunk{
 		SequenceNumber: 2,
-		StreamID:       2,
+		ConversationID: 2,
 		MsgNumber:      0,
 		ChunkNumber:    0,
 		Slot:           slotB,
@@ -382,15 +382,15 @@ func TestChunkBrokerNoSubscription(t *testing.T) {
 	pub := broker.Publisher()
 
 	chunk := database.Chunk{
-		StreamID:     1,
-		MsgNumber:    0,
-		ChunkNumber:  0,
-		Slot:         0,
-		Data:         "first",
-		HashSoFar:    "s1",
-		PreviousHash: "",
-		Sender:       "S",
-		Receiver:     "R",
+		ConversationID: 1,
+		MsgNumber:      0,
+		ChunkNumber:    0,
+		Slot:           0,
+		Data:           "first",
+		HashSoFar:      "s1",
+		PreviousHash:   "",
+		Sender:         "S",
+		Receiver:       "R",
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
@@ -430,7 +430,7 @@ func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
 
 	setupChunk := database.Chunk{
 		SequenceNumber: 1,
-		StreamID:       1,
+		ConversationID: 1,
 		MsgNumber:      0,
 		ChunkNumber:    0,
 		Slot:           slot,
@@ -494,7 +494,7 @@ func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
 
 	testChunk := database.Chunk{
 		SequenceNumber: 2,
-		StreamID:       1,
+		ConversationID: 1,
 		MsgNumber:      0,
 		ChunkNumber:    1,
 		Slot:           slot,
@@ -530,7 +530,7 @@ func TestChunkBrokerSubscriptionLifecycle(t *testing.T) {
 
 	chunk := database.Chunk{
 		SequenceNumber: 1,
-		StreamID:       1,
+		ConversationID: 1,
 		MsgNumber:      0,
 		ChunkNumber:    0,
 		Slot:           0,
@@ -603,7 +603,7 @@ func TestChunkBrokerCancellation(t *testing.T) {
 
 	chunk := database.Chunk{
 		SequenceNumber: 1,
-		StreamID:       1,
+		ConversationID: 1,
 		MsgNumber:      0,
 		ChunkNumber:    0,
 		Slot:           0,
@@ -692,7 +692,7 @@ func TestChunkBrokerIdempotent(t *testing.T) {
 	chunks := []database.Chunk{
 		{
 			SequenceNumber: 1,
-			StreamID:       1,
+			ConversationID: 1,
 			MsgNumber:      0,
 			ChunkNumber:    0,
 			Slot:           0,
@@ -704,7 +704,7 @@ func TestChunkBrokerIdempotent(t *testing.T) {
 		},
 		{
 			SequenceNumber: 2,
-			StreamID:       1,
+			ConversationID: 1,
 			MsgNumber:      0,
 			ChunkNumber:    1,
 			Slot:           0,

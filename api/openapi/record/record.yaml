@@ -19,14 +19,15 @@ paths:
           schema:
             type: string
         - name: chunk_size
-          description: Chunk size that will be used for recording the playbook
+          description: |
+            Chunk size that will be used for recording the playbook. If chunk
+            size is less than 1, it will fallback to the default value
+            instead (same behavior as if left unspecified).
           in: query
           required: false
           schema:
             type: integer
             format: int64
-            minimum: 1
-            maximum: 1000000000
             default: 32768
       responses:
         "201":
@@ -158,155 +159,18 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
 
-  /record/sessions/{session_id}/conversations/{conversation_id}/finalize:
-    post:
-      summary: Finalizes a previously started conversation
-      description: Finalizes a previously started conversation.
-      operationId: finalizeConversation
-      tags:
-        - recording
-      parameters:
-        - name: session_id
-          description: Active session ID
-          in: path
-          required: true
-          schema:
-            $ref: "../common/common.yaml#/components/schemas/SessionID"
-        - name: conversation_id
-          description: ID of the conversation that should be terminated
-          in: path
-          required: true
-          schema:
-            $ref: "../common/common.yaml#/components/schemas/ConversationID"
-      responses:
-        "204":
-          description: Conversation has been terminated
-        "400":
-          description: Bad request
-          content:
-            application/json:
-              schema:
-                $ref: "../common/common.yaml#/components/schemas/Error"
-        "404":
-          description: Session or conversation was not found
-          content:
-            application/json:
-              schema:
-                $ref: "../common/common.yaml#/components/schemas/Error"
-        "409":
-          description: An error occurred due to API misuse
-          content:
-            application/json:
-              schema:
-                $ref: "../common/common.yaml#/components/schemas/Error"
-
-  /record/sessions/{session_id}/conversations/{conversation_id}/streams/{slot}/start:
-    post:
-      summary: Start a new stream under the specified slot.
-      description: Start a new stream under the specified slot.
-      operationId: startStream
-      tags:
-        - recording
-      parameters:
-        - name: session_id
-          description: Active session ID
-          in: path
-          required: true
-          schema:
-            $ref: "../common/common.yaml#/components/schemas/SessionID"
-        - name: conversation_id
-          description: Conversation ID associated with the stream
-          in: path
-          required: true
-          schema:
-            $ref: "../common/common.yaml#/components/schemas/ConversationID"
-        - name: slot
-          description: Slot number of the stream
-          in: path
-          required: true
-          schema:
-            $ref: "../common/common.yaml#/components/schemas/Slot"
-
-      responses:
-        "201":
-          description: New stream has been started
-        "400":
-          description: Bad request
-          content:
-            application/json:
-              schema:
-                $ref: "../common/common.yaml#/components/schemas/Error"
-        "404":
-          description: Session or conversation was not found
-          content:
-            application/json:
-              schema:
-                $ref: "../common/common.yaml#/components/schemas/Error"
-        "409":
-          description: An error occurred due to API misuse
-          content:
-            application/json:
-              schema:
-                $ref: "../common/common.yaml#/components/schemas/Error"
-
-  /record/sessions/{session_id}/conversations/{conversation_id}/streams/{slot}/finalize:
-    post:
-      summary: Finalizes a previously started stream
-      description: Finalizes a previously started stream.
-      operationId: finalizeStream
-      tags:
-        - recording
-      parameters:
-        - name: session_id
-          description: Active session ID
-          in: path
-          required: true
-          schema:
-            $ref: "../common/common.yaml#/components/schemas/SessionID"
-        - name: conversation_id
-          description: Conversation ID associated with the stream
-          in: path
-          required: true
-          schema:
-            $ref: "../common/common.yaml#/components/schemas/ConversationID"
-        - name: slot
-          description: Slot number of the stream that should be finalized
-          in: path
-          required: true
-          schema:
-            $ref: "../common/common.yaml#/components/schemas/Slot"
-      responses:
-        "204":
-          description: Stream has been terminated
-        "400":
-          description: "Bad request"
-          content:
-            application/json:
-              schema:
-                $ref: "../common/common.yaml#/components/schemas/Error"
-        "404":
-          description: Session/conversation/stream was not found
-          content:
-            application/json:
-              schema:
-                $ref: "../common/common.yaml#/components/schemas/Error"
-        "409":
-          description: An error occurred due to API misuse
-          content:
-            application/json:
-              schema:
-                $ref: "../common/common.yaml#/components/schemas/Error"
-
   /record/sessions/{session_id}/conversations/{conversation_id}/streams/{slot}/record-message:
     post:
       summary: |
-        Recording the message as part of the specified stream. A message
-        is a unidirectional stream of data between 2 peers (sender and
-        receiver). It can correspond to a single message or request/response.
+        Record the message as part of the specified stream. A message is a
+        unidirectional stream of data between 2 peers (sender and receiver). It
+        can correspond to a single message or request/response.
 
-        The first message in a stream is used for matching during replay.
-        Other than that, it doesn't matter how exactly it is partitioned.
+        This operation requires the previous message in the specified stream to
+        be finalized.
 
+        Attempting to concurrently record messages into the same stream is API
+        misuse and will result in errors.
       operationId: recordMessage
       tags:
         - recording
@@ -347,6 +211,25 @@ paths:
           schema:
             $ref: "../common/common.yaml#/components/schemas/PeerName"
             example: http-server
+        - name: end_of_stream
+          description: |
+            Flag that specifies if this is the final message in the stream.
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+        - name: end_of_conversation
+          description: |
+            Flag that specifies if this is the final message in the conversation.
+            Note, that if this flag is set, all other streams in the conversation
+            must be already finalized. If this precondition is not met, the server
+            will respond with status code 409.
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
       requestBody:
         description: |
           Message data that should be recorded. Data is expected to be binary,
@@ -367,13 +250,54 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
         "404":
-          description: Session/conversation/stream was not found
+          description: Session/conversation was not found
           content:
             application/json:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
         "409":
           description: An error occurred due to API misuse
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+
+  /record/sessions/{session_id}/conversations/{conversation_id}:
+    delete:
+      description: Discard a previously started conversation if it's empty.
+      operationId: discardRecordedConversation
+      tags:
+        - recording
+      parameters:
+      - name: session_id
+        description: Active session ID
+        in: path
+        required: true
+        schema:
+          $ref: "../common/common.yaml#/components/schemas/SessionID"
+      - name: conversation_id
+        description: Conversation ID to discard
+        in: path
+        required: true
+        schema:
+          $ref: "../common/common.yaml#/components/schemas/ConversationID"
+      responses:
+        "204":
+          description: Successfully deleted the empty recorded conversation.
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+        "404":
+          description: Session/conversation was not found
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
+        "409":
+          description: Conversation was not empty and could not be deleted.
           content:
             application/json:
               schema:

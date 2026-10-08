@@ -42,19 +42,17 @@ func TestPlaybook(t *testing.T) {
 	t.Run("Add and then get chunk", func(t *testing.T) {
 		_, tx := mustOpenDB(t)
 		expectedChunk := Chunk{
-			SequenceNumber:   1,
-			StreamID:         1,
-			Slot:             3,
-			MsgID:            1,
-			ChunkNumber:      0,
-			Sender:           "client",
-			Receiver:         "server",
-			Data:             "1234",
-			HashSoFar:        "00000000000000000000000000000000",
-			ConversationHash: "00000000000000000000000000000000",
-			EndOfMessage:     true,
-			MsgNumber:        0,
-			EndOfStream:      false,
+			SequenceNumber: 1,
+			ConversationID: 1,
+			Slot:           3,
+			ChunkNumber:    0,
+			Sender:         "client",
+			Receiver:       "server",
+			Data:           "1234",
+			HashSoFar:      "00000000000000000000000000000000",
+			EndOfMessage:   true,
+			MsgNumber:      0,
+			EndOfStream:    false,
 		}
 
 		err := tx.AddChunk(context.Background(), expectedChunk)
@@ -101,124 +99,152 @@ func TestPlaybook(t *testing.T) {
 
 		chunks := []Chunk{
 			{
-				SequenceNumber:   1,
-				StreamID:         1,
-				Slot:             0,
-				MsgID:            1,
-				ChunkNumber:      0,
-				Sender:           "client",
-				Receiver:         "server",
-				Data:             "1234",
-				HashSoFar:        "00000000000000000000000000000000",
-				ConversationHash: "00000000000000000000000000000000",
-				EndOfMessage:     false,
-				MsgNumber:        0,
-				EndOfStream:      false,
+				SequenceNumber: 1,
+				ConversationID: 1,
+				Slot:           0,
+				ChunkNumber:    0,
+				Sender:         "client",
+				Receiver:       "server",
+				Data:           "1234",
+				HashSoFar:      "00000000000000000000000000000000",
+				PreviousHash:   "",
+				MsgNumber:      0,
 			},
 			{
-				SequenceNumber:   2,
-				StreamID:         1,
-				Slot:             0,
-				MsgID:            1,
-				ChunkNumber:      1,
-				Sender:           "client",
-				Receiver:         "server",
-				Data:             "5678",
-				HashSoFar:        "00000000000000000000000000000001",
-				ConversationHash: "00000000000000000000000000000001",
-				EndOfMessage:     true,
-				MsgNumber:        0,
-				EndOfStream:      false,
+				SequenceNumber: 2,
+				ConversationID: 1,
+				Slot:           0,
+				MsgNumber:      0,
+				ChunkNumber:    1,
+				Sender:         "client",
+				Receiver:       "server",
+				Data:           "5678",
+				HashSoFar:      "00000000000000000000000000000001",
+				PreviousHash:   "00000000000000000000000000000000",
+				EndOfMessage:   true,
 			},
 			{
-				SequenceNumber:   3,
-				StreamID:         2,
-				Slot:             0,
-				MsgID:            2,
-				ChunkNumber:      0,
-				Sender:           "client",
-				Receiver:         "server",
-				Data:             "1234",
-				HashSoFar:        "00000000000000000000000000000000",
-				ConversationHash: "00000000000000000000000000000000",
-				EndOfMessage:     false,
-				MsgNumber:        0,
-				EndOfStream:      false,
+				SequenceNumber: 3,
+				ConversationID: 2,
+				Slot:           0,
+				MsgNumber:      0,
+				ChunkNumber:    0,
+				Sender:         "client",
+				Receiver:       "server",
+				Data:           "1234",
+				HashSoFar:      "00000000000000000000000000000000",
+				PreviousHash:   "",
+				EndOfMessage:   false,
 			},
 			{
-				SequenceNumber:   4,
-				StreamID:         1,
-				Slot:             0,
-				MsgID:            3,
-				ChunkNumber:      0,
-				Sender:           "server",
-				Receiver:         "client",
-				Data:             "resp",
-				HashSoFar:        "00000000000000000000000000000004",
-				ConversationHash: "00000000000000000000000000000004",
-				EndOfMessage:     true,
-				MsgNumber:        1,
-				EndOfStream:      true,
+				SequenceNumber: 4,
+				ConversationID: 1,
+				Slot:           0,
+				MsgNumber:      1,
+				ChunkNumber:    0,
+				Sender:         "server",
+				Receiver:       "client",
+				Data:           "resp",
+				HashSoFar:      "00000000000000000000000000000004",
+				PreviousHash:   "00000000000000000000000000000001",
+				EndOfMessage:   true,
 			},
 			{
-				SequenceNumber:   5,
-				StreamID:         2,
-				Slot:             0,
-				MsgID:            2,
-				ChunkNumber:      1,
-				Sender:           "client",
-				Receiver:         "server",
-				Data:             "6789",
-				HashSoFar:        "00000000000000000000000000000002",
-				ConversationHash: "00000000000000000000000000000002",
-				EndOfMessage:     true,
-				MsgNumber:        0,
-				EndOfStream:      false,
+				SequenceNumber:    5,
+				ConversationID:    1,
+				Slot:              0,
+				MsgNumber:         2,
+				ChunkNumber:       0,
+				Sender:            "server",
+				Receiver:          "client",
+				Data:              "",
+				HashSoFar:         "00000000000000000000000000000014",
+				PreviousHash:      "00000000000000000000000000000004",
+				EndOfMessage:      true,
+				EndOfStream:       true,
+				EndOfConversation: true,
 			},
 			{
-				SequenceNumber:   6,
-				StreamID:         2,
-				Slot:             0,
-				MsgID:            4,
-				ChunkNumber:      0,
-				Sender:           "server",
-				Receiver:         "client",
-				Data:             "9876",
-				HashSoFar:        "00000000000000000000000000000005",
-				ConversationHash: "00000000000000000000000000000005",
-				EndOfMessage:     true,
-				MsgNumber:        1,
-				EndOfStream:      true,
+				SequenceNumber: 6,
+				ConversationID: 2,
+				Slot:           0,
+				MsgNumber:      0,
+				ChunkNumber:    1,
+				Sender:         "client",
+				Receiver:       "server",
+				Data:           "6789",
+				HashSoFar:      "00000000000000000000000000000002",
+				PreviousHash:   "00000000000000000000000000000000",
+				EndOfMessage:   true,
 			},
 			{
-				SequenceNumber:   7,
-				StreamID:         3,
-				Slot:             0,
-				MsgID:            5,
-				ChunkNumber:      0,
-				Sender:           "client",
-				Receiver:         "server",
-				Data:             "1234",
-				HashSoFar:        "00000000000000000000000000000000",
-				ConversationHash: "00000000000000000000000000000000",
-				EndOfMessage:     false,
-				MsgNumber:        0,
-				EndOfStream:      false,
+				SequenceNumber: 7,
+				ConversationID: 2,
+				Slot:           0,
+				MsgNumber:      1,
+				ChunkNumber:    0,
+				Sender:         "server",
+				Receiver:       "client",
+				Data:           "9876",
+				HashSoFar:      "00000000000000000000000000000005",
+				PreviousHash:   "00000000000000000000000000000002",
+				EndOfMessage:   true,
 			},
 			{
-				SequenceNumber:   8,
-				StreamID:         3,
-				Slot:             0,
-				MsgID:            5,
-				ChunkNumber:      1,
-				Sender:           "client",
-				Receiver:         "server",
-				Data:             "1111",
-				HashSoFar:        "00000000000000000000000000000009",
-				ConversationHash: "00000000000000000000000000000009",
-				EndOfMessage:     true,
-				MsgNumber:        0,
-				EndOfStream:      true,
+				SequenceNumber:    8,
+				ConversationID:    2,
+				Slot:              0,
+				MsgNumber:         2,
+				ChunkNumber:       0,
+				Sender:            "server",
+				Receiver:          "client",
+				Data:              "",
+				HashSoFar:         "00000000000000000000000000000015",
+				PreviousHash:      "00000000000000000000000000000005",
+				EndOfMessage:      true,
+				EndOfStream:       true,
+				EndOfConversation: true,
+			},
+			{
+				SequenceNumber: 9,
+				ConversationID: 3,
+				Slot:           0,
+				MsgNumber:      0,
+				ChunkNumber:    0,
+				Sender:         "client",
+				Receiver:       "server",
+				Data:           "1234",
+				HashSoFar:      "00000000000000000000000000000000",
+				PreviousHash:   "",
+				EndOfMessage:   false,
+			},
+			{
+				SequenceNumber: 10,
+				ConversationID: 3,
+				Slot:           0,
+				MsgNumber:      0,
+				ChunkNumber:    1,
+				Sender:         "client",
+				Receiver:       "server",
+				Data:           "1111",
+				HashSoFar:      "00000000000000000000000000000009",
+				PreviousHash:   "00000000000000000000000000000000",
+				EndOfMessage:   true,
+			},
+			{
+				SequenceNumber:    11,
+				ConversationID:    3,
+				Slot:              0,
+				MsgNumber:         1,
+				ChunkNumber:       0,
+				Sender:            "client",
+				Receiver:          "server",
+				Data:              "",
+				HashSoFar:         "00000000000000000000000000000019",
+				PreviousHash:      "00000000000000000000000000000009",
+				EndOfMessage:      true,
+				EndOfStream:       true,
+				EndOfConversation: true,
 			},
 		}
 
@@ -232,8 +258,7 @@ func TestPlaybook(t *testing.T) {
 		tests := []struct {
 			name                   string
 			contentSignature       *ContentSignature
-			peerSignature          *PeerSignature
-			expectedMsgID          types.MessageID
+			directionSignature     *DirectionSignature
 			expectedSequenceNumber types.SequenceNumber
 			expectedError          error
 		}{
@@ -243,7 +268,6 @@ func TestPlaybook(t *testing.T) {
 					MinSequenceNumber: 1,
 					HashSoFar:         "00000000000000000000000000000000",
 				},
-				expectedMsgID:          1,
 				expectedSequenceNumber: 1,
 				expectedError:          nil,
 			},
@@ -253,7 +277,6 @@ func TestPlaybook(t *testing.T) {
 					MinSequenceNumber: 1,
 					HashSoFar:         "00000000000000000000000000000001",
 				},
-				expectedMsgID:          1,
 				expectedSequenceNumber: 2,
 				expectedError:          nil,
 			},
@@ -263,8 +286,7 @@ func TestPlaybook(t *testing.T) {
 					MinSequenceNumber: 1,
 					HashSoFar:         "00000000000000000000000000000002",
 				},
-				expectedMsgID:          2,
-				expectedSequenceNumber: 5,
+				expectedSequenceNumber: 6,
 				expectedError:          nil,
 			},
 			{
@@ -273,32 +295,42 @@ func TestPlaybook(t *testing.T) {
 					MinSequenceNumber: 1,
 					HashSoFar:         "99999999999999999999999999999999",
 				},
-				expectedMsgID:          0,
 				expectedSequenceNumber: 0,
 				expectedError:          nil,
 			},
 			{
-				name: "Match by roles (message 1)",
-				peerSignature: &PeerSignature{
+				name: "Match by direction (chunk 1)",
+				directionSignature: &DirectionSignature{
 					MinSequenceNumber: 1,
-					MinStreamID:       1,
-					Peer1:             "client",
-					Peer2:             "server",
+					PreviousHash:      "",
+					Sender:            "client",
+					Receiver:          "server",
 				},
-				expectedMsgID:          1,
 				expectedSequenceNumber: 1,
 				expectedError:          nil,
 			},
 			{
-				name: "Match by roles (message 2)",
-				peerSignature: &PeerSignature{
-					MinSequenceNumber: 2,
-					MinStreamID:       2,
-					Peer1:             "client",
-					Peer2:             "server",
+				name: "Match by direction (chunk 4)",
+				directionSignature: &DirectionSignature{
+					MinSequenceNumber: 1,
+					Slot:              0,
+					Sender:            "server",
+					Receiver:          "client",
+					PreviousHash:      "00000000000000000000000000000001",
 				},
-				expectedMsgID:          2,
-				expectedSequenceNumber: 3,
+				expectedSequenceNumber: 4,
+				expectedError:          nil,
+			},
+			{
+				name: "Match by direction (bad previous hash)",
+				directionSignature: &DirectionSignature{
+					MinSequenceNumber: 1,
+					Slot:              0,
+					Sender:            "server",
+					Receiver:          "client",
+					PreviousHash:      "00000000000000000000000000001234",
+				},
+				expectedSequenceNumber: 0,
 				expectedError:          nil,
 			},
 		}
@@ -309,9 +341,15 @@ func TestPlaybook(t *testing.T) {
 				var err error
 
 				if test.contentSignature != nil {
-					chunk, err = tx.MatchByContent(context.Background(), *test.contentSignature)
-				} else if test.peerSignature != nil {
-					chunk, err = tx.MatchByPeerNames(context.Background(), *test.peerSignature)
+					for c, e := range tx.MatchByContent(context.Background(), *test.contentSignature) {
+						chunk, err = c, e
+						break
+					}
+				} else if test.directionSignature != nil {
+					for c, e := range tx.MatchByDirection(context.Background(), *test.directionSignature) {
+						chunk, err = c, e
+						break
+					}
 				} else {
 					t.Fatal("Broken test")
 				}
@@ -321,10 +359,8 @@ func TestPlaybook(t *testing.T) {
 				}
 
 				var sequenceNumber types.SequenceNumber
-				var msgID types.MessageID
 				if chunk != nil {
 					sequenceNumber = chunk.SequenceNumber
-					msgID = chunk.MsgID
 				}
 
 				if sequenceNumber != test.expectedSequenceNumber {
@@ -334,136 +370,7 @@ func TestPlaybook(t *testing.T) {
 						test.expectedSequenceNumber,
 					)
 				}
-
-				if msgID != test.expectedMsgID {
-					t.Errorf("Unexpected MsgID %d instead of %d", msgID, test.expectedMsgID)
-				}
 			})
 		}
 	})
-}
-
-func TestFinalizeStream(t *testing.T) {
-	_, tx := mustOpenDB(t)
-	chunks := []Chunk{
-		{
-			SequenceNumber:   1,
-			StreamID:         1,
-			Slot:             0,
-			MsgID:            1,
-			ChunkNumber:      0,
-			Sender:           "a",
-			Receiver:         "b",
-			Data:             "1234",
-			HashSoFar:        "00000000000000000000000000000000",
-			ConversationHash: "00000000000000000000000000000000",
-			EndOfMessage:     false,
-		},
-		{
-			SequenceNumber:   2,
-			StreamID:         1,
-			Slot:             0,
-			MsgID:            1,
-			ChunkNumber:      1,
-			Sender:           "a",
-			Receiver:         "b",
-			Data:             "5678",
-			HashSoFar:        "00000000000000000000000000000001",
-			ConversationHash: "00000000000000000000000000000001",
-			EndOfMessage:     true,
-		},
-		{
-			SequenceNumber:   3,
-			StreamID:         1,
-			Slot:             0,
-			MsgID:            2,
-			ChunkNumber:      0,
-			Sender:           "b",
-			Receiver:         "a",
-			Data:             "90ab",
-			HashSoFar:        "00000000000000000000000000000002",
-			ConversationHash: "00000000000000000000000000000002",
-			EndOfMessage:     true,
-		},
-		{
-			SequenceNumber:   4,
-			StreamID:         2,
-			Slot:             0,
-			MsgID:            3,
-			ChunkNumber:      0,
-			Sender:           "a",
-			Receiver:         "b",
-			Data:             "cdef",
-			HashSoFar:        "00000000000000000000000000000003",
-			ConversationHash: "00000000000000000000000000000003",
-			EndOfMessage:     true,
-		},
-		{
-			SequenceNumber:   5,
-			StreamID:         2,
-			Slot:             0,
-			MsgID:            4,
-			ChunkNumber:      0,
-			Sender:           "a",
-			Receiver:         "b",
-			Data:             "cdef",
-			HashSoFar:        "00000000000000000000000000000003",
-			ConversationHash: "00000000000000000000000000000003",
-			EndOfMessage:     true,
-		},
-	}
-	for _, c := range chunks {
-		if err := tx.AddChunk(context.Background(), c); err != nil {
-			t.Fatalf("AddChunk: %v", err)
-		}
-	}
-
-	streamID := types.StreamID(1)
-	if err := tx.FinalizeStream(context.Background(), streamID); err != nil {
-		t.Fatalf("FinalizeStream: %v", err)
-	}
-
-	firstMsgSequenceNumbers := []types.SequenceNumber{1, 2}
-	for _, sequenceNumber := range firstMsgSequenceNumbers {
-		chunk, err := tx.GetChunk(context.Background(), sequenceNumber)
-		if err != nil {
-			t.Fatalf("GetChunk(%d): %v", sequenceNumber, err)
-		}
-		if chunk.MsgNumber != 0 {
-			t.Errorf("expected msgnum=0, on seqnum %d (first message)", sequenceNumber)
-		}
-		if chunk.EndOfStream {
-			t.Errorf("unexpected endofstream on seqnum %d", sequenceNumber)
-		}
-	}
-
-	lastChunkSequenceNumbers := []types.SequenceNumber{3}
-	for _, sequenceNumber := range lastChunkSequenceNumbers {
-		chunk, err := tx.GetChunk(context.Background(), sequenceNumber)
-		if err != nil {
-			t.Fatalf("GetChunk(%d): %v", sequenceNumber, err)
-		}
-		if chunk.MsgNumber == 0 {
-			t.Errorf("unexpected msgnum=0 on seqnum %d", sequenceNumber)
-		}
-		if !chunk.EndOfStream {
-			t.Errorf("expected endofstream on seqnum %d (last chunk of stream 1)", sequenceNumber)
-		}
-	}
-
-	otherStreamSequenceNumbers := []types.SequenceNumber{4, 5}
-	for _, sequenceNumber := range otherStreamSequenceNumbers {
-		chunk, err := tx.GetChunk(context.Background(), sequenceNumber)
-		if err != nil {
-			t.Fatalf("GetChunk(%d): %v", sequenceNumber, err)
-		}
-
-		// It was 0 initially, should remain unset
-		if chunk.MsgNumber != 0 {
-			t.Errorf("unexpected msgnum!=0 on seqnum %d (different stream)", sequenceNumber)
-		}
-		if chunk.EndOfStream {
-			t.Errorf("unexpected endofstream on seqnum %d (different stream)", sequenceNumber)
-		}
-	}
 }

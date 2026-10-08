@@ -47,7 +47,7 @@ func NewMessageWriter(
 		hasher:          hasher,
 		lastChunkNumber: -1,
 	}
-	w.accumulator = common.NewChunkAccumulator(chunkSize, w.flush)
+	w.accumulator = common.NewChunkAccumulator(chunkSize)
 
 	return &w
 }
@@ -74,7 +74,7 @@ func (w *MessageWriter) Close() error {
 // Write buffered data into the database
 func (w *MessageWriter) Flush() error {
 	if len(w.accumulator.CurrentChunk()) > 0 || w.lastChunkNumber < 0 {
-		if err := w.accumulator.Finalize(); err != nil {
+		if err := w.accumulator.Finalize(w.flush); err != nil {
 			return err
 		}
 	}
@@ -90,7 +90,7 @@ func (w *MessageWriter) Write(dataChunk []byte) (n int, err error) {
 		return 0, errors.New("MessageWriter is not open")
 	}
 
-	return w.accumulator.Write(dataChunk)
+	return w.accumulator.Write(dataChunk, w.flush)
 }
 
 func (w *MessageWriter) flush(buf []byte, endOfMsg bool) error {
@@ -101,25 +101,20 @@ func (w *MessageWriter) flush(buf []byte, endOfMsg bool) error {
 	chunkNumber := w.lastChunkNumber + 1
 
 	chunk := database.Chunk{
-		StreamID:     w.msgHeaders.StreamID,
-		Slot:         w.msgHeaders.Slot,
-		MsgID:        w.msgHeaders.MsgID,
-		ChunkNumber:  chunkNumber,
-		Sender:       w.msgHeaders.Sender,
-		Receiver:     w.msgHeaders.Receiver,
-		Data:         string(buf),
-		EndOfMessage: endOfMsg,
-		MsgNumber:    w.msgHeaders.MsgNumber,
+		ConversationID:    w.msgHeaders.ConversationID,
+		Slot:              w.msgHeaders.Slot,
+		MsgNumber:         w.msgHeaders.MsgNumber,
+		ChunkNumber:       chunkNumber,
+		Sender:            w.msgHeaders.Sender,
+		Receiver:          w.msgHeaders.Receiver,
+		PreviousHash:      w.hasher.HexSum(),
+		Data:              string(buf),
+		EndOfMessage:      endOfMsg,
+		EndOfStream:       w.msgHeaders.EndOfStream,
+		EndOfConversation: w.msgHeaders.EndOfConversation,
 	}
 
-	w.hasher.Write(common.HashableChunk{
-		Slot:         chunk.Slot,
-		Sender:       chunk.Sender,
-		Receiver:     chunk.Receiver,
-		Data:         chunk.Data,
-		EndOfMessage: chunk.EndOfMessage,
-	})
-
+	w.hasher.Write(common.MakeHashableChunk(chunk))
 	chunk.HashSoFar = w.hasher.HexSum()
 
 	err := w.output.WriteChunk(chunk)

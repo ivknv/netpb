@@ -5,67 +5,67 @@ package common
 
 // Defines values for ErrorCode.
 const (
-	BadRequest                   ErrorCode = "BadRequest"
-	CannotOpenPlaybook           ErrorCode = "CannotOpenPlaybook"
-	ConflictError                ErrorCode = "ConflictError"
-	ConversationNotFound         ErrorCode = "ConversationNotFound"
-	InvalidPlaybookFilename      ErrorCode = "InvalidPlaybookFilename"
-	MessageIsFinalizedError      ErrorCode = "MessageIsFinalizedError"
-	MessageMismatch              ErrorCode = "MessageMismatch"
-	MessageNotFound              ErrorCode = "MessageNotFound"
-	NoMatchingMessage            ErrorCode = "NoMatchingMessage"
-	RecordingFailed              ErrorCode = "RecordingFailed"
-	ReplayCanceled               ErrorCode = "ReplayCanceled"
-	ReplayFailed                 ErrorCode = "ReplayFailed"
-	ReplaySessionStalled         ErrorCode = "ReplaySessionStalled"
-	SessionNotDone               ErrorCode = "SessionNotDone"
-	SessionNotFound              ErrorCode = "SessionNotFound"
-	StreamNotFound               ErrorCode = "StreamNotFound"
-	UnfinishedConversationsError ErrorCode = "UnfinishedConversationsError"
-	UnfinishedMessageError       ErrorCode = "UnfinishedMessageError"
-	UnfinishedStreamsError       ErrorCode = "UnfinishedStreamsError"
+	ErrBadRequest              ErrorCode = "ErrBadRequest"
+	ErrCanceled                ErrorCode = "ErrCanceled"
+	ErrCannotOpenPlaybook      ErrorCode = "ErrCannotOpenPlaybook"
+	ErrChunkMismatch           ErrorCode = "ErrChunkMismatch"
+	ErrConflict                ErrorCode = "ErrConflict"
+	ErrConversationFinalized   ErrorCode = "ErrConversationFinalized"
+	ErrConversationNotEmpty    ErrorCode = "ErrConversationNotEmpty"
+	ErrConversationNotFound    ErrorCode = "ErrConversationNotFound"
+	ErrFailed                  ErrorCode = "ErrFailed"
+	ErrInvalidPlaybookFilename ErrorCode = "ErrInvalidPlaybookFilename"
+	ErrSessionDone             ErrorCode = "ErrSessionDone"
+	ErrSessionNotDone          ErrorCode = "ErrSessionNotDone"
+	ErrSessionNotFound         ErrorCode = "ErrSessionNotFound"
+	ErrStall                   ErrorCode = "ErrStall"
+	ErrStreamFinalized         ErrorCode = "ErrStreamFinalized"
+	ErrStreamNotFound          ErrorCode = "ErrStreamNotFound"
+	ErrUnfinishedConversations ErrorCode = "ErrUnfinishedConversations"
+	ErrUnfinishedMessage       ErrorCode = "ErrUnfinishedMessage"
+	ErrUnfinishedStreams       ErrorCode = "ErrUnfinishedStreams"
 )
 
 // Valid indicates whether the value is a known member of the ErrorCode enum.
 func (e ErrorCode) Valid() bool {
 	switch e {
-	case BadRequest:
+	case ErrBadRequest:
 		return true
-	case CannotOpenPlaybook:
+	case ErrCanceled:
 		return true
-	case ConflictError:
+	case ErrCannotOpenPlaybook:
 		return true
-	case ConversationNotFound:
+	case ErrChunkMismatch:
 		return true
-	case InvalidPlaybookFilename:
+	case ErrConflict:
 		return true
-	case MessageIsFinalizedError:
+	case ErrConversationFinalized:
 		return true
-	case MessageMismatch:
+	case ErrConversationNotEmpty:
 		return true
-	case MessageNotFound:
+	case ErrConversationNotFound:
 		return true
-	case NoMatchingMessage:
+	case ErrFailed:
 		return true
-	case RecordingFailed:
+	case ErrInvalidPlaybookFilename:
 		return true
-	case ReplayCanceled:
+	case ErrSessionDone:
 		return true
-	case ReplayFailed:
+	case ErrSessionNotDone:
 		return true
-	case ReplaySessionStalled:
+	case ErrSessionNotFound:
 		return true
-	case SessionNotDone:
+	case ErrStall:
 		return true
-	case SessionNotFound:
+	case ErrStreamFinalized:
 		return true
-	case StreamNotFound:
+	case ErrStreamNotFound:
 		return true
-	case UnfinishedConversationsError:
+	case ErrUnfinishedConversations:
 		return true
-	case UnfinishedMessageError:
+	case ErrUnfinishedMessage:
 		return true
-	case UnfinishedStreamsError:
+	case ErrUnfinishedStreams:
 		return true
 	default:
 		return false
@@ -84,9 +84,6 @@ type Error struct {
 // ErrorCode defines model for Error.Code.
 type ErrorCode string
 
-// MessageID Message ID
-type MessageID = int64
-
 // PeerName An arbitrary string that identifies the peer. It's often useful to
 // include the protocol name in the string. The same peer name can be
 // shared by many hosts/users/agents.
@@ -97,6 +94,3 @@ type SessionID = int64
 
 // Slot Stream's slot number within a conversation
 type Slot = int64
-
-// StreamID Stream ID
-type StreamID = int64
