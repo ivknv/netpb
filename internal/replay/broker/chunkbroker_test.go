@@ -51,15 +51,11 @@ func TestChunkBrokerSendAfterRecv(t *testing.T) {
 
 	wg.Go(func() {
 		for _, want := range []database.Chunk{chunk1, chunk2} {
-			subscription := sub.Subscribe(
-				ctx,
-				SubscriptionTrigger{StreamHash: want.HashSoFar, Slot: want.Slot},
-				0,
-			)
-			receivedChunk, err := subscription.Recv(ctx)
+			subscription := sub.Subscribe(SubscriptionTrigger{StreamHash: want.HashSoFar, Slot: want.Slot})
+			receivedChunk, err := subscription.Wait(ctx, 0)
 
 			if err != nil {
-				t.Errorf("RecvChunk failed: %v", err)
+				t.Errorf("Wait failed: %v", err)
 				return
 			}
 			if !receivedChunk.Equal(want) {
@@ -79,8 +75,8 @@ func TestChunkBrokerSendAfterRecv(t *testing.T) {
 			time.Sleep(1 * time.Millisecond)
 		}
 
-		if err := pub.SendChunk(ctx, want); err != nil {
-			t.Fatalf("SendChunk failed: %v", err)
+		if err := pub.PublishChunk(ctx, want); err != nil {
+			t.Fatalf("PublishChunk failed: %v", err)
 		}
 	}
 
@@ -117,8 +113,8 @@ func TestChunkBrokerSendBeforeRecv(t *testing.T) {
 	defer cancel()
 
 	wg.Go(func() {
-		if err := pub.SendChunk(ctx, chunk); err != nil {
-			t.Errorf("SendChunk failed: %v", err)
+		if err := pub.PublishChunk(ctx, chunk); err != nil {
+			t.Errorf("PublishChunk failed: %v", err)
 		}
 	})
 
@@ -126,15 +122,11 @@ func TestChunkBrokerSendBeforeRecv(t *testing.T) {
 		time.Sleep(1 * time.Millisecond)
 	}
 
-	subscription := sub.Subscribe(
-		ctx,
-		SubscriptionTrigger{StreamHash: chunk.HashSoFar, Slot: chunk.Slot},
-		0,
-	)
-	receivedChunk, err := subscription.Recv(ctx)
+	subscription := sub.Subscribe(SubscriptionTrigger{StreamHash: chunk.HashSoFar, Slot: chunk.Slot})
+	receivedChunk, err := subscription.Wait(ctx, 0)
 
 	if err != nil {
-		t.Fatalf("RecvChunk failed: %v", err)
+		t.Fatalf("Wait failed: %v", err)
 	}
 	if !receivedChunk.Equal(chunk) {
 		t.Fatalf("received chunk mismatch: got %+v, want %+v", receivedChunk, chunk)
@@ -249,10 +241,10 @@ func TestChunkBrokerPredicates(t *testing.T) {
 				want := spec.chunks[j]
 				trigger := spec.triggers[j]
 
-				subscription := spec.sub.Subscribe(ctx, trigger, 0)
-				receivedChunk, err := subscription.Recv(ctx)
+				subscription := spec.sub.Subscribe(trigger)
+				receivedChunk, err := subscription.Wait(ctx, 0)
 				if err != nil {
-					t.Errorf("RecvChunk failed (%v, %v): %v", i, j, err)
+					t.Errorf("Wait failed (%v, %v): %v", i, j, err)
 					return
 				}
 				if !receivedChunk.Equal(want) {
@@ -273,8 +265,8 @@ func TestChunkBrokerPredicates(t *testing.T) {
 	}
 
 	for i, chunk := range []database.Chunk{chunkA, chunkC, chunkB, chunkD} {
-		if err := pub.SendChunk(ctx, chunk); err != nil {
-			t.Fatalf("SendChunk failed (%v): %v", i, err)
+		if err := pub.PublishChunk(ctx, chunk); err != nil {
+			t.Fatalf("PublishChunk failed (%v): %v", i, err)
 		}
 	}
 
@@ -337,14 +329,10 @@ func TestChunkBrokerSlots(t *testing.T) {
 
 	for _, spec := range specs {
 		wg.Go(func() {
-			subscription := spec.sub.Subscribe(
-				ctx,
-				SubscriptionTrigger{Sender: "S", Receiver: "R", Slot: spec.want.Slot},
-				0,
-			)
-			receivedChunk, err := subscription.Recv(ctx)
+			subscription := spec.sub.Subscribe(SubscriptionTrigger{Sender: "S", Receiver: "R", Slot: spec.want.Slot})
+			receivedChunk, err := subscription.Wait(ctx, 0)
 			if err != nil {
-				t.Errorf("RecvChunk failed: %v", err)
+				t.Errorf("Wait failed: %v", err)
 				return
 			}
 			if !receivedChunk.Equal(spec.want) {
@@ -364,8 +352,8 @@ func TestChunkBrokerSlots(t *testing.T) {
 	}
 
 	for _, chunk := range []database.Chunk{chunkA, chunkB} {
-		if err := pub.SendChunk(ctx, chunk); err != nil {
-			t.Fatalf("SendChunk failed: %v", err)
+		if err := pub.PublishChunk(ctx, chunk); err != nil {
+			t.Fatalf("PublishChunk failed: %v", err)
 		}
 	}
 
@@ -396,13 +384,13 @@ func TestChunkBrokerNoSubscription(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 
-	err := pub.SendChunk(ctx, chunk)
+	err := pub.PublishChunk(ctx, chunk)
 	if err == nil {
-		t.Errorf("SendChunk succeeded without any subscriptions")
+		t.Errorf("PublishChunk succeeded without any subscriptions")
 	}
 
 	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("SendChunk: expected err=%v, got %v instead", context.DeadlineExceeded, err)
+		t.Errorf("PublishChunk: expected err=%v, got %v instead", context.DeadlineExceeded, err)
 	}
 }
 
@@ -443,15 +431,11 @@ func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
 
 	// Receives the setup chunk so replayID1's subscription lands at hash "hOther"
 	wg.Go(func() {
-		subscription := subs[0].Subscribe(
-			ctx,
-			SubscriptionTrigger{Sender: "S", Receiver: "R", Slot: setupChunk.Slot},
-			0,
-		)
+		subscription := subs[0].Subscribe(SubscriptionTrigger{Sender: "S", Receiver: "R", Slot: setupChunk.Slot})
 
-		receivedChunk, err := subscription.Recv(ctx)
+		receivedChunk, err := subscription.Wait(ctx, 0)
 		if err != nil {
-			t.Errorf("RecvChunk failed: %v", err)
+			t.Errorf("Wait failed: %v", err)
 			return
 		}
 		if !receivedChunk.Equal(setupChunk) {
@@ -465,19 +449,25 @@ func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
 		}
 	})
 
-	if err := pub.SendChunk(ctx, setupChunk); err != nil {
-		t.Fatalf("SendChunk failed: %v", err)
+	if err := pub.PublishChunk(ctx, setupChunk); err != nil {
+		t.Fatalf("PublishChunk failed: %v", err)
 	}
 
 	// Subscriptions the test chunk must not match: wrong slot, wrong predicate
 	wg.Go(func() {
-		_, err := subs[1].Subscribe(ctx, SubscriptionTrigger{Sender: "S", Receiver: "R", Slot: slot + 1}, 0).Recv(ctx)
+		subscription := subs[1].Subscribe(SubscriptionTrigger{Sender: "S", Receiver: "R", Slot: slot + 1})
+		defer subscription.Reject()
+
+		_, err := subscription.Wait(ctx, 0)
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("expected err=%v, got %v instead", context.DeadlineExceeded, err)
 		}
 	})
 	wg.Go(func() {
-		_, err := subs[2].Subscribe(ctx, SubscriptionTrigger{StreamHash: "wrong", Slot: slot}, 0).Recv(ctx)
+		subscription := subs[2].Subscribe(SubscriptionTrigger{StreamHash: "wrong", Slot: slot})
+		defer subscription.Reject()
+
+		_, err := subscription.Wait(ctx, 0)
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("expected err=%v, got %v instead", context.DeadlineExceeded, err)
 		}
@@ -505,8 +495,8 @@ func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
 		Receiver:       "R",
 	}
 
-	if err := pub.SendChunk(ctx, testChunk); !errors.Is(err, ErrInvalidState) {
-		t.Fatalf("SendChunk: expected err=%v, got %v instead", ErrInvalidState, err)
+	if err := pub.PublishChunk(ctx, testChunk); !errors.Is(err, ErrInvalidState) {
+		t.Fatalf("PublishChunk: expected err=%v, got %v instead", ErrInvalidState, err)
 	}
 
 	wg.Wait()
@@ -548,14 +538,10 @@ func TestChunkBrokerSubscriptionLifecycle(t *testing.T) {
 	defer cancel()
 
 	wg.Go(func() {
-		subscription := sub.Subscribe(
-			ctx,
-			SubscriptionTrigger{Sender: "S", Receiver: "R", Slot: chunk.Slot},
-			0,
-		)
-		receivedChunk, err := subscription.Recv(ctx)
+		subscription := sub.Subscribe(SubscriptionTrigger{Sender: "S", Receiver: "R", Slot: chunk.Slot})
+		receivedChunk, err := subscription.Wait(ctx, 0)
 		if err != nil {
-			t.Errorf("RecvChunk failed: %v", err)
+			t.Errorf("Wait failed: %v", err)
 			return
 		}
 		if !receivedChunk.Equal(chunk) {
@@ -573,8 +559,8 @@ func TestChunkBrokerSubscriptionLifecycle(t *testing.T) {
 		time.Sleep(1 * time.Millisecond)
 	}
 
-	if err := pub.SendChunk(ctx, chunk); err != nil {
-		t.Fatalf("SendChunk failed: %v", err)
+	if err := pub.PublishChunk(ctx, chunk); err != nil {
+		t.Fatalf("PublishChunk failed: %v", err)
 	}
 
 	if subCount := broker.TotalSubscriptions(); subCount != 0 {
@@ -617,22 +603,26 @@ func TestChunkBrokerCancellation(t *testing.T) {
 	trigger := SubscriptionTrigger{Sender: "S", Receiver: "R", Slot: chunk.Slot}
 
 	wg.Go(func() {
-		_, err := sub1.Subscribe(sub1Ctx, trigger, 0).Recv(sub1Ctx)
+		subscription := sub1.Subscribe(trigger)
+
+		_, err := subscription.Wait(sub1Ctx, 0)
 		if !errors.Is(err, context.Canceled) {
-			t.Errorf("RecvChunk: expected err=context.Canceled, got %v instead", err)
+			t.Errorf("Wait: expected err=context.Canceled, got %v instead", err)
+		} else {
+			subscription.Reject()
 		}
 	})
 
 	wg.Go(func() {
-		subscription := sub2.Subscribe(ctx, trigger, 0)
-		receivedChunk, err := subscription.Recv(ctx)
+		subscription := sub2.Subscribe(trigger)
+		receivedChunk, err := subscription.Wait(ctx, 0)
 		if err != nil {
-			t.Errorf("RecvChunk: %v", err)
+			t.Errorf("Wait: %v", err)
 			return
 		}
 
 		if *receivedChunk != chunk {
-			t.Errorf("RecvChunk: unexpected chunk: got %v, want %v", *receivedChunk, chunk)
+			t.Errorf("Wait: unexpected chunk: got %v, want %v", *receivedChunk, chunk)
 			return
 		}
 
@@ -660,10 +650,10 @@ func TestChunkBrokerCancellation(t *testing.T) {
 		t.Fatalf("expected 1 subscription after cancellation, got %v instead", subCount)
 	}
 
-	err := pub.SendChunk(ctx, chunk)
+	err := pub.PublishChunk(ctx, chunk)
 	if err != nil {
 		cancel()
-		t.Fatalf("SendChunk: %v", err)
+		t.Fatalf("PublishChunk: %v", err)
 	}
 
 	wg.Wait()
@@ -719,21 +709,19 @@ func TestChunkBrokerIdempotent(t *testing.T) {
 	wg.Go(func() {
 		for _, expectedChunk := range chunks {
 			subscription := sub.Subscribe(
-				ctx,
 				SubscriptionTrigger{
 					StreamHash: expectedChunk.HashSoFar,
 					Slot:       expectedChunk.Slot,
 				},
-				0,
 			)
-			receivedChunk, err := subscription.Recv(ctx)
+			receivedChunk, err := subscription.Wait(ctx, 0)
 			if err != nil {
-				t.Errorf("RecvChunk: %v", err)
+				t.Errorf("Wait: %v", err)
 				return
 			}
 
 			if *receivedChunk != expectedChunk {
-				t.Errorf("RecvChunk: got %+v, expected %+v", receivedChunk, expectedChunk)
+				t.Errorf("Wait: got %+v, expected %+v", receivedChunk, expectedChunk)
 				return
 			}
 
@@ -745,10 +733,10 @@ func TestChunkBrokerIdempotent(t *testing.T) {
 	})
 
 	for _, chunk := range []database.Chunk{chunks[0], chunks[0], chunks[1]} {
-		err := pub.SendChunk(ctx, chunk)
+		err := pub.PublishChunk(ctx, chunk)
 		if err != nil {
 			cancel()
-			t.Fatalf("SendChunk: %v", err)
+			t.Fatalf("PublishChunk: %v", err)
 		}
 	}
 

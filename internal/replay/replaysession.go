@@ -346,7 +346,7 @@ func (s *ReplaySession) dispatchLoop(ctx context.Context) error {
 		// replay session (every time we get the next chunk).
 		s.stallDeadline.Heartbeat()
 
-		if err := s.publisher.SendChunk(ctx, *chunk); err != nil {
+		if err := s.publisher.PublishChunk(ctx, *chunk); err != nil {
 			return err
 		}
 	}

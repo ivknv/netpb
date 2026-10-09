@@ -174,12 +174,14 @@ func (r *MessageReplayReader) getNextChunk() error {
 		Receiver: types.Receiver(r.state.parent.config.AgentRole),
 	}
 
-	subscription := r.state.parent.deps.Subscriber.Subscribe(r.ctx, trigger, r.queryDelay)
+	subscription := r.state.parent.deps.Subscriber.Subscribe(trigger)
+	chunk, err := subscription.Wait(r.ctx, r.queryDelay)
+	if err != nil {
+		subscription.Reject()
+		if errors.Is(err, broker.ErrUndeliverable) {
+			return fmt.Errorf("%w: %v", ErrChunkMismatch, err)
+		}
 
-	chunk, err := subscription.Recv(r.ctx)
-	if errors.Is(err, broker.ErrUndeliverable) {
-		return fmt.Errorf("%w: %v", ErrChunkMismatch, err)
-	} else if err != nil {
 		return err
 	}
 

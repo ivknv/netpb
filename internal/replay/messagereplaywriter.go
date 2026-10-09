@@ -120,12 +120,16 @@ func (w *MessageReplayWriter) getNextChunk(streamHash string) error {
 	defer w.state.parent.deps.StallDeadline.Unstall()
 
 	trigger := broker.SubscriptionTrigger{Slot: w.state.parent.config.Slot, StreamHash: streamHash}
-	subscription := w.state.parent.deps.Subscriber.Subscribe(w.ctx, trigger, w.queryDelay)
+	subscription := w.state.parent.deps.Subscriber.Subscribe(trigger)
 
-	chunk, err := subscription.Recv(w.ctx)
-	if errors.Is(err, broker.ErrUndeliverable) {
-		return fmt.Errorf("%w: %v", ErrChunkMismatch, err)
-	} else if err != nil {
+	chunk, err := subscription.Wait(w.ctx, w.queryDelay)
+	if err != nil {
+		subscription.Reject()
+
+		if errors.Is(err, broker.ErrUndeliverable) {
+			return fmt.Errorf("%w: %v", ErrChunkMismatch, err)
+		}
+
 		return err
 	}
 

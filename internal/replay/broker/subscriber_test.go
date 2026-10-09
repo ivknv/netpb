@@ -67,19 +67,15 @@ func TestSubscriberHedgeDelayWorks(t *testing.T) {
 	defer wg.Wait()
 
 	wg.Go(func() {
-		subscription := sub.Subscribe(
-			ctx,
-			SubscriptionTrigger{StreamHash: "s1", Slot: chunk.Slot},
-			time.Second,
-		)
-		receivedChunk, err := subscription.Recv(ctx)
+		subscription := sub.Subscribe(SubscriptionTrigger{StreamHash: "s1", Slot: chunk.Slot})
+		receivedChunk, err := subscription.Wait(ctx, time.Second)
 		if err != nil {
-			t.Errorf("RecvChunk: %v", err)
+			t.Errorf("Wait: %v", err)
 			return
 		}
 
 		if *receivedChunk != chunk {
-			t.Errorf("RecvChunk: got %v, expected %v", *receivedChunk, chunk)
+			t.Errorf("Wait: got %v, expected %v", *receivedChunk, chunk)
 			return
 		}
 
@@ -93,9 +89,9 @@ func TestSubscriberHedgeDelayWorks(t *testing.T) {
 	// Give the query a chance to fire and fail if it doesn't delay properly
 	time.Sleep(1 * time.Millisecond)
 
-	err := pub.SendChunk(ctx, chunk)
+	err := pub.PublishChunk(ctx, chunk)
 	if err != nil {
-		t.Fatalf("SendChunk: %v", err)
+		t.Fatalf("PublishChunk: %v", err)
 	}
 }
 
@@ -148,17 +144,13 @@ func TestSubscriberHedgeWorks(t *testing.T) {
 	wg.Go(func() {
 		defer activeCount.Add(-1)
 
-		subscription := sub1.Subscribe(
-			ctx,
-			SubscriptionTrigger{StreamHash: "s2", Slot: chunk.Slot},
-			0,
-		)
+		subscription := sub1.Subscribe(SubscriptionTrigger{StreamHash: "s2", Slot: chunk.Slot})
 
 		// Should fail immediately
-		_, err := subscription.Recv(ctx)
+		_, err := subscription.Wait(ctx, 0)
 
 		if !errors.Is(err, ErrUndeliverable) {
-			t.Errorf("RecvChunk: expected err=%v, got %v instead", ErrUndeliverable, err)
+			t.Errorf("Wait: expected err=%v, got %v instead", ErrUndeliverable, err)
 			return
 		}
 	})
@@ -167,22 +159,18 @@ func TestSubscriberHedgeWorks(t *testing.T) {
 	wg.Go(func() {
 		defer activeCount.Add(-1)
 
-		subscription := sub2.Subscribe(
-			ctx,
-			SubscriptionTrigger{StreamHash: "s1", Slot: chunk.Slot},
-			0,
-		)
+		subscription := sub2.Subscribe(SubscriptionTrigger{StreamHash: "s1", Slot: chunk.Slot})
 
 		// Should succeed immediately
-		receivedChunk, err := subscription.Recv(ctx)
+		receivedChunk, err := subscription.Wait(ctx, 0)
 
 		if err != nil {
-			t.Errorf("RecvChunk: %v", err)
+			t.Errorf("Wait: %v", err)
 			return
 		}
 
 		if *receivedChunk != chunk {
-			t.Errorf("RecvChunk: got %v, expected %v", *receivedChunk, chunk)
+			t.Errorf("Wait: got %v, expected %v", *receivedChunk, chunk)
 			return
 		}
 
@@ -198,18 +186,14 @@ func TestSubscriberHedgeWorks(t *testing.T) {
 		defer activeCount.Add(-1)
 
 		// Should fail with errHedgeTest immediately
-		_, err := sub3.Subscribe(
-			ctx,
-			SubscriptionTrigger{StreamHash: "s3", Slot: chunk.Slot},
-			0,
-		).Recv(ctx)
+		_, err := sub3.Subscribe(SubscriptionTrigger{StreamHash: "s3", Slot: chunk.Slot}).Wait(ctx, 0)
 
 		if !errors.Is(err, errHedgeTest) {
-			t.Errorf("RecvChunk: expected err=%v, got %v instead", errHedgeTest, err)
+			t.Errorf("Wait: expected err=%v, got %v instead", errHedgeTest, err)
 		}
 
 		if !errors.Is(err, ErrHedgeFailed) {
-			t.Errorf("RecvChunk: err=%v, is not wrapped by ErrHedgeFailed", err)
+			t.Errorf("Wait: err=%v, is not wrapped by ErrHedgeFailed", err)
 		}
 	})
 
@@ -222,9 +206,9 @@ func TestSubscriberHedgeWorks(t *testing.T) {
 		time.Sleep(1 * time.Millisecond)
 	}
 
-	err := pub.SendChunk(ctx, chunk)
+	err := pub.PublishChunk(ctx, chunk)
 	if err != nil {
-		t.Fatalf("SendChunk: %v", err)
+		t.Fatalf("PublishChunk: %v", err)
 	}
 }
 
@@ -268,19 +252,15 @@ func TestSubscriberRequeriesOnExpiration(t *testing.T) {
 	sub := broker.NewSubscriber()
 
 	wg.Go(func() {
-		subscription := sub.Subscribe(
-			ctx,
-			SubscriptionTrigger{StreamHash: "s1", Slot: chunk2.Slot},
-			10*time.Millisecond,
-		)
+		subscription := sub.Subscribe(SubscriptionTrigger{StreamHash: "s1", Slot: chunk2.Slot})
 
-		receivedChunk, err := subscription.Recv(ctx)
+		receivedChunk, err := subscription.Wait(ctx, 10*time.Millisecond)
 		if err != nil {
-			t.Errorf("RecvChunk: %v", err)
+			t.Errorf("Wait: %v", err)
 			return
 		}
 		if !receivedChunk.Equal(chunk2) {
-			t.Errorf("RecvChunk: got %+v, want %+v", *receivedChunk, chunk2)
+			t.Errorf("Wait: got %+v, want %+v", *receivedChunk, chunk2)
 			return
 		}
 
@@ -309,8 +289,8 @@ func TestSubscriberRequeriesOnExpiration(t *testing.T) {
 		time.Sleep(1 * time.Millisecond)
 	}
 
-	if err := pub.SendChunk(ctx, chunk2); err != nil {
-		t.Fatalf("SendChunk: %v", err)
+	if err := pub.PublishChunk(ctx, chunk2); err != nil {
+		t.Fatalf("PublishChunk: %v", err)
 	}
 
 	if calls := queryCalls.Load(); calls != 2 {

@@ -426,14 +426,14 @@ func runChunkBrokerReplayTest(parentCtx context.Context, chunks []database.Chunk
 				trigger.StreamHash = chunk.HashSoFar
 			}
 
-			subscription := subscriber.Subscribe(ctx, trigger, 0*time.Millisecond)
+			subscription := subscriber.Subscribe(trigger)
 			defer subscription.Reject()
 
-			receivedChunk, err := subscription.Recv(ctx)
+			receivedChunk, err := subscription.Wait(ctx, 0*time.Millisecond)
 
 			if err != nil {
 				return nil, fmt.Errorf(
-					"RecvChunk replayID=%v, chunk=%+v: %w",
+					"subscription.Wait(): replayID=%v, chunk=%+v: %w",
 					subscriber.ReplayID(),
 					chunk,
 					err,
@@ -474,9 +474,9 @@ func runChunkBrokerReplayTest(parentCtx context.Context, chunks []database.Chunk
 
 	wg.Go(func() {
 		for _, chunk := range chunks {
-			err := pub.SendChunk(ctx, chunk)
+			err := pub.PublishChunk(ctx, chunk)
 			if err != nil {
-				cancel(fmt.Errorf("SendChunk at SequenceNumber=%v: %w", chunk.SequenceNumber, err))
+				cancel(fmt.Errorf("PublishChunk at SequenceNumber=%v: %w", chunk.SequenceNumber, err))
 				return
 			}
 		}

@@ -151,9 +151,9 @@ func (b *ChunkBroker) startConversationReplay() types.ConversationReplayID {
 	return b.stateTracker.AddConversation()
 }
 
-func (b *ChunkBroker) sendChunk(ctx context.Context, chunk database.Chunk) error {
+func (b *ChunkBroker) publishChunk(ctx context.Context, chunk database.Chunk) error {
 	for {
-		success, err := b.sendChunkImpl(ctx, chunk)
+		success, err := b.publishChunkImpl(ctx, chunk)
 		if err != nil {
 			return err
 		}
@@ -178,7 +178,7 @@ func (b *ChunkBroker) sendChunk(ctx context.Context, chunk database.Chunk) error
 					break
 				}
 
-				success, err := b.sendChunkImpl(ctx, *chunk)
+				success, err := b.publishChunkImpl(ctx, *chunk)
 				if err != nil {
 					return err
 				}
@@ -200,7 +200,7 @@ func (b *ChunkBroker) sendChunk(ctx context.Context, chunk database.Chunk) error
 	}
 }
 
-func (b *ChunkBroker) sendChunkImpl(ctx context.Context, chunk database.Chunk) (bool, error) {
+func (b *ChunkBroker) publishChunkImpl(ctx context.Context, chunk database.Chunk) (bool, error) {
 	for {
 		var replayID types.ConversationReplayID
 		var slotState *internal.SlotState

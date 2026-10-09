@@ -12,10 +12,10 @@ type Publisher struct {
 	broker *ChunkBroker
 }
 
-// SendChunk sends the chunk to the appropriate subscriber. This method blocks
-// until either the chunk is delivered or the context is canceled. If there are
-// no subscribers for the chunk, the method will wait until there's at least
-// one. If unsuccessful, returns the error.
+// PublishChunk delivers the chunk to the appropriate subscriber. This method
+// blocks until either the chunk is delivered or the context is canceled. If
+// there are no subscribers for the chunk, the method will wait until there's
+// at least one. If unsuccessful, returns the error.
 //
 // Possible error codes:
 //   - [ErrUndeliverable]: it's definitely not possible to deliver the chunk.
@@ -26,6 +26,6 @@ type Publisher struct {
 // Context cancellation interrupts the method without breaking the internal
 // state. If an error is returned, the chunk has not been sent, but no
 // subscription was consumed either.
-func (p *Publisher) SendChunk(ctx context.Context, chunk database.Chunk) error {
-	return p.broker.sendChunk(ctx, chunk)
+func (p *Publisher) PublishChunk(ctx context.Context, chunk database.Chunk) error {
+	return p.broker.publishChunk(ctx, chunk)
 }
