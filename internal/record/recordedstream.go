@@ -79,18 +79,6 @@ func (s *RecordedStream) StartNewMessage(
 	return writer, nil
 }
 
-// Close the current writer if it's still active
-func (s *RecordedStream) Close() error {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
-	if s.currentWriter != nil {
-		return s.currentWriter.Close()
-	}
-
-	return nil
-}
-
 // Finalize the stream. After the stream is finalized it can no
 // longer be accessed.
 //

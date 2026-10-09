@@ -600,7 +600,6 @@ type CancelRecordSessionResp struct {
 	HTTPResponse *http.Response
 	JSON400      *externalRef0.Error
 	JSON404      *externalRef0.Error
-	JSON409      *externalRef0.Error
 }
 
 // Status returns HTTPResponse.Status
@@ -868,13 +867,6 @@ func ParseCancelRecordSessionResp(rsp *http.Response) (*CancelRecordSessionResp,
 			return nil, err
 		}
 		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest externalRef0.Error
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON409 = &dest
 
 	}
 

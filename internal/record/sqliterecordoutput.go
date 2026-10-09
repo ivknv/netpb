@@ -1,0 +1,68 @@
+package record
+
+import (
+	"context"
+
+	"github.com/ivknv/netpb/pkg/database"
+)
+
+// SQLiteRecordOutput is an implementation of [RecordOutput] that uses a SQLite
+// database as storage.
+type SQLiteRecordOutput struct {
+	db        *database.Playbook
+	tx        *database.PlaybookTx
+	txActive  bool
+	chunkSize int
+}
+
+// NewSQLiteRecordOutput creates an instance of [SQLiteRecordOutput] with
+// specified chunk size by creating a new SQLite database located at dsnURI,
+// which must be a valid writable SQLite URI (e.g., "file:/path/to/session.db?mode=rwc").
+//
+// Provided context is only used for this call, it's not stored.
+func NewSQLiteRecordOutput(ctx context.Context, dsnURI string, chunkSize int) (*SQLiteRecordOutput, error) {
+	db, err := database.OpenPlaybook(ctx, dsnURI, chunkSize, true)
+	if err != nil {
+		return nil, err
+	}
+
+	tx, err := db.Begin()
+	if err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+
+	return &SQLiteRecordOutput{db: db, tx: tx, txActive: true, chunkSize: chunkSize}, nil
+}
+
+func (w *SQLiteRecordOutput) WriteChunk(ctx context.Context, chunk database.Chunk) error {
+	return w.tx.AddChunk(ctx, chunk)
+}
+
+func (w *SQLiteRecordOutput) ChunkSize() int {
+	return w.chunkSize
+}
+
+func (w *SQLiteRecordOutput) Close() (firstErr error) {
+	if w.txActive {
+		firstErr = w.tx.Rollback()
+		if firstErr == nil {
+			w.txActive = false
+		}
+	}
+
+	if err := w.db.Close(); err != nil && firstErr == nil {
+		firstErr = err
+	}
+
+	return firstErr
+}
+
+func (w *SQLiteRecordOutput) Save() error {
+	if err := w.tx.Commit(); err != nil {
+		return err
+	}
+
+	w.txActive = false
+	return nil
+}

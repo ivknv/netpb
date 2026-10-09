@@ -10,59 +10,22 @@ import (
 	"github.com/ivknv/netpb/pkg/types"
 )
 
-// [RecordSession] manages a single recording session. All recorded data is
-// written atomically: everything is staged in a transaction until
-// [RecordSession.Commit] or [RecordSession.Rollback] is called.
-//
-// Use [OpenRecordSession] to create a new recording session. Within a session,
-// record conversations with [RecordSession.StartNewConversation].
-//
-// [RecordSession] is safe for concurrent use.
+// [RecordSession] manages a single recording session. It's safe for concurrent
+// use.
 type RecordSession struct {
 	mutex              sync.Mutex
-	playbook           *database.Playbook
-	tx                 *database.PlaybookTx
+	output             RecordOutput
 	lastSequenceNumber types.SequenceNumber
 	lastConversationID atomic.Int64
-	chunkSize          int
-
-	conversations map[types.ConversationID]*RecordedConversation
+	conversations      map[types.ConversationID]*RecordedConversation
 }
 
-// OpenRecordSession creates a new recording session backed by a SQLite
-// database. dbPath must be a valid writable SQLite URI
-// (e.g., "file:/path/to/session.db?mode=rwc").
-//
-// The session begins with a transaction and creates the database schema
-// if it does not already exist. Every chunk written during recording is
-// staged until [RecordSession.Commit] persists everything atomically or
-// [RecordSession.Rollback] discards it.
-//
-// chunkSize determines the maximum size of individual chunk data stored
-// in the database. Larger values may reduce the number of chunks per message but
-// also lead to more buffering - interleaving will become more coarse, message
-// matching during replay may also require more buffering as a result.
-//
-// Returns a database error if the database cannot be opened, a transaction
-// cannot be started, or the schema cannot be created.
-func OpenRecordSession(ctx context.Context, dbPath string, chunkSize int) (*RecordSession, error) {
-	db, err := database.OpenPlaybook(ctx, dbPath, chunkSize, true)
-	if err != nil {
-		return nil, err
-	}
-
-	tx, err := db.Begin()
-	if err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-
+// NewRecordSession creates a new recording session with specified output.
+func NewRecordSession(output RecordOutput) *RecordSession {
 	return &RecordSession{
-		playbook:      db,
-		tx:            tx,
-		chunkSize:     chunkSize,
+		output:        output,
 		conversations: make(map[types.ConversationID]*RecordedConversation),
-	}, nil
+	}
 }
 
 // Start recording a new conversation. Returns a [RecordedConversation]
@@ -71,7 +34,7 @@ func (s *RecordSession) StartNewConversation() *RecordedConversation {
 	conversationID := s.allocateNewConversationID()
 	conversation := RecordedConversation{
 		id:        conversationID,
-		chunkSize: s.chunkSize,
+		chunkSize: s.output.ChunkSize(),
 		session:   s,
 		slots:     make(map[types.Slot]*RecordedStream),
 	}
@@ -80,7 +43,6 @@ func (s *RecordSession) StartNewConversation() *RecordedConversation {
 	defer s.mutex.Unlock()
 
 	s.conversations[conversationID] = &conversation
-
 	return &conversation
 }
 
@@ -93,14 +55,11 @@ func (s *RecordSession) GetConversation(conversationID types.ConversationID) *Re
 	return s.conversations[conversationID]
 }
 
-// Persists all recorded data to the database atomically. The session must not
-// be used after [RecordSession.Commit] returns.
+// Save persists all recorded data to the output. The session must not be used
+// after this method succeeds. This method does not close the session.
 //
-// If there unfinished conversations, fails with [ErrUnfinishedConversations]
-//
-// Returns a database error if the transaction or database file cannot be
-// closed.
-func (s *RecordSession) Commit() error {
+// If there are unfinished conversations, fails with [ErrUnfinishedConversations].
+func (s *RecordSession) Save() error {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
@@ -108,42 +67,20 @@ func (s *RecordSession) Commit() error {
 		return fmt.Errorf("cannot save playbook: %w", ErrUnfinishedConversations)
 	}
 
-	if err := s.tx.Commit(); err != nil {
-		_ = s.playbook.Close()
-		return err
-	}
-
-	return s.playbook.Close()
+	return s.output.Save()
 }
 
-// Discards all data recorded since the session was opened. The session must
-// not be used after [RecordSession.Rollback] returns.
-//
-// Returns a database error if the transaction or database file cannot be
-// closed.
-func (s *RecordSession) Rollback() error {
+// Discards all unsaved data and closes the session. The session must not be
+// used after this method returns.
+func (s *RecordSession) Close() error {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
-	var firstErr error
-
-	for conversationID, conversation := range s.conversations {
-		if err := conversation.Close(); err != nil && firstErr == nil {
-			firstErr = err
-		}
-
+	for conversationID := range s.conversations {
 		delete(s.conversations, conversationID)
 	}
 
-	if err := s.tx.Rollback(); err != nil && firstErr == nil {
-		firstErr = err
-	}
-
-	if err := s.playbook.Close(); err != nil && firstErr == nil {
-		firstErr = err
-	}
-
-	return firstErr
+	return s.output.Close()
 }
 
 func (s *RecordSession) allocateNewConversationID() types.ConversationID {
@@ -163,8 +100,7 @@ func (s *RecordSession) writeChunk(ctx context.Context, chunk database.Chunk) er
 
 	chunk.SequenceNumber = s.lastSequenceNumber + 1
 
-	err := s.tx.AddChunk(ctx, chunk)
-	if err != nil {
+	if err := s.output.WriteChunk(ctx, chunk); err != nil {
 		return err
 	}
 

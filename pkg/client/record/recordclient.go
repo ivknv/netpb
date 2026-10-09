@@ -121,10 +121,6 @@ func (client *RecordClient) CancelSession(ctx context.Context, sessionID types.R
 		return convertErrorObject(resp.JSON404)
 	}
 
-	if resp.JSON409 != nil {
-		return convertErrorObject(resp.JSON409)
-	}
-
 	if resp.StatusCode() != http.StatusNoContent {
 		return fmt.Errorf(
 			"RecordClient.Cancel %w: got unexpected status code %v",

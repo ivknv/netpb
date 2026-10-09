@@ -532,20 +532,6 @@ func (response CancelRecordSession404JSONResponse) VisitCancelRecordSessionRespo
 	return err
 }
 
-type CancelRecordSession409JSONResponse externalRef0.Error
-
-func (response CancelRecordSession409JSONResponse) VisitCancelRecordSessionResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type DiscardRecordedConversationRequestObject struct {
 	SessionId      externalRef0.SessionID      `json:"session_id"`
 	ConversationId externalRef0.ConversationID `json:"conversation_id"`

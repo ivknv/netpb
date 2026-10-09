@@ -42,7 +42,7 @@ func (s *recordServer) Close() error {
 
 	var firstErr error
 	for sessionID, session := range s.recordSessions {
-		err := session.Rollback()
+		err := session.Close()
 		if firstErr == nil && err != nil {
 			firstErr = err
 		}
@@ -69,12 +69,12 @@ func (s *recordServer) StartRecordSession(
 		chunkSize = int(*req.Params.ChunkSize)
 	}
 
-	session, err := record.OpenRecordSession(ctx, dbUri, chunkSize)
+	output, err := record.NewSQLiteRecordOutput(ctx, dbUri, chunkSize)
 	if err != nil {
 		return nil, err
 	}
 
-	sessionID := s.addSession(session)
+	sessionID := s.addSession(record.NewRecordSession(output))
 	return recordapi.StartRecordSession201JSONResponse{SessionId: int64(sessionID)}, nil
 }
 
@@ -90,15 +90,12 @@ func (s *recordServer) CancelRecordSession(
 		}, nil
 	}
 
-	if err := session.Rollback(); err != nil {
-		if record.IsRecordError(err) {
-			return recordapi.CancelRecordSession409JSONResponse(convertRecordError(err)), nil
-		}
-
+	err := session.Close()
+	s.deleteSession(types.RecordSessionID(req.SessionId))
+	if err != nil {
 		return nil, err
 	}
 
-	s.deleteSession(types.RecordSessionID(req.SessionId))
 	return recordapi.CancelRecordSession204Response{}, nil
 }
 
@@ -114,7 +111,7 @@ func (s *recordServer) SavePlaybook(
 		}, nil
 	}
 
-	if err := session.Commit(); err != nil {
+	if err := session.Save(); err != nil {
 		if record.IsRecordError(err) {
 			return recordapi.SavePlaybook409JSONResponse(convertRecordError(err)), nil
 		}
@@ -122,7 +119,12 @@ func (s *recordServer) SavePlaybook(
 		return nil, err
 	}
 
+	err := session.Close()
 	s.deleteSession(types.RecordSessionID(req.SessionId))
+	if err != nil {
+		return nil, err
+	}
+
 	return recordapi.SavePlaybook204Response{}, nil
 }
 

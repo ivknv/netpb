@@ -23,21 +23,6 @@ func (c *RecordedConversation) ID() types.ConversationID {
 	return c.id
 }
 
-// Close closes all the streams
-func (c *RecordedConversation) Close() error {
-	c.mutex.Lock()
-	defer c.mutex.Unlock()
-
-	var firstErr error
-	for _, stream := range c.slots {
-		if err := stream.Close(); err != nil && firstErr == nil {
-			firstErr = err
-		}
-	}
-
-	return firstErr
-}
-
 // StartNewStream starts recording a new stream under the specified slot
 // number.
 
