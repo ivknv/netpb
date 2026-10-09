@@ -58,6 +58,16 @@ func NewConversationReplay(
 	}
 }
 
+// Abandon abandons the underlying broker subscriber handle. This should only be
+// used to clean up unreachable broker state due to failed speculative probes.
+// Otherwise, calling this method may result in panics.
+func (cr *ConversationReplay) Abandon() {
+	cr.mutex.Lock()
+	defer cr.mutex.Unlock()
+
+	cr.deps.Subscriber.Abandon()
+}
+
 // Config returns the conversation replay's config.
 func (cr *ConversationReplay) Config() ConversationReplayConfig {
 	return cr.config

@@ -532,12 +532,17 @@ func (r *probeConversationResponse) VisitProbeConversationResponse(w http.Respon
 
 	iteration := func() error {
 		n, err := reader.Read(buf)
-		if err != nil && !errors.Is(err, replay.ErrChunkMismatch) && err != io.EOF {
-			return err
+		if err != nil {
+			if errors.Is(err, replay.ErrChunkMismatch) {
+				r.conversationReplay.Abandon()
+				r.session.DeleteConversation(r.conversationReplay.Config().ReplayID)
+				return err
+			} else if err != io.EOF {
+				return err
+			}
 		}
 
-		if r.conversationReplay.IsOver() || errors.Is(err, replay.ErrChunkMismatch) {
-			reader.Abandon()
+		if r.conversationReplay.IsOver() {
 			r.session.DeleteConversation(r.conversationReplay.Config().ReplayID)
 		}
 

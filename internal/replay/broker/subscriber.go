@@ -40,6 +40,22 @@ func (s Subscriber) Subscribe(trigger SubscriptionTrigger) Subscription {
 	}
 }
 
+// Abandon cancels all the associated subscriptions and deletes all broker state
+// associated with the subscriber. This method is useful for speculative probes
+// that may otherwise leave lingering state that will never be used by the
+// broker. The subscriber handle must not be used after it's abandoned.
+//
+// Normally, all the associated state is automatically cleaned up when a chunk
+// with EndOfConversation=true is accepted by one of the subscriptions.
+//
+// This method should only be called if the subscriber handle is verifiably
+// unreachable by the broker.
+//
+// Misuse of this method may cause panics.
+func (s Subscriber) Abandon() {
+	s.broker.abandonReplayID(s.replayID)
+}
+
 // CurrentHashes returns a map of the current stream hashes that represents the
 // current state of this conversation replay. It should be noted that the hashes
 // may get outdated by the time they are used (vulnerable to TOC-TOU bugs), it

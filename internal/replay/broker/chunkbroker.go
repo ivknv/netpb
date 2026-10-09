@@ -2,6 +2,7 @@ package broker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"iter"
 	"slices"
@@ -401,6 +402,17 @@ func (b *ChunkBroker) closeSubscription(
 
 	// Let the subscriber know that the subscription has been closed
 	sub.Ack()
+}
+
+func (b *ChunkBroker) abandonReplayID(replayID types.ConversationReplayID) {
+	b.mutex.Lock()
+	defer b.mutex.Unlock()
+
+	if b.router.GetConversationID(replayID) != 0 {
+		panic(errors.New("internal error: misuse of abandonReplayID()"))
+	}
+
+	b.stateTracker.DeleteConversation(replayID)
 }
 
 func (b *ChunkBroker) cancelSubscription(

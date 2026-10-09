@@ -104,24 +104,6 @@ func (r *MessageReplayReader) Close() error {
 	return nil
 }
 
-// Abandon ends the message replay much like [MessageReplayReader.Close] but
-// ensures to cancel any active chunk subscriptions. This method should be used
-// instead of [MessageReplayReader.Close] when the intention is to cleanup
-// after an error without failing the replay session.
-func (r *MessageReplayReader) Abandon() {
-	r.state.parent.mutex.Lock()
-	defer r.state.parent.mutex.Unlock()
-
-	if r.state.subscription != nil {
-		r.state.subscription.Reject()
-		r.state.subscription = nil
-	}
-
-	if r.state.parent.readerState == r.state {
-		r.state.parent.readerState = nil
-	}
-}
-
 // EndOfStream returns true if the message marks the end of stream, false
 // otherwise. This flag is not set until the first chunk in the message is
 // received from the broker.
