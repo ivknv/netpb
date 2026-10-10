@@ -12,8 +12,13 @@ import (
 	sqlitelib "modernc.org/sqlite/lib"
 )
 
-// ErrCannotOpen is returned by [OpenPlaybook] when database cannot be opened.
+// ErrCannotOpen is returned by [OpenPlaybook] when the database cannot be opened.
 var ErrCannotOpen = errors.New("cannot open database")
+
+// ErrConflict is returned by [OpenPlaybook] when attempting to create a new
+// database but it already exists and is not empty or has conflicting
+// metadata.
+var ErrConflict = errors.New("database cannot be overwritten")
 
 // Playbook provides read and write access to a recorded session stored
 // in a SQLite database. Use [OpenPlaybook] to open an existing database
@@ -132,7 +137,6 @@ func getChunkSizeFromMetadata(ctx context.Context, db *sql.DB) (int, error) {
 	if rows.Next() {
 		var chunkSize int
 		if err := rows.Scan(&chunkSize); err != nil {
-			_ = db.Close()
 			return 0, err
 		}
 
@@ -142,17 +146,43 @@ func getChunkSizeFromMetadata(ctx context.Context, db *sql.DB) (int, error) {
 	return 0, rows.Err()
 }
 
+func checkIfEmpty(ctx context.Context, db *sql.DB) (bool, error) {
+	rows, err := db.QueryContext(ctx, `SELECT COUNT(seqnum) FROM chunks;`)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	if rows.Next() {
+		var count int
+		if err := rows.Scan(&count); err != nil {
+			return false, err
+		}
+
+		return count == 0, nil
+	}
+
+	return false, rows.Err()
+}
+
 // OpenPlaybook opens a SQLite database at the given path. If the database
 // already contains chunk metadata, the chunk size from that metadata is used
 // instead of defaultChunkSize. Otherwise, defaultChunkSize is stored in the
 // metadata for subsequent sessions. If create is true, the database tables
 // will be created after opening.
 //
-// WAL journal mode and normal synchronous mode are configured automatically.
-//
-// If the database cannot be opened, returns [ErrCannotOpen]. If there's a
-// different error, returns the it unchanged.
-func OpenPlaybook(ctx context.Context, path string, defaultChunkSize int, create bool) (*Playbook, error) {
+// Possible errors:
+//   - [ErrCannotOpen] if the database cannot be opened, returns [ErrCannotOpen]
+//   - [ErrConflict] if the requested chunk size doesn't match the existing value or
+//     if create is true and overwrite is false but the database is not empty.
+//     Other errors are returned unchanged.
+func OpenPlaybook(
+	ctx context.Context,
+	path string,
+	defaultChunkSize int,
+	create bool,
+	overwrite bool,
+) (*Playbook, error) {
 	d := Playbook{chunkSize: defaultChunkSize}
 
 	db, err := sql.Open("sqlite", path)
@@ -188,6 +218,16 @@ func OpenPlaybook(ctx context.Context, path string, defaultChunkSize int, create
 			return nil, err
 		}
 
+		if chunkSize != defaultChunkSize && create {
+			_ = db.Close()
+			return nil, fmt.Errorf(
+				"%w: existing chunk size (%v) doesn't match requested (%v)",
+				ErrConflict,
+				chunkSize,
+				defaultChunkSize,
+			)
+		}
+
 		d.chunkSize = chunkSize
 	}
 
@@ -197,6 +237,19 @@ func OpenPlaybook(ctx context.Context, path string, defaultChunkSize int, create
 		if err := d.create(ctx); err != nil {
 			_ = d.Close()
 			return nil, err
+		}
+
+		if !overwrite {
+			empty, err := checkIfEmpty(ctx, db)
+			if err != nil {
+				_ = d.Close()
+				return nil, err
+			}
+
+			if !empty {
+				_ = d.Close()
+				return nil, fmt.Errorf("%w: database not empty", ErrConflict)
+			}
 		}
 	}
 

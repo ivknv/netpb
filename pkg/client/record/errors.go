@@ -49,6 +49,10 @@ var (
 	// ErrConversationNotEmpty means the operation has failed because the
 	// requested conversation was not empty.
 	ErrConversationNotEmpty = errors.New("conversation is not empty")
+
+	// ErrCannotCreatePlaybook means the playbook cannot be created due to a
+	// conflict.
+	ErrCannotCreatePlaybook = errors.New("cannot create playbook")
 )
 
 // IsRecordError returns true if the provided error is a recording session
@@ -65,7 +69,8 @@ func IsRecordError(err error) bool {
 		errors.Is(err, ErrRecordingFailed) ||
 		errors.Is(err, ErrUnknown) ||
 		errors.Is(err, ErrInvalidPlaybookFilename) ||
-		errors.Is(err, ErrConversationNotEmpty)
+		errors.Is(err, ErrConversationNotEmpty) ||
+		errors.Is(err, ErrCannotCreatePlaybook)
 }
 
 func convertErrorObject(errobj *commonapi.Error) error {
@@ -96,6 +101,8 @@ func convertErrorObject(errobj *commonapi.Error) error {
 		return fmt.Errorf("%w: %v", ErrInvalidPlaybookFilename, errobj.Message)
 	case commonapi.ErrConversationNotEmpty:
 		return fmt.Errorf("%w: %v", ErrConversationNotEmpty, errobj.Message)
+	case commonapi.ErrCannotCreatePlaybook:
+		return fmt.Errorf("%w: %v", ErrCannotCreatePlaybook, errobj.Message)
 	default:
 		return fmt.Errorf("%w: %v", ErrUnknown, errobj.Message)
 	}

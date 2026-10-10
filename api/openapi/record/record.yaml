@@ -42,6 +42,12 @@ paths:
             application/json:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
+        "409":
+          description: Could not create a new playbook.
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
 
   /record/sessions/{session_id}/save:
     post:

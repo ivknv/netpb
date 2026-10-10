@@ -48,6 +48,7 @@ func NewRecordClient(baseURL string, httpClient *http.Client) *RecordClient {
 //
 // Possible errors:
 //   - [ErrInvalidPlaybookFilename] if the config specified an invalid playbook filename.
+//   - [ErrCannotCreatePlaybook] if the playbook cannot be created.
 //
 // On success, returns ID of the started record session.
 func (client *RecordClient) StartSession(ctx context.Context, config RecordSessionConfig) (types.RecordSessionID, error) {
@@ -66,6 +67,8 @@ func (client *RecordClient) StartSession(ctx context.Context, config RecordSessi
 		return types.RecordSessionID(resp.JSON201.SessionId), nil
 	} else if resp.JSON400 != nil {
 		return 0, convertErrorObject(resp.JSON400)
+	} else if resp.JSON409 != nil {
+		return 0, convertErrorObject(resp.JSON409)
 	} else {
 		return 0, fmt.Errorf(
 			"StartRecordSession: %w: got unexpected status code %v",

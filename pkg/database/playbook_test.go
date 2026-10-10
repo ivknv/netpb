@@ -13,7 +13,13 @@ func mustOpenDB(t *testing.T) (*Playbook, *PlaybookTx) {
 	t.Helper()
 
 	testChunkSize := 4
-	db, err := OpenPlaybook(context.Background(), "file::memory:?cache=shared", testChunkSize, true)
+	db, err := OpenPlaybook(
+		context.Background(),
+		"file::memory:?cache=shared",
+		testChunkSize,
+		true,
+		true,
+	)
 	if err != nil {
 		t.Fatalf("OpenPlaybook(): %v", err)
 	}

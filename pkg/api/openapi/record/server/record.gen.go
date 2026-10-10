@@ -811,6 +811,20 @@ func (response StartRecordSession400JSONResponse) VisitStartRecordSessionRespons
 	return err
 }
 
+type StartRecordSession409JSONResponse externalRef0.Error
+
+func (response StartRecordSession409JSONResponse) VisitStartRecordSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 

@@ -29,7 +29,7 @@ type SQLiteReplayInput struct {
 //   - [ErrCannotOpenPlaybook] if the playbook cannot be opened (e.g. not found).
 //   - Context errors.
 func NewSQLiteReplayInput(ctx context.Context, dsnURI string) (*SQLiteReplayInput, error) {
-	db, err := database.OpenPlaybook(ctx, dsnURI, 0, false)
+	db, err := database.OpenPlaybook(ctx, dsnURI, 0, false, false)
 	if err != nil {
 		if errors.Is(err, database.ErrCannotOpen) {
 			return nil, fmt.Errorf("%w: %v", ErrCannotOpenPlaybook, err)

@@ -72,6 +72,7 @@ components:
             - ErrCanceled
             - ErrFailed
             - ErrCannotOpenPlaybook
+            - ErrCannotCreatePlaybook
             - ErrConversationNotFound
             - ErrStreamNotFound
             - ErrConflict

@@ -2,6 +2,8 @@ package record
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
 	"github.com/ivknv/netpb/pkg/database"
 )
@@ -21,10 +23,18 @@ type SQLiteRecordOutput struct {
 // specified chunk size by creating a new SQLite database located at dsnURI,
 // which must be a valid writable SQLite URI (e.g., "file:/path/to/session.db?mode=rwc").
 //
+// Possible errors:
+//   - [ErrCannotCreatePlaybook] if the playbook cannot be created.
+//   - Context errors.
+//
 // Provided context is only used for this call, it's not stored.
 func NewSQLiteRecordOutput(ctx context.Context, dsnURI string, chunkSize int) (*SQLiteRecordOutput, error) {
-	db, err := database.OpenPlaybook(ctx, dsnURI, chunkSize, true)
+	db, err := database.OpenPlaybook(ctx, dsnURI, chunkSize, true, false)
 	if err != nil {
+		if errors.Is(err, database.ErrConflict) {
+			return nil, fmt.Errorf("%w: %v", ErrCannotCreatePlaybook, err)
+		}
+
 		return nil, err
 	}
 

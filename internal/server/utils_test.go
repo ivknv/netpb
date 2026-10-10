@@ -17,7 +17,7 @@ import (
 func createSessionDB(dsn string, chunkSize int, chunks []database.Chunk) error {
 	ctx := context.Background()
 
-	db, err := database.OpenPlaybook(ctx, dsn, chunkSize, true)
+	db, err := database.OpenPlaybook(ctx, dsn, chunkSize, true, false)
 	if err != nil {
 		return err
 	}

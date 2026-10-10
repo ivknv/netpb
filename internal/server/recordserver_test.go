@@ -47,7 +47,7 @@ func TestRecordServer(t *testing.T) {
 
 			// Now check the database contents
 			dbPath := filepath.Join(tmpDir, dbName)
-			db, err := database.OpenPlaybook(context.Background(), dbPath, chunkSize, false)
+			db, err := database.OpenPlaybook(context.Background(), dbPath, chunkSize, false, false)
 			if err != nil {
 				t.Fatalf("OpenPlaybook(): %v", err)
 			}

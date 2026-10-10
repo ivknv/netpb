@@ -7,6 +7,7 @@ package common
 const (
 	ErrBadRequest              ErrorCode = "ErrBadRequest"
 	ErrCanceled                ErrorCode = "ErrCanceled"
+	ErrCannotCreatePlaybook    ErrorCode = "ErrCannotCreatePlaybook"
 	ErrCannotOpenPlaybook      ErrorCode = "ErrCannotOpenPlaybook"
 	ErrChunkMismatch           ErrorCode = "ErrChunkMismatch"
 	ErrConflict                ErrorCode = "ErrConflict"
@@ -32,6 +33,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrBadRequest:
 		return true
 	case ErrCanceled:
+		return true
+	case ErrCannotCreatePlaybook:
 		return true
 	case ErrCannotOpenPlaybook:
 		return true

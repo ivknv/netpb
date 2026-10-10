@@ -71,6 +71,13 @@ func (s *recordServer) StartRecordSession(
 
 	output, err := record.NewSQLiteRecordOutput(ctx, dbUri, chunkSize)
 	if err != nil {
+		if errors.Is(err, record.ErrCannotCreatePlaybook) {
+			return recordapi.StartRecordSession409JSONResponse{
+				Code:    commonapi.ErrCannotCreatePlaybook,
+				Message: fmt.Sprintf("Cannot create playbook %v", req.Params.PlaybookName),
+			}, nil
+		}
+
 		return nil, err
 	}
 
