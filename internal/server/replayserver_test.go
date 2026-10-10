@@ -349,7 +349,7 @@ func runReplay(config replayConfig, t *testing.T) {
 		type handlerState struct {
 			reader *replay.MessageReplayReaderClient
 			writer *replay.MessageReplayWriterClient
-			hasher *common.ChunkHasher
+			hash   string
 		}
 
 		states := map[types.Slot]*handlerState{}
@@ -362,7 +362,7 @@ func runReplay(config replayConfig, t *testing.T) {
 
 				state = states[chunk.Slot]
 				if state == nil {
-					state = &handlerState{hasher: common.NewChunkHasher()}
+					state = &handlerState{}
 					states[chunk.Slot] = state
 				}
 			}()
@@ -401,7 +401,7 @@ func runReplay(config replayConfig, t *testing.T) {
 				endOfStream = chunk.EndOfStream
 				endOfConversation = chunk.EndOfConversation
 
-				state.hasher.Write(common.MakeHashableChunk(*chunk))
+				state.hash = chunk.HashSoFar
 			} else {
 				if state.reader == nil {
 					state.reader = replayClient.ReadMessage(
@@ -445,21 +445,24 @@ func runReplay(config replayConfig, t *testing.T) {
 					return nil, err
 				}
 
-				state.hasher.Write(common.HashableChunk{
-					Slot:              chunk.Slot,
-					Sender:            chunk.Sender,
-					Receiver:          chunk.Receiver,
-					Data:              string(buf[:offset]),
-					EndOfMessage:      endOfMessage,
-					EndOfStream:       endOfStream,
-					EndOfConversation: endOfConversation,
-				})
+				state.hash = common.ComputeChunkHash(
+					state.hash,
+					common.HashableChunk{
+						Slot:              chunk.Slot,
+						Sender:            chunk.Sender,
+						Receiver:          chunk.Receiver,
+						Data:              string(buf[:offset]),
+						EndOfMessage:      endOfMessage,
+						EndOfStream:       endOfStream,
+						EndOfConversation: endOfConversation,
+					},
+				)
 			}
 
 			return &replaytester.HandlerResult{
 				EndOfMessage: endOfMessage,
 				EndOfStream:  endOfStream,
-				Hash:         state.hasher.HexSum(),
+				Hash:         state.hash,
 			}, nil
 		}
 

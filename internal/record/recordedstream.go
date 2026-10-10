@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/ivknv/netpb/internal/common"
 	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
 )
@@ -21,7 +20,7 @@ type RecordedStream struct {
 	mutex          sync.Mutex
 	currentWriter  *MessageWriter
 	lastMsgHeaders MessageHeaders
-	hasher         *common.ChunkHasher
+	hash           string
 
 	finalized bool
 }
@@ -68,7 +67,7 @@ func (s *RecordedStream) StartNewMessage(
 
 	writer := NewMessageWriter(
 		&streamMessageWriterOutput{ctx: ctx, stream: s},
-		s.hasher,
+		s.hash,
 		s.lastMsgHeaders,
 		s.chunkSize,
 	)
@@ -105,7 +104,15 @@ type streamMessageWriterOutput struct {
 }
 
 func (o *streamMessageWriterOutput) WriteChunk(chunk database.Chunk) error {
-	return o.stream.session.writeChunk(o.ctx, chunk)
+	if err := o.stream.session.writeChunk(o.ctx, chunk); err != nil {
+		return err
+	}
+
+	o.stream.mutex.Lock()
+	o.stream.hash = chunk.HashSoFar
+	o.stream.mutex.Unlock()
+
+	return nil
 }
 
 func (o *streamMessageWriterOutput) Close() error {

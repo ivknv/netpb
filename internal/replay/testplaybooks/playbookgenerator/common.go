@@ -185,7 +185,7 @@ func FinalizeChunks(chunks []database.Chunk) {
 		Slot           types.Slot
 	}
 
-	hashers := make(map[hasherKey]*common.ChunkHasher)
+	hashStates := make(map[hasherKey]string)
 
 	conversationIDsOrdered := map[types.ConversationID]types.ConversationID{}
 	lastConversationID := types.ConversationID(1)
@@ -203,18 +203,14 @@ func FinalizeChunks(chunks []database.Chunk) {
 			ConversationID: chunk.ConversationID,
 			Slot:           chunk.Slot,
 		}
-		hasher, ok := hashers[k]
-		if !ok {
-			hasher = common.NewChunkHasher()
-			hashers[k] = hasher
-		}
-
-		prevHash := hasher.HexSum()
-		hasher.Write(common.MakeHashableChunk(*chunk))
+		prevHash := hashStates[k]
+		nextHash := common.ComputeChunkHash(prevHash, common.MakeHashableChunk(*chunk))
 
 		chunk.SequenceNumber = types.SequenceNumber(i + 1)
 		chunk.PreviousHash = prevHash
-		chunk.HashSoFar = hasher.HexSum()
+		chunk.HashSoFar = nextHash
+
+		hashStates[k] = nextHash
 	}
 
 	for i := range chunks {

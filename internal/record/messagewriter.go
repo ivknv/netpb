@@ -23,20 +23,20 @@ type MessageWriter struct {
 	output          MessageWriterOutput
 	chunkSize       int
 	msgHeaders      MessageHeaders
-	hasher          *common.ChunkHasher
+	lastHash        string
 	lastChunkNumber int64
 
 	accumulator *common.ChunkAccumulator
 }
 
-// Create a new [MessageWriter] instance.
-// output is an instance of [MessageWriterOutput] that determines how the chunks
-// are actually written,
-// headers specifies message metadata,
-// chunkSize specifies the maximum chunk size
+// NewMessageWriter creates a new [MessageWriter] instance. output is an
+// instance of [MessageWriterOutput] that determines how the chunks are
+// actually written, initialHash is the chunk hash that precedes the message
+// start, headers specifies message metadata, chunkSize specifies the maximum
+// chunk size.
 func NewMessageWriter(
 	output MessageWriterOutput,
-	hasher *common.ChunkHasher,
+	initialHash string,
 	headers MessageHeaders,
 	chunkSize int,
 ) *MessageWriter {
@@ -44,7 +44,7 @@ func NewMessageWriter(
 		output:          output,
 		chunkSize:       chunkSize,
 		msgHeaders:      headers,
-		hasher:          hasher,
+		lastHash:        initialHash,
 		lastChunkNumber: -1,
 	}
 	w.accumulator = common.NewChunkAccumulator(chunkSize)
@@ -107,15 +107,15 @@ func (w *MessageWriter) flush(buf []byte, endOfMsg bool) error {
 		ChunkNumber:       chunkNumber,
 		Sender:            w.msgHeaders.Sender,
 		Receiver:          w.msgHeaders.Receiver,
-		PreviousHash:      w.hasher.HexSum(),
+		PreviousHash:      w.lastHash,
 		Data:              string(buf),
 		EndOfMessage:      endOfMsg,
 		EndOfStream:       w.msgHeaders.EndOfStream,
 		EndOfConversation: w.msgHeaders.EndOfConversation,
 	}
 
-	w.hasher.Write(common.MakeHashableChunk(chunk))
-	chunk.HashSoFar = w.hasher.HexSum()
+	newHash := common.ComputeChunkHash(w.lastHash, common.MakeHashableChunk(chunk))
+	chunk.HashSoFar = newHash
 
 	err := w.output.WriteChunk(chunk)
 	if err != nil {
@@ -123,6 +123,7 @@ func (w *MessageWriter) flush(buf []byte, endOfMsg bool) error {
 	}
 
 	w.lastChunkNumber = chunkNumber
+	w.lastHash = newHash
 
 	return nil
 }

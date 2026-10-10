@@ -28,7 +28,7 @@ type StreamReplay struct {
 	mutex       sync.Mutex
 	writerState *messageReplayWriterState
 	readerState *messageReplayReaderState
-	hasher      *common.ChunkHasher
+	hash        string
 
 	readerMsgPosition  atomic.Int64
 	readerEndOfMessage atomic.Bool
@@ -74,7 +74,6 @@ func NewStreamReplay(config StreamReplayConfig, deps StreamReplayDeps) *StreamRe
 	return &StreamReplay{
 		config: config,
 		deps:   deps,
-		hasher: common.NewChunkHasher(),
 	}
 }
 

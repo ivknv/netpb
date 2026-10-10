@@ -3,7 +3,6 @@ package record
 import (
 	"testing"
 
-	"github.com/ivknv/netpb/internal/common"
 	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
 )
@@ -57,7 +56,7 @@ func TestMessageWriter(t *testing.T) {
 					Sender:         "client",
 					Receiver:       "server",
 					Data:           "some chu",
-					HashSoFar:      "c4f80261a53486e9c85f08354e61023b",
+					HashSoFar:      "b432b876eb0c4e262b9d8fed01162720",
 					PreviousHash:   "",
 					EndOfMessage:   false,
 				},
@@ -70,8 +69,8 @@ func TestMessageWriter(t *testing.T) {
 					Sender:         "client",
 					Receiver:       "server",
 					Data:           "nk of da",
-					HashSoFar:      "c1f5f2b85d4c08d9ca933a62d6319ba3",
-					PreviousHash:   "c4f80261a53486e9c85f08354e61023b",
+					HashSoFar:      "d31778cc0aacea0b042169acad7b2e27",
+					PreviousHash:   "b432b876eb0c4e262b9d8fed01162720",
 					EndOfMessage:   false,
 				},
 				{
@@ -83,8 +82,8 @@ func TestMessageWriter(t *testing.T) {
 					Sender:         "client",
 					Receiver:       "server",
 					Data:           "taanothe",
-					HashSoFar:      "d7cd1e43a24112470bbdc1075929c7ff",
-					PreviousHash:   "c1f5f2b85d4c08d9ca933a62d6319ba3",
+					HashSoFar:      "1f2fd6837c204f17df26656efa2b9846",
+					PreviousHash:   "d31778cc0aacea0b042169acad7b2e27",
 					EndOfMessage:   false,
 				},
 				{
@@ -96,8 +95,8 @@ func TestMessageWriter(t *testing.T) {
 					Sender:         "client",
 					Receiver:       "server",
 					Data:           "r chunk ",
-					HashSoFar:      "36105e8c84e254ebb560237ab0015b4b",
-					PreviousHash:   "d7cd1e43a24112470bbdc1075929c7ff",
+					HashSoFar:      "9c3fd88828d3dddb63024cdd9192c190",
+					PreviousHash:   "1f2fd6837c204f17df26656efa2b9846",
 					EndOfMessage:   false,
 				},
 				{
@@ -109,8 +108,8 @@ func TestMessageWriter(t *testing.T) {
 					Sender:         "client",
 					Receiver:       "server",
 					Data:           "of data",
-					HashSoFar:      "c49b26b9f5d2f419a316d1bd45a10d57",
-					PreviousHash:   "36105e8c84e254ebb560237ab0015b4b",
+					HashSoFar:      "20945825153d421cceb3932a2542d108",
+					PreviousHash:   "9c3fd88828d3dddb63024cdd9192c190",
 					EndOfMessage:   true,
 				},
 			},
@@ -138,7 +137,7 @@ func TestMessageWriter(t *testing.T) {
 					Sender:            "server",
 					Receiver:          "client",
 					Data:              "example ",
-					HashSoFar:         "6024250ad14aea268242eff894504b65",
+					HashSoFar:         "8aebe271c83fff2653d1712b486da9b0",
 					PreviousHash:      "",
 					EndOfMessage:      false,
 					EndOfStream:       true,
@@ -153,8 +152,8 @@ func TestMessageWriter(t *testing.T) {
 					Sender:            "server",
 					Receiver:          "client",
 					Data:              "data1234",
-					HashSoFar:         "4cdf5abd9223257f38f3ff87eb407fc2",
-					PreviousHash:      "6024250ad14aea268242eff894504b65",
+					HashSoFar:         "b293c58fdb8530d38c5ab114c5aca264",
+					PreviousHash:      "8aebe271c83fff2653d1712b486da9b0",
 					EndOfMessage:      false,
 					EndOfStream:       true,
 					EndOfConversation: true,
@@ -168,8 +167,8 @@ func TestMessageWriter(t *testing.T) {
 					Sender:            "server",
 					Receiver:          "client",
 					Data:              "more dat",
-					HashSoFar:         "ab4407bda4853672ad65183f6ceff1ff",
-					PreviousHash:      "4cdf5abd9223257f38f3ff87eb407fc2",
+					HashSoFar:         "eb80aafb19dcb77105b6c76dfaaa89e1",
+					PreviousHash:      "b293c58fdb8530d38c5ab114c5aca264",
 					EndOfMessage:      false,
 					EndOfStream:       true,
 					EndOfConversation: true,
@@ -183,8 +182,8 @@ func TestMessageWriter(t *testing.T) {
 					Sender:            "server",
 					Receiver:          "client",
 					Data:              "a",
-					HashSoFar:         "a84357d083a0f1173938dad53fdc959a",
-					PreviousHash:      "ab4407bda4853672ad65183f6ceff1ff",
+					HashSoFar:         "c3ad066a30c731cb4d85431d1f439a58",
+					PreviousHash:      "eb80aafb19dcb77105b6c76dfaaa89e1",
 					EndOfMessage:      true,
 					EndOfStream:       true,
 					EndOfConversation: true,
@@ -196,8 +195,7 @@ func TestMessageWriter(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			output := testMessageWriterOutput{}
-			hasher := common.NewChunkHasher()
-			writer := NewMessageWriter(&output, hasher, test.msgHeaders, test.chunkSize)
+			writer := NewMessageWriter(&output, "", test.msgHeaders, test.chunkSize)
 
 			for _, dataChunk := range test.chunksToWrite {
 				_, err := writer.Write([]byte(dataChunk))

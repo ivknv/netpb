@@ -27,7 +27,7 @@ type slotState struct {
 	endOfConversation bool
 	sender            types.Sender
 	receiver          types.Receiver
-	hasher            *ChunkHasher
+	lastHash          string
 }
 
 // ChunkListBuilder is a utility for constructing lists of [database.Chunk]
@@ -103,7 +103,7 @@ func (b ChunkListBuilder) Chunk(data string, endOfMessage bool) ChunkListBuilder
 		MsgNumber:         state.msgNumber,
 		ChunkNumber:       state.chunkNumber,
 		Data:              data,
-		PreviousHash:      state.hasher.HexSum(),
+		PreviousHash:      state.lastHash,
 		Sender:            state.sender,
 		Receiver:          state.receiver,
 		EndOfMessage:      endOfMessage,
@@ -111,8 +111,8 @@ func (b ChunkListBuilder) Chunk(data string, endOfMessage bool) ChunkListBuilder
 		EndOfConversation: state.endOfConversation,
 	}
 
-	state.hasher.Write(MakeHashableChunk(chunk))
-	chunk.HashSoFar = state.hasher.HexSum()
+	state.lastHash = ComputeChunkHash(state.lastHash, MakeHashableChunk(chunk))
+	chunk.HashSoFar = state.lastHash
 
 	b.state.chunks = append(b.state.chunks, chunk)
 
@@ -138,7 +138,7 @@ func (b ChunkListBuilder) getOrMakeSlotState() *slotState {
 	k := slotKey{conversationID: b.state.conversationID, slot: b.state.slot}
 	state, ok := b.state.slotStates[k]
 	if !ok {
-		state = &slotState{hasher: NewChunkHasher()}
+		state = &slotState{}
 		b.state.slotStates[k] = state
 	}
 

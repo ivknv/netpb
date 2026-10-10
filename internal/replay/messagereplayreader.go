@@ -7,7 +7,6 @@ import (
 	"io"
 	"time"
 
-	"github.com/ivknv/netpb/internal/common"
 	"github.com/ivknv/netpb/internal/replay/broker"
 	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
@@ -130,7 +129,7 @@ func (r *MessageReplayReader) ackChunk() error {
 		return nil
 	}
 
-	r.state.parent.hasher.Write(common.MakeHashableChunk(*chunk))
+	r.state.parent.hash = chunk.HashSoFar
 	r.state.currentChunk = nil
 
 	r.state.parent.deps.AckChunkCallback(chunk.SequenceNumber)

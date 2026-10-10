@@ -61,18 +61,20 @@ func (w *MessageReplayWriter) Close() error {
 }
 
 func (w *MessageReplayWriter) onChunkAccumulated(chunkData []byte, endOfMessage bool) error {
-	w.state.parent.hasher.Write(common.HashableChunk{
-		Slot:              w.state.parent.config.Slot,
-		Sender:            types.Sender(w.state.parent.config.AgentRole),
-		Receiver:          types.Receiver(w.state.parent.config.ServerRole),
-		Data:              string(chunkData),
-		EndOfMessage:      endOfMessage,
-		EndOfStream:       w.state.endOfStream,
-		EndOfConversation: w.state.endOfConversation,
-	})
+	w.state.parent.hash = common.ComputeChunkHash(
+		w.state.parent.hash,
+		common.HashableChunk{
+			Slot:              w.state.parent.config.Slot,
+			Sender:            types.Sender(w.state.parent.config.AgentRole),
+			Receiver:          types.Receiver(w.state.parent.config.ServerRole),
+			Data:              string(chunkData),
+			EndOfMessage:      endOfMessage,
+			EndOfStream:       w.state.endOfStream,
+			EndOfConversation: w.state.endOfConversation,
+		},
+	)
 
-	currentHash := w.state.parent.hasher.HexSum()
-	if err := w.getNextChunk(currentHash); err != nil {
+	if err := w.getNextChunk(w.state.parent.hash); err != nil {
 		return err
 	}
 

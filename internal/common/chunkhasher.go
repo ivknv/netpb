@@ -33,66 +33,59 @@ func MakeHashableChunk(chunk database.Chunk) HashableChunk {
 	}
 }
 
-// [ChunkHasher] hashes chunks, produces a 128-bit hash. The resulting hash can
-// be used to compare stream-wide state. If the two hashes match, the states of
-// two compared streams are identical.
-type ChunkHasher struct {
-	hasher  *xxh3.Hasher128
-	started bool
-}
+// ComputeChunkHash computes a chunk hash that is derived from the previous
+// hash and the provided next chunk. The resulting hash represents the
+// concatenation of the previous state (represented by lastHash) and the next
+// chunk. Hashed chunk is assumed to be valid, the function does not verify
+// it in any way.
+//
+// The hash is derived using 128-bit xxh3 as the underlying hashing function
+// from the following chunk fields (in addition to the previous hash):
+// 1) Slot;
+// 2) Sender;
+// 3) Receiver;
+// 4) Data;
+// 5) EndOfMessage;
+// 6) EndOfStream;
+// 7) EndOfConversation.
+//
+// Both lastHash and the new computed hash are hex encoded. lastHash can be
+// empty (which represents the initial state).
+//
+// The returned hash (hex encoded) is always 32 characters long.
+func ComputeChunkHash(lastHash string, chunk HashableChunk) string {
+	h := xxh3.New128()
+	prefix := [36]byte{}
 
-// Returns a new chunk hasher.
-func NewChunkHasher() *ChunkHasher {
-	return &ChunkHasher{hasher: xxh3.New128()}
-}
+	// 1) Encode fixed-size data into a buffer for hashing in a single call.
+	prefix[0] = uint8(len(lastHash))
+	binary.LittleEndian.PutUint64(prefix[1:], uint64(len(chunk.Sender)))
+	binary.LittleEndian.PutUint64(prefix[9:], uint64(len(chunk.Receiver)))
+	binary.LittleEndian.PutUint64(prefix[17:], uint64(len(chunk.Data)))
 
-// Write adds more data (chunk) to the running hash.
-func (h *ChunkHasher) Write(chunk HashableChunk) {
-	// Treat empty chunks as a no-op
-	if len(chunk.Data) == 0 && !chunk.EndOfMessage {
-		return
+	binary.LittleEndian.PutUint64(prefix[25:], uint64(chunk.Slot))
+
+	if chunk.EndOfMessage {
+		prefix[33] = 1
 	}
 
-	h.writeInt64(int64(chunk.Slot))
-	h.writeString(string(chunk.Sender))
-	h.writeString(string(chunk.Receiver))
-	h.writeString(chunk.Data)
-	h.writeBool(chunk.EndOfMessage)
-	h.writeBool(chunk.EndOfStream)
-	h.writeBool(chunk.EndOfConversation)
-
-	h.started = true
-}
-
-// Sum appends the current hash to buf and returns the resulting slice.
-// It does not change the underlying hash state.
-// If the hasher is in the initial state, the resulting hash will be an empty
-// string.
-func (h *ChunkHasher) Sum(buf []byte) []byte {
-	if !h.started {
-		return buf
+	if chunk.EndOfStream {
+		prefix[34] = 1
 	}
 
-	return h.hasher.Sum(buf)
-}
+	if chunk.EndOfConversation {
+		prefix[35] = 1
+	}
 
-// HexSum returns the current hash sum as a hex-encoded string. It does not
-// change the underlying hash state.
-// If the hasher is in the initial state, the resulting hash will be an empty
-// string.
-func (h *ChunkHasher) HexSum() string {
-	return hex.EncodeToString(h.Sum(nil))
-}
+	_, _ = h.Write(prefix[:])
 
-func (h *ChunkHasher) writeInt64(x int64) {
-	binary.Write(h.hasher, binary.LittleEndian, x)
-}
+	// 2) Hash the strings. This is effectively length-prefixed because we
+	// previously included all the string lengths in the hash.
+	_, _ = h.WriteString(lastHash)
+	_, _ = h.WriteString(string(chunk.Sender))
+	_, _ = h.WriteString(string(chunk.Receiver))
+	_, _ = h.WriteString(chunk.Data)
 
-func (h *ChunkHasher) writeBool(b bool) {
-	binary.Write(h.hasher, binary.LittleEndian, b)
-}
-
-func (h *ChunkHasher) writeString(s string) {
-	h.writeInt64(int64(len(s)))
-	_, _ = h.hasher.Write([]byte(s))
+	sum := h.Sum128().Bytes()
+	return hex.EncodeToString(sum[:])
 }

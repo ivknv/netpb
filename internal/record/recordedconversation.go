@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/ivknv/netpb/internal/common"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
@@ -35,7 +34,6 @@ func (c *RecordedConversation) StartNewStream(slot types.Slot) (*RecordedStream,
 		chunkSize:    c.chunkSize,
 		session:      c.session,
 		conversation: c,
-		hasher:       common.NewChunkHasher(),
 	}
 
 	c.mutex.Lock()
