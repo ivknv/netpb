@@ -6,6 +6,8 @@ import (
 	"github.com/ivknv/netpb/pkg/database"
 )
 
+var _ RecordOutput = (*SQLiteRecordOutput)(nil)
+
 // SQLiteRecordOutput is an implementation of [RecordOutput] that uses a SQLite
 // database as storage.
 type SQLiteRecordOutput struct {

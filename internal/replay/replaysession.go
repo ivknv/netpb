@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"iter"
 	"log/slog"
 	"runtime/debug"
 	"sync"
@@ -13,20 +12,15 @@ import (
 
 	"github.com/ivknv/netpb/internal/replay/broker"
 	"github.com/ivknv/netpb/internal/replay/stalldeadline"
-	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
 // [ReplaySession] manages the replay of a previously recorded playbook.
 //
-// Use [OpenReplaySession] to create a session by loading a database file, then
-// [ReplaySession.BeginConversation] to create conversation replays. Each
-// conversation manages its own streams (organized into slots), which
-// independently replay their incoming and outgoing messages.
-//
-// Chunk dispatch runs in a background goroutine that reads chunks from the
-// database sequentially and feeds them into a broker, which ensures the chunks
-// are delivered in the original recorded order to all the subscribers.
+// Chunk dispatch loop runs in a background goroutine (started by
+// [ReplaySession.Start]) that reads chunks from the playbook sequentially and
+// feeds them into a broker, which ensures the chunks are delivered in the
+// original recorded order to all the subscribers.
 //
 // [ReplaySession.Cancel] can be used to abort a session early.
 // [ReplaySession.Close] must be always called to release resources after
@@ -53,7 +47,7 @@ type ReplaySession struct {
 	sequenceNumber atomic.Int64
 	chunkCount     int64
 
-	playbook *database.Playbook
+	playbook ReplayInput
 }
 
 // Configuration for [ReplaySession].
@@ -76,40 +70,30 @@ type ReplaySessionConfig struct {
 	Logger *slog.Logger
 }
 
-// Opens a recorded chunk database (playbook) and creates a replay session.
-// dbPath must be a valid SQLite URI (e.g., "file:/path/to/db?mode=ro").
-//
-// If the database cannot be opened, returns [database.ErrCannotOpen], otherwise
-// if there was a different error, returns that error unchanged.
-func OpenReplaySession(
-	ctx context.Context,
-	dbPath string,
+// NewReplaySession creates a new replay session with the provided playbook and
+// configuration.
+func NewReplaySession(
+	playbook ReplayInput,
 	config ReplaySessionConfig,
-) (*ReplaySession, error) {
-	config.Logger.Info("Opening replay session", "dbPath", dbPath)
-
-	db, err := database.OpenPlaybook(ctx, dbPath, 0, false)
-	if err != nil {
-		config.Logger.Error("OpenPlaybook", "dbPath", dbPath, "err", err)
-		return nil, err
-	}
-
-	config.Logger.Info("Opened replay session", "dbPath", dbPath, "chunkSize", db.ChunkSize())
-
+) *ReplaySession {
 	session := ReplaySession{
 		config:              config,
 		conversationReplays: make(map[types.ConversationReplayID]*ConversationReplay),
-		playbook:            db,
+		playbook:            playbook,
 	}
 
-	session.broker = broker.NewChunkBroker(session.queryChunk, session.queryConversation, session.checkConversationState)
+	session.broker = broker.NewChunkBroker(
+		playbook.QueryChunk,
+		playbook.QueryConversation,
+		playbook.CheckConversationState,
+	)
 	session.publisher = session.broker.Publisher()
 	session.stallDeadline = stalldeadline.NewStallDeadline(
 		config.StallTimeout,
 		func() { session.Cancel(ErrStall) },
 	)
 
-	return &session, nil
+	return &session
 }
 
 // Start starts the background goroutine that dispatches chunks, which effectively
@@ -296,31 +280,13 @@ func (s *ReplaySession) Config() ReplaySessionConfig {
 }
 
 func (s *ReplaySession) dispatchLoop(ctx context.Context) error {
-	chunkCount, err := func() (int64, error) {
-		tx, err := s.playbook.Begin()
-		if err != nil {
-			return 0, err
-		}
-		defer func() { _ = tx.Rollback() }()
-
-		return tx.GetChunkCount(ctx)
-	}()
+	chunkCount, err := s.playbook.GetChunkCount(ctx)
 	if err != nil {
 		return err
 	}
 
 	s.chunkCount = chunkCount
-
-	chunks := func(yield func(*database.Chunk, error) bool) {
-		tx, err := s.playbook.Begin()
-		if err != nil {
-			_ = yield(nil, err)
-			return
-		}
-		defer func() { _ = tx.Rollback() }()
-
-		tx.GetAllChunks(ctx)(yield)
-	}
+	chunks := s.playbook.GetAllChunks(ctx)
 
 	for chunk, err := range chunks {
 		if err != nil {
@@ -377,118 +343,4 @@ func (s *ReplaySession) cleanupReplays() {
 			s.DeleteConversation(id)
 		}
 	}
-}
-
-func (s *ReplaySession) queryChunk(
-	ctx context.Context,
-	currentHashes map[types.Slot]string,
-	minSequenceNumber types.SequenceNumber,
-	trigger broker.SubscriptionTrigger,
-) (*database.Chunk, error) {
-	tx, err := s.playbook.Begin()
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	var chunks iter.Seq2[*database.Chunk, error]
-	if len(trigger.StreamHash) != 0 {
-		chunks = tx.MatchByContent(
-			ctx,
-			database.ContentSignature{
-				MinSequenceNumber: minSequenceNumber,
-				HashSoFar:         trigger.StreamHash,
-			},
-		)
-	} else {
-		chunks = tx.MatchByDirection(
-			ctx,
-			database.DirectionSignature{
-				MinSequenceNumber: minSequenceNumber,
-				PreviousHash:      currentHashes[trigger.Slot],
-				Slot:              trigger.Slot,
-				Sender:            trigger.Sender,
-				Receiver:          trigger.Receiver,
-			},
-		)
-	}
-
-	needStateCheck := len(currentHashes) > 1 || (len(currentHashes) == 1 && currentHashes[trigger.Slot] == "")
-
-	for chunk, err := range chunks {
-		if err != nil {
-			return nil, err
-		}
-
-		// Avoid clearly unnecessary database queries
-		if needStateCheck {
-			ok, err := s.checkConversationState(ctx, chunk.ConversationID, currentHashes)
-			if err != nil {
-				return nil, err
-			}
-
-			if !ok {
-				continue
-			}
-		}
-
-		return chunk, nil
-	}
-
-	return nil, nil
-}
-
-func (s *ReplaySession) queryConversation(
-	ctx context.Context,
-	conversationID types.ConversationID,
-) iter.Seq2[*database.Chunk, error] {
-	return func(yield func(*database.Chunk, error) bool) {
-		tx, err := s.playbook.Begin()
-		if err != nil {
-			_ = yield(nil, err)
-			return
-		}
-		defer func() { _ = tx.Rollback() }()
-
-		for chunk, err := range tx.GetConversationChunks(ctx, conversationID) {
-			if !yield(chunk, err) {
-				return
-			}
-		}
-	}
-}
-
-func (s *ReplaySession) checkConversationState(
-	ctx context.Context,
-	conversationID types.ConversationID,
-	currentHashes map[types.Slot]string,
-) (bool, error) {
-	tx, err := s.playbook.Begin()
-	if err != nil {
-		return false, err
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	for _, hash := range currentHashes {
-		if hash == "" {
-			continue
-		}
-
-		sig := database.ContentSignature{ConversationID: conversationID, HashSoFar: hash}
-		found := false
-		for _, err := range tx.MatchByContent(ctx, sig) {
-			if err != nil {
-				return false, err
-			}
-
-			found = true
-			break
-		}
-
-		if !found {
-			return false, nil
-		}
-	}
-
-	return true, nil
 }

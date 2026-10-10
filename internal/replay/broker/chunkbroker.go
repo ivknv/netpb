@@ -42,8 +42,7 @@ type ChunkBroker struct {
 
 // ChunkQueryFunc is a function that should check if the chunk matching the
 // current conversation state and subscription trigger exists in the database.
-// It must return the sequence number of the matching chunk if it exists or 0
-// otherwise.
+// It must return the matching chunk if it exists or nil otherwise.
 //
 // currentHashes is a map of current stream hashes for each slot at the moment
 // of the query. minSequenceNumber is the minimum acceptable sequence number for

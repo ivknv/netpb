@@ -65,11 +65,6 @@ func (s *replayServer) StartReplaySession(
 		return replayapi.StartReplaySession400JSONResponse(*errObj), nil
 	}
 
-	dbPath := path.Join(s.playbookDirectoryPath, req.Params.PlaybookName)
-	dbUri := fmt.Sprintf("file:%s?mode=ro&_pragma=journal_mode(WAL)&_pragma=synchronous(normal)", url.QueryEscape(dbPath))
-
-	sessionID := s.reserveSessionID()
-
 	var stallTimeout time.Duration
 	if req.Params.StallTimeoutMs != nil {
 		stallTimeout = time.Millisecond * time.Duration(*req.Params.StallTimeoutMs)
@@ -89,15 +84,10 @@ func (s *replayServer) StartReplaySession(
 		queryDelay = 50 * time.Millisecond
 	}
 
-	session, err := replay.OpenReplaySession(
-		ctx,
-		dbUri,
-		replay.ReplaySessionConfig{
-			StallTimeout: stallTimeout,
-			Logger:       s.logger.With("SessionID", sessionID),
-			QueryDelay:   queryDelay,
-		},
-	)
+	dbPath := path.Join(s.playbookDirectoryPath, req.Params.PlaybookName)
+	dbUri := fmt.Sprintf("file:%s?mode=ro&_pragma=journal_mode(WAL)&_pragma=synchronous(normal)", url.QueryEscape(dbPath))
+
+	playbook, err := replay.NewSQLiteReplayInput(ctx, dbUri)
 	if errors.Is(err, database.ErrCannotOpen) {
 		return replayapi.StartReplaySession404JSONResponse{
 			Code:    commonapi.ErrCannotOpenPlaybook,
@@ -106,6 +96,16 @@ func (s *replayServer) StartReplaySession(
 	} else if err != nil {
 		return nil, err
 	}
+
+	sessionID := s.reserveSessionID()
+	session := replay.NewReplaySession(
+		playbook,
+		replay.ReplaySessionConfig{
+			StallTimeout: stallTimeout,
+			Logger:       s.logger.With("SessionID", sessionID),
+			QueryDelay:   queryDelay,
+		},
+	)
 
 	session.Start(context.Background())
 	s.addSession(types.ReplaySessionID(sessionID), session)
