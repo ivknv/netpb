@@ -18,7 +18,6 @@ import (
 	"github.com/ivknv/netpb/internal/replay"
 	commonapi "github.com/ivknv/netpb/pkg/api/openapi/common"
 	replayapi "github.com/ivknv/netpb/pkg/api/openapi/replay/server"
-	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
@@ -88,7 +87,7 @@ func (s *replayServer) StartReplaySession(
 	dbUri := fmt.Sprintf("file:%s?mode=ro&_pragma=journal_mode(WAL)&_pragma=synchronous(normal)", url.QueryEscape(dbPath))
 
 	playbook, err := replay.NewSQLiteReplayInput(ctx, dbUri)
-	if errors.Is(err, database.ErrCannotOpen) {
+	if errors.Is(err, replay.ErrCannotOpenPlaybook) {
 		return replayapi.StartReplaySession404JSONResponse{
 			Code:    commonapi.ErrCannotOpenPlaybook,
 			Message: err.Error(),

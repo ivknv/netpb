@@ -2,6 +2,8 @@ package replay
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"iter"
 
 	"github.com/ivknv/netpb/internal/replay/broker"
@@ -22,9 +24,17 @@ type SQLiteReplayInput struct {
 // readable SQLite URI (e.g., "file:/path/to/session.db?mode=ro").
 //
 // Provided context is only used for this call, it's not stored.
+//
+// Possible errors:
+//   - [ErrCannotOpenPlaybook] if the playbook cannot be opened (e.g. not found).
+//   - Context errors.
 func NewSQLiteReplayInput(ctx context.Context, dsnURI string) (*SQLiteReplayInput, error) {
 	db, err := database.OpenPlaybook(ctx, dsnURI, 0, false)
 	if err != nil {
+		if errors.Is(err, database.ErrCannotOpen) {
+			return nil, fmt.Errorf("%w: %v", ErrCannotOpenPlaybook, err)
+		}
+
 		return nil, err
 	}
 
