@@ -47,10 +47,12 @@ func (c *ChunkAccumulator) WriteSingleChunk(buf []byte) int {
 // is more data expected (moreToFollow=true).
 func (c *ChunkAccumulator) Flush(moreToFollow bool, callback ChunkAccumulatorCallback) error {
 	if c.IsFull() && moreToFollow {
-		err := callback(c.currentChunk, false)
-		c.currentChunk = nil
+		if err := callback(c.currentChunk, false); err != nil {
+			return err
+		}
 
-		return err
+		c.currentChunk = nil
+		return nil
 	}
 
 	return nil

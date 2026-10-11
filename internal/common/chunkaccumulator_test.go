@@ -184,7 +184,7 @@ func TestChunkAccumulator_Write_CallbackErrorIsPropagated(t *testing.T) {
 	if len(cb.calls) != 1 {
 		t.Fatalf("callback called %d times, want 1", len(cb.calls))
 	}
-	if len(acc.CurrentChunk()) != 0 {
-		t.Errorf("CurrentChunk() = %q, want empty after callback error", acc.CurrentChunk())
+	if string(acc.CurrentChunk()) != "abcd" {
+		t.Errorf("CurrentChunk() = %q, want %q", acc.CurrentChunk(), "abcd")
 	}
 }
