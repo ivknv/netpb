@@ -33,6 +33,7 @@ type Playbook struct {
 
 	addChunkQuery                                addChunkQuery
 	getAllChunksQuery                            getAllChunksQuery
+	getFinalSequenceNumberQuery                  getFinalSequenceNumberQuery
 	getConversationChunksQuery                   getConversationChunksQuery
 	identifyChunkByContentQuery                  identifyChunkByContentQuery
 	identifyChunkByContentAndConversationIDQuery identifyChunkByContentAndConversationIDQuery
@@ -294,6 +295,10 @@ func (d *Playbook) prepare(ctx context.Context) error {
 		return err
 	}
 
+	if err := d.getFinalSequenceNumberQuery.Prepare(ctx, d.db); err != nil {
+		return err
+	}
+
 	return nil
 }
 
@@ -366,6 +371,10 @@ func (d *Playbook) closeQueries() error {
 		return err
 	}
 
+	if err := d.getFinalSequenceNumberQuery.Close(); err != nil {
+		return err
+	}
+
 	return nil
 }
 
@@ -424,7 +433,7 @@ func (d *Playbook) Close() error {
 func (d *Playbook) create(ctx context.Context) error {
 	_, err := d.db.ExecContext(ctx, fmt.Sprintf(`
 	CREATE TABLE IF NOT EXISTS chunks(
-		seqnum      INTEGER PRIMARY KEY NOT NULL,
+		seqnum      INTEGER PRIMARY KEY NOT NULL CHECK(seqnum >= 1),
 		convid      INTEGER             NOT NULL,
 		slot        INTEGER             NOT NULL,
 		chunknum    INTEGER             NOT NULL CHECK(chunknum >= 0),
@@ -523,4 +532,10 @@ func (tx *PlaybookTx) GetChunk(ctx context.Context, sequenceNumber types.Sequenc
 // GetChunkCount returns the total number of chunks in the database.
 func (tx *PlaybookTx) GetChunkCount(ctx context.Context) (int64, error) {
 	return tx.pb.getChunkCountQuery.One(ctx, tx.tx)
+}
+
+// GetFinalSequenceNumber returns the final (maximum) sequence number in the
+// database. If there are no chunks at all, returns 0.
+func (tx *PlaybookTx) GetFinalSequenceNumber(ctx context.Context) (types.SequenceNumber, error) {
+	return tx.pb.getFinalSequenceNumberQuery.One(ctx, tx.tx)
 }

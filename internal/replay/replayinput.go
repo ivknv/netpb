@@ -14,9 +14,10 @@ type ReplayInput interface {
 	// ChunkSize returns the chunk size used by the playbook.
 	ChunkSize() int
 
-	// GetChunkCount returns the total number of chunks in the playbook.
-	// Context cancellation may interrupt the query.
-	GetChunkCount(ctx context.Context) (int64, error)
+	// GetFinalSequenceNumber returns the final (maximum) sequence number in
+	// the playbook. If there are no chunks at all, returns 0. Context
+	// cancellation may interrupt the query.
+	GetFinalSequenceNumber(ctx context.Context) (types.SequenceNumber, error)
 
 	// GetAllChunks reads all the chunks from the playbook in sequence order.
 	// Context cancellation may interrupt the iterator and yield an error.

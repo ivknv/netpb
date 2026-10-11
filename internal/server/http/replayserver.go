@@ -106,7 +106,11 @@ func (s *replayServer) StartReplaySession(
 		},
 	)
 
-	session.Start(context.Background())
+	if err := session.Start(ctx, context.Background()); err != nil {
+		_ = session.Close()
+		return nil, err
+	}
+
 	s.addSession(types.ReplaySessionID(sessionID), session)
 
 	return replayapi.StartReplaySession201JSONResponse{SessionId: int64(sessionID)}, nil

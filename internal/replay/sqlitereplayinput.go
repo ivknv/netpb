@@ -45,14 +45,14 @@ func (i *SQLiteReplayInput) ChunkSize() int {
 	return i.db.ChunkSize()
 }
 
-func (i *SQLiteReplayInput) GetChunkCount(ctx context.Context) (int64, error) {
+func (i *SQLiteReplayInput) GetFinalSequenceNumber(ctx context.Context) (types.SequenceNumber, error) {
 	tx, err := i.db.Begin()
 	if err != nil {
 		return 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	return tx.GetChunkCount(ctx)
+	return tx.GetFinalSequenceNumber(ctx)
 }
 
 func (i *SQLiteReplayInput) GetAllChunks(ctx context.Context) iter.Seq2[*database.Chunk, error] {

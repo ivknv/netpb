@@ -43,9 +43,9 @@ type ReplaySession struct {
 	publisher           broker.Publisher
 	stallDeadline       *stalldeadline.StallDeadline
 
-	done           atomic.Bool
-	sequenceNumber atomic.Int64
-	chunkCount     int64
+	done                atomic.Bool
+	sequenceNumber      atomic.Int64
+	finalSequenceNumber types.SequenceNumber
 
 	playbook ReplayInput
 }
@@ -96,17 +96,40 @@ func NewReplaySession(
 	return &session
 }
 
-// Start starts the background goroutine that dispatches chunks, which effectively
-// drives the entire replay process.
+// Start starts the background goroutine that dispatches chunks, which
+// effectively drives the entire replay process.
 //
-// parentCtx is used as a parent context for the background dispatch loop. After
-// this function is called, [ReplaySession.Context] and [ReplaySession.Cancel]
-// can be used to check and cancel the replay session's context.
+// sessionCtx is used as a parent context for the background dispatch loop.
+// After this function succeeds and returns, [ReplaySession.Context] and
+// [ReplaySession.Cancel] can be used to check and cancel the replay session's
+// context.
 //
-// This function must not be called more than once per replay session instance.
-func (s *ReplaySession) Start(parentCtx context.Context) {
-	ctx, cancel := context.WithCancelCause(parentCtx)
+// This function must not be called more than once per replay session instance
+// after it succeeds.
+//
+// Before the session is started, this function first queries the playbook to
+// get the final sequence number in the playbook. If the playbook is empty,
+// it's marked as done immediately without starting the dispatch loop. startCtx,
+// unlike sessionCtx is used only for this function call.
+//
+// If the query fails, an error is returned, the dispatch loop is not started.
+func (s *ReplaySession) Start(startCtx context.Context, sessionCtx context.Context) error {
+	finalSequenceNumber, err := s.playbook.GetFinalSequenceNumber(startCtx)
+	if err != nil {
+		return err
+	}
+
+	ctx, cancel := context.WithCancelCause(sessionCtx)
 	s.ctx, s.cancel = ctx, cancel
+
+	s.finalSequenceNumber = finalSequenceNumber
+	if finalSequenceNumber == 0 {
+		s.done.Store(true)
+		s.Cancel(nil)
+
+		s.config.Logger.Debug("Playbook is empty, nothing to replay")
+		return nil
+	}
 
 	s.wg.Go(func() {
 		defer func() {
@@ -126,6 +149,8 @@ func (s *ReplaySession) Start(parentCtx context.Context) {
 		err := s.dispatchLoop(ctx)
 		s.Cancel(err)
 	})
+
+	return nil
 }
 
 // Wait waits until the background dispatch loop exits.
@@ -225,7 +250,7 @@ func (s *ReplaySession) BeginConversation(agentRole types.AgentRole, serverRole 
 		ConversationReplayDeps{
 			Subscriber: sub,
 			AckChunkCallback: func(seqNum types.SequenceNumber) {
-				if seqNum >= types.SequenceNumber(s.chunkCount) {
+				if seqNum >= s.finalSequenceNumber {
 					s.done.Store(true)
 					s.config.Logger.Info("Replay session is done")
 				}
@@ -280,12 +305,6 @@ func (s *ReplaySession) Config() ReplaySessionConfig {
 }
 
 func (s *ReplaySession) dispatchLoop(ctx context.Context) error {
-	chunkCount, err := s.playbook.GetChunkCount(ctx)
-	if err != nil {
-		return err
-	}
-
-	s.chunkCount = chunkCount
 	chunks := s.playbook.GetAllChunks(ctx)
 
 	for chunk, err := range chunks {

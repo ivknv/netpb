@@ -426,3 +426,33 @@ func (q *getChunkCountQuery) One(ctx context.Context, tx *sql.Tx) (int64, error)
 
 	return count, nil
 }
+
+type getFinalSequenceNumberQuery struct{ queryBase }
+
+func (q *getFinalSequenceNumberQuery) Prepare(ctx context.Context, db *sql.DB) error {
+	return q.queryBase.Prepare(ctx, db, `SELECT COALESCE(MAX(seqnum), 0) FROM chunks;`)
+}
+
+func (q *getFinalSequenceNumberQuery) One(ctx context.Context, tx *sql.Tx) (types.SequenceNumber, error) {
+	rows, err := q.Stmt(ctx, tx).QueryContext(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return 0, err
+		}
+
+		return 0, nil
+	}
+
+	var maxSequenceNumber int64
+	err = rows.Scan(&maxSequenceNumber)
+	if err != nil {
+		return 0, err
+	}
+
+	return types.SequenceNumber(maxSequenceNumber), nil
+}
