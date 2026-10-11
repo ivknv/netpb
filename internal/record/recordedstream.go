@@ -20,9 +20,10 @@ type RecordedStream struct {
 	mutex          sync.Mutex
 	currentWriter  *MessageWriter
 	lastMsgHeaders MessageHeaders
-	hash           string
+	finalized      bool
 
-	finalized bool
+	hash               string
+	nextSequenceNumber types.SequenceNumber
 }
 
 // Slot returns the stream's slot number.
@@ -104,13 +105,23 @@ type streamMessageWriterOutput struct {
 }
 
 func (o *streamMessageWriterOutput) WriteChunk(chunk database.Chunk) error {
-	if err := o.stream.session.writeChunk(o.ctx, chunk); err != nil {
+	// We assume that there is only writer per stream, this is enforced by
+	// [RecordedStream.StartNewMessage]'s semantics. It eliminates the risk of
+	// concurrent access/modification of these 2 stream fields used here.
+
+	// Avoid orphaning sequence numbers in case we try to write the same
+	// chunk again after an error.
+	if o.stream.nextSequenceNumber == 0 {
+		o.stream.nextSequenceNumber = o.stream.session.allocateNewSequenceNumber()
+	}
+
+	chunk.SequenceNumber = o.stream.nextSequenceNumber
+	if err := o.stream.session.output.WriteChunk(o.ctx, chunk); err != nil {
 		return err
 	}
 
-	o.stream.mutex.Lock()
 	o.stream.hash = chunk.HashSoFar
-	o.stream.mutex.Unlock()
+	o.stream.nextSequenceNumber = 0
 
 	return nil
 }

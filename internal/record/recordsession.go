@@ -1,12 +1,10 @@
 package record
 
 import (
-	"context"
 	"fmt"
 	"sync"
 	"sync/atomic"
 
-	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
@@ -15,7 +13,7 @@ import (
 type RecordSession struct {
 	mutex              sync.Mutex
 	output             RecordOutput
-	lastSequenceNumber types.SequenceNumber
+	lastSequenceNumber atomic.Int64
 	lastConversationID atomic.Int64
 	conversations      map[types.ConversationID]*RecordedConversation
 }
@@ -87,6 +85,10 @@ func (s *RecordSession) allocateNewConversationID() types.ConversationID {
 	return types.ConversationID(s.lastConversationID.Add(1))
 }
 
+func (s *RecordSession) allocateNewSequenceNumber() types.SequenceNumber {
+	return types.SequenceNumber(s.lastSequenceNumber.Add(1))
+}
+
 func (s *RecordSession) deleteConversation(conversationID types.ConversationID) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
@@ -94,17 +96,3 @@ func (s *RecordSession) deleteConversation(conversationID types.ConversationID) 
 	delete(s.conversations, conversationID)
 }
 
-func (s *RecordSession) writeChunk(ctx context.Context, chunk database.Chunk) error {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
-	chunk.SequenceNumber = s.lastSequenceNumber + 1
-
-	if err := s.output.WriteChunk(ctx, chunk); err != nil {
-		return err
-	}
-
-	s.lastSequenceNumber = chunk.SequenceNumber
-
-	return nil
-}

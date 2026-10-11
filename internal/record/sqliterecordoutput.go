@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 
 	"github.com/ivknv/netpb/pkg/database"
 )
@@ -13,6 +14,7 @@ var _ RecordOutput = (*SQLiteRecordOutput)(nil)
 // SQLiteRecordOutput is an implementation of [RecordOutput] that uses a SQLite
 // database as storage.
 type SQLiteRecordOutput struct {
+	mutex     sync.Mutex
 	db        *database.Playbook
 	tx        *database.PlaybookTx
 	txActive  bool
@@ -48,6 +50,9 @@ func NewSQLiteRecordOutput(ctx context.Context, dsnURI string, chunkSize int) (*
 }
 
 func (w *SQLiteRecordOutput) WriteChunk(ctx context.Context, chunk database.Chunk) error {
+	w.mutex.Lock()
+	defer w.mutex.Unlock()
+
 	return w.tx.AddChunk(ctx, chunk)
 }
 
@@ -56,6 +61,9 @@ func (w *SQLiteRecordOutput) ChunkSize() int {
 }
 
 func (w *SQLiteRecordOutput) Close() (firstErr error) {
+	w.mutex.Lock()
+	defer w.mutex.Unlock()
+
 	if w.txActive {
 		firstErr = w.tx.Rollback()
 		if firstErr == nil {
@@ -71,6 +79,9 @@ func (w *SQLiteRecordOutput) Close() (firstErr error) {
 }
 
 func (w *SQLiteRecordOutput) Save() error {
+	w.mutex.Lock()
+	defer w.mutex.Unlock()
+
 	if err := w.tx.Commit(); err != nil {
 		return err
 	}
