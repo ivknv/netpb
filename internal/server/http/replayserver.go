@@ -428,12 +428,16 @@ func (r *receiveMessageResponse) VisitReceiveMessageResponse(w http.ResponseWrit
 				wroteHeader = true
 			}
 
-			_, err = w.Write(buf[:n])
-			if err != nil {
-				return err
-			}
+			// Avoid potential error due to context cancellation when we have
+			// nothing left to write anymore.
+			if n > 0 {
+				_, err = w.Write(buf[:n])
+				if err != nil {
+					return err
+				}
 
-			_ = rc.Flush()
+				_ = rc.Flush()
+			}
 
 			if eof {
 				if err := reader.Close(); err != nil {
@@ -584,12 +588,14 @@ func (r *probeConversationResponse) VisitProbeConversationResponse(w http.Respon
 				wroteHeader = true
 			}
 
-			_, err = w.Write(buf[:n])
-			if err != nil {
-				return err
-			}
+			if n > 0 {
+				_, err = w.Write(buf[:n])
+				if err != nil {
+					return err
+				}
 
-			_ = rc.Flush()
+				_ = rc.Flush()
+			}
 
 			if eof {
 				if err := reader.Close(); err != nil {
