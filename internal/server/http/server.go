@@ -68,17 +68,7 @@ func NewServer(config config.ServerConfig) *Server {
 }
 
 func (s *Server) Serve(listener net.Listener) error {
-	firstErr := s.server.Serve(listener)
-
-	if err := s.recordSrv.Close(); err != nil && firstErr == nil {
-		firstErr = err
-	}
-
-	if err := s.replaySrv.Close(); err != nil && firstErr == nil {
-		firstErr = err
-	}
-
-	return firstErr
+	return s.server.Serve(listener)
 }
 
 func (s *Server) Shutdown(ctx context.Context) error {
@@ -91,7 +81,17 @@ func (s *Server) Shutdown(ctx context.Context) error {
 }
 
 func (s *Server) Close() error {
-	return s.server.Close()
+	firstErr := s.server.Close()
+
+	if err := s.recordSrv.Close(); err != nil && firstErr == nil {
+		firstErr = err
+	}
+
+	if err := s.replaySrv.Close(); err != nil && firstErr == nil {
+		firstErr = err
+	}
+
+	return firstErr
 }
 
 type statusRecorder struct {
