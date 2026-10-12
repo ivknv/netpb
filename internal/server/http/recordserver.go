@@ -19,8 +19,7 @@ type recordServer struct {
 	playbookDirectoryPath string
 	mutex                 sync.Mutex
 
-	recordSessions map[types.RecordSessionID]*record.RecordSession
-	lastSessionID  types.RecordSessionID
+	recordSessions map[commonapi.SessionKey]*record.RecordSession
 }
 
 var _ recordapi.StrictServerInterface = (*recordServer)(nil)
@@ -32,7 +31,7 @@ const defaultChunkSize int = 32 * 1024
 func newRecordServer(playbookDirectoryPath string) *recordServer {
 	return &recordServer{
 		playbookDirectoryPath: playbookDirectoryPath,
-		recordSessions:        make(map[types.RecordSessionID]*record.RecordSession),
+		recordSessions:        make(map[commonapi.SessionKey]*record.RecordSession),
 	}
 }
 
@@ -42,9 +41,11 @@ func (s *recordServer) Close() error {
 
 	var firstErr error
 	for sessionID, session := range s.recordSessions {
-		err := session.Close()
-		if firstErr == nil && err != nil {
-			firstErr = err
+		if session != nil {
+			err := session.Close()
+			if firstErr == nil && err != nil {
+				firstErr = err
+			}
 		}
 
 		delete(s.recordSessions, sessionID)
@@ -61,6 +62,10 @@ func (s *recordServer) StartRecordSession(
 		return recordapi.StartRecordSession400JSONResponse(*errObj), nil
 	}
 
+	if errObj := validateSessionKey(req.SessionKey); errObj != nil {
+		return recordapi.StartRecordSession400JSONResponse(*errObj), nil
+	}
+
 	dbPath := path.Join(s.playbookDirectoryPath, req.Params.PlaybookName)
 	dbUri := fmt.Sprintf("file:%s?mode=rwc&_pragma=journal_mode(WAL)&_pragma=synchronous(normal)", url.QueryEscape(dbPath))
 
@@ -69,8 +74,17 @@ func (s *recordServer) StartRecordSession(
 		chunkSize = int(*req.Params.ChunkSize)
 	}
 
+	if !s.addSession(req.SessionKey, nil) {
+		return recordapi.StartRecordSession409JSONResponse{
+			Code:    commonapi.ErrSessionExists,
+			Message: fmt.Sprintf("Session %q already exists", req.SessionKey),
+		}, nil
+	}
+
 	output, err := record.NewSQLiteRecordOutput(ctx, dbUri, chunkSize)
 	if err != nil {
+		s.deleteSession(req.SessionKey)
+
 		if errors.Is(err, record.ErrCannotCreatePlaybook) {
 			return recordapi.StartRecordSession409JSONResponse{
 				Code:    commonapi.ErrCannotCreatePlaybook,
@@ -81,24 +95,24 @@ func (s *recordServer) StartRecordSession(
 		return nil, err
 	}
 
-	sessionID := s.addSession(record.NewRecordSession(output))
-	return recordapi.StartRecordSession201JSONResponse{SessionId: int64(sessionID)}, nil
+	s.setSession(req.SessionKey, record.NewRecordSession(output))
+	return recordapi.StartRecordSession201Response{}, nil
 }
 
 func (s *recordServer) CancelRecordSession(
 	ctx context.Context,
 	req recordapi.CancelRecordSessionRequestObject,
 ) (recordapi.CancelRecordSessionResponseObject, error) {
-	session := s.getSession(types.RecordSessionID(req.SessionId))
+	session, _ := s.getSession(req.SessionKey)
 	if session == nil {
 		return recordapi.CancelRecordSession404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
-			Message: "No active recording session found with the requested ID",
+			Message: "No active recording session found with the requested key",
 		}, nil
 	}
 
 	err := session.Close()
-	s.deleteSession(types.RecordSessionID(req.SessionId))
+	s.deleteSession(req.SessionKey)
 	if err != nil {
 		return nil, err
 	}
@@ -110,11 +124,11 @@ func (s *recordServer) SavePlaybook(
 	ctx context.Context,
 	req recordapi.SavePlaybookRequestObject,
 ) (recordapi.SavePlaybookResponseObject, error) {
-	session := s.getSession(types.RecordSessionID(req.SessionId))
+	session, _ := s.getSession(req.SessionKey)
 	if session == nil {
 		return recordapi.SavePlaybook404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
-			Message: "No active recording session found with the requested ID",
+			Message: "No active recording session found with the requested key",
 		}, nil
 	}
 
@@ -127,7 +141,7 @@ func (s *recordServer) SavePlaybook(
 	}
 
 	err := session.Close()
-	s.deleteSession(types.RecordSessionID(req.SessionId))
+	s.deleteSession(req.SessionKey)
 	if err != nil {
 		return nil, err
 	}
@@ -139,11 +153,11 @@ func (s *recordServer) StartConversation(
 	ctx context.Context,
 	req recordapi.StartConversationRequestObject,
 ) (recordapi.StartConversationResponseObject, error) {
-	session := s.getSession(types.RecordSessionID(req.SessionId))
+	session, _ := s.getSession(req.SessionKey)
 	if session == nil {
 		return recordapi.StartConversation404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
-			Message: "No active recording session found with the requested ID",
+			Message: "No active recording session found with the requested key",
 		}, nil
 	}
 
@@ -163,11 +177,11 @@ func (s *recordServer) RecordMessage(
 		return recordapi.RecordMessage400JSONResponse(*errObj), nil
 	}
 
-	session := s.getSession(types.RecordSessionID(req.SessionId))
+	session, _ := s.getSession(req.SessionKey)
 	if session == nil {
 		return recordapi.RecordMessage404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
-			Message: "No active recording session found with the requested ID",
+			Message: "No active recording session found with the requested key",
 		}, nil
 	}
 
@@ -248,11 +262,11 @@ func (s *recordServer) DiscardRecordedConversation(
 	ctx context.Context,
 	req recordapi.DiscardRecordedConversationRequestObject,
 ) (recordapi.DiscardRecordedConversationResponseObject, error) {
-	session := s.getSession(types.RecordSessionID(req.SessionId))
+	session, _ := s.getSession(req.SessionKey)
 	if session == nil {
 		return recordapi.DiscardRecordedConversation404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
-			Message: "No active recording session found with the requested ID",
+			Message: "No active recording session found with the requested key",
 		}, nil
 	}
 
@@ -271,32 +285,38 @@ func (s *recordServer) DiscardRecordedConversation(
 	return recordapi.DiscardRecordedConversation204Response{}, nil
 }
 
-func (s *recordServer) addSession(session *record.RecordSession) types.RecordSessionID {
+func (s *recordServer) addSession(key commonapi.SessionKey, session *record.RecordSession) bool {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
-	s.lastSessionID++
-	s.recordSessions[s.lastSessionID] = session
-
-	return s.lastSessionID
-}
-
-func (s *recordServer) getSession(sessionID types.RecordSessionID) *record.RecordSession {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
-	if session, ok := s.recordSessions[sessionID]; ok {
-		return session
+	if _, ok := s.recordSessions[key]; ok {
+		return false
 	}
 
-	return nil
+	s.recordSessions[key] = session
+	return true
 }
 
-func (s *recordServer) deleteSession(sessionID types.RecordSessionID) {
+func (s *recordServer) setSession(key commonapi.SessionKey, session *record.RecordSession) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
-	delete(s.recordSessions, sessionID)
+	s.recordSessions[key] = session
+}
+
+func (s *recordServer) getSession(key commonapi.SessionKey) (*record.RecordSession, bool) {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	session, ok := s.recordSessions[key]
+	return session, ok
+}
+
+func (s *recordServer) deleteSession(key commonapi.SessionKey) {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	delete(s.recordSessions, key)
 }
 
 func convertRecordError(err error) commonapi.Error {

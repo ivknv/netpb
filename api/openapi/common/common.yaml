@@ -12,6 +12,12 @@ components:
       minimum: 1
       example: 3
 
+    SessionKey:
+      description: Session key, uniquely identifies the session.
+      type: string
+      minLength: 1
+      maxLength: 64
+
     ConversationID:
       description: Conversation ID
       type: integer
@@ -64,6 +70,7 @@ components:
           enum:
             - ErrBadRequest
             - ErrInvalidPlaybookFilename
+            - ErrSessionExists
             - ErrSessionNotFound
             - ErrSessionNotDone
             - ErrSessionDone

@@ -23,7 +23,7 @@ type MessageRecorderClient struct {
 	result            atomic.Pointer[recordMessageResult]
 	wg                sync.WaitGroup
 	httpClient        *recordapi.ClientWithResponses
-	sessionID         commonapi.SessionID
+	sessionKey        commonapi.SessionKey
 	conversationID    commonapi.ConversationID
 	slot              commonapi.Slot
 	sender            types.Sender
@@ -146,7 +146,7 @@ func (client *MessageRecorderClient) startUpload(ctx context.Context) {
 
 		resp, err := client.httpClient.RecordMessageWithBodyWithResponse(
 			ctx,
-			client.sessionID,
+			client.sessionKey,
 			client.conversationID,
 			client.slot,
 			&recordapi.RecordMessageParams{

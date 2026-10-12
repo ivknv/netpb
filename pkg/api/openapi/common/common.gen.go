@@ -17,6 +17,7 @@ const (
 	ErrFailed                  ErrorCode = "ErrFailed"
 	ErrInvalidPlaybookFilename ErrorCode = "ErrInvalidPlaybookFilename"
 	ErrSessionDone             ErrorCode = "ErrSessionDone"
+	ErrSessionExists           ErrorCode = "ErrSessionExists"
 	ErrSessionNotDone          ErrorCode = "ErrSessionNotDone"
 	ErrSessionNotFound         ErrorCode = "ErrSessionNotFound"
 	ErrStall                   ErrorCode = "ErrStall"
@@ -53,6 +54,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrInvalidPlaybookFilename:
 		return true
 	case ErrSessionDone:
+		return true
+	case ErrSessionExists:
 		return true
 	case ErrSessionNotDone:
 		return true
@@ -94,6 +97,9 @@ type PeerName = string
 
 // SessionID Session ID
 type SessionID = int64
+
+// SessionKey Session key, uniquely identifies the session.
+type SessionKey = string
 
 // Slot Stream's slot number within a conversation
 type Slot = int64

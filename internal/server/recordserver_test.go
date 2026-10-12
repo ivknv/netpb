@@ -29,8 +29,11 @@ func TestRecordServer(t *testing.T) {
 
 			dbName := fmt.Sprintf("test-session-%d.db", i)
 			recordClient := record.NewRecordClient(addr, &httpClient)
-			sessionID, err := recordClient.StartSession(
+			sessionKey := types.RecordSessionKey(fmt.Sprintf("test-%d", i))
+
+			err := recordClient.StartSession(
 				context.Background(),
+				sessionKey,
 				record.RecordSessionConfig{
 					PlaybookName: dbName,
 					ChunkSize:    chunkSize,
@@ -40,10 +43,10 @@ func TestRecordServer(t *testing.T) {
 				t.Fatalf("recordClient.StartSession(): %v", err)
 			}
 
-			defer func() { _ = recordClient.CancelSession(context.Background(), sessionID) }()
+			defer func() { _ = recordClient.CancelSession(context.Background(), sessionKey) }()
 
 			ctx := context.Background()
-			runRecordTest(t, ctx, playbook, recordClient, sessionID)
+			runRecordTest(t, ctx, playbook, recordClient, sessionKey)
 
 			// Now check the database contents
 			dbPath := filepath.Join(tmpDir, dbName)
@@ -88,7 +91,7 @@ func runRecordTest(
 	ctx context.Context,
 	playbook []types.Chunk,
 	recordClient *record.RecordClient,
-	sessionID types.RecordSessionID,
+	sessionKey types.RecordSessionKey,
 ) {
 	type streamKey struct {
 		conversationID types.ConversationID
@@ -105,7 +108,7 @@ func runRecordTest(
 		}
 
 		if _, ok := activeConversations[k.conversationID]; !ok {
-			conversationID, err := recordClient.StartNewConversation(ctx, sessionID)
+			conversationID, err := recordClient.StartNewConversation(ctx, sessionKey)
 			if err != nil {
 				t.Fatalf("recordClient.StartNewConversation: %v", err)
 			}
@@ -117,7 +120,7 @@ func runRecordTest(
 		if !ok {
 			msgClient = recordClient.RecordMessage(
 				ctx,
-				sessionID,
+				sessionKey,
 				k.conversationID,
 				k.slot,
 				record.RecordMessageParams{
@@ -151,7 +154,7 @@ func runRecordTest(
 		}
 	}
 
-	if err := recordClient.SavePlaybook(ctx, sessionID); err != nil {
+	if err := recordClient.SavePlaybook(ctx, sessionKey); err != nil {
 		t.Fatalf("recordClient.SavePlaybook: %v", err)
 	}
 }

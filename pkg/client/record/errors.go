@@ -11,6 +11,10 @@ var (
 	// ErrConversationNotFound means requested conversation does not exist.
 	ErrConversationNotFound = errors.New("conversation not found")
 
+	// ErrSessionExists means the requested recording session could not be
+	// started because it's already active.
+	ErrSessionExists = errors.New("recording session already exists")
+
 	// ErrSessionNotFound means requested recording session does not exist.
 	ErrSessionNotFound = errors.New("recording session not found")
 
@@ -58,8 +62,9 @@ var (
 // IsRecordError returns true if the provided error is a recording session
 // error and false otherwise.
 func IsRecordError(err error) bool {
-	return errors.Is(err, ErrConversationNotFound) ||
+	return errors.Is(err, ErrSessionExists) ||
 		errors.Is(err, ErrSessionNotFound) ||
+		errors.Is(err, ErrConversationNotFound) ||
 		errors.Is(err, ErrConflict) ||
 		errors.Is(err, ErrUnfinishedMessage) ||
 		errors.Is(err, ErrUnfinishedConversations) ||
@@ -81,6 +86,8 @@ func convertErrorObject(errobj *commonapi.Error) error {
 	switch errobj.Code {
 	case commonapi.ErrSessionNotFound:
 		return fmt.Errorf("%w: %v", ErrSessionNotFound, errobj.Message)
+	case commonapi.ErrSessionExists:
+		return fmt.Errorf("%w: %v", ErrSessionExists, errobj.Message)
 	case commonapi.ErrConversationNotFound:
 		return fmt.Errorf("%w: %v", ErrConversationNotFound, errobj.Message)
 	case commonapi.ErrFailed:

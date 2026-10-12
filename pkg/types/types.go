@@ -1,7 +1,7 @@
 package types
 
-// Record session ID
-type RecordSessionID int64
+// Record session key
+type RecordSessionKey string
 
 // Replay session ID
 type ReplaySessionID int64

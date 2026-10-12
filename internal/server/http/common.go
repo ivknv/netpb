@@ -6,6 +6,20 @@ import (
 	commonapi "github.com/ivknv/netpb/pkg/api/openapi/common"
 )
 
+func validateSessionKey(key commonapi.SessionKey) *commonapi.Error {
+	minLength := 1
+	maxLength := 64
+
+	if len(key) < minLength || len(key) > maxLength {
+		return &commonapi.Error{
+			Code:    commonapi.ErrBadRequest,
+			Message: "Session keys must be between 1 and 64 characters (inclusive)",
+		}
+	}
+
+	return nil
+}
+
 func validatePeerName(peerName commonapi.PeerName) *commonapi.Error {
 	minPeerNameLength := 1
 	maxPeerNameLength := 1024

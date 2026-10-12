@@ -24,12 +24,6 @@ type StartConversationResponse struct {
 	ConversationId externalRef0.ConversationID `json:"conversation_id"`
 }
 
-// StartRecordSessionResponse Response object for the startRecordSession operation
-type StartRecordSessionResponse struct {
-	// SessionId Session ID
-	SessionId externalRef0.SessionID `json:"session_id"`
-}
-
 // RecordMessageParams defines parameters for RecordMessage.
 type RecordMessageParams struct {
 	// Sender An arbitrary string that identifies the peer that acts as the
@@ -64,11 +58,11 @@ type StartRecordSessionParams struct {
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 
-	// (POST /record/sessions/{session_id}/cancel)
-	CancelRecordSession(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID)
+	// (POST /record/sessions/{session_key}/cancel)
+	CancelRecordSession(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey)
 
-	// (DELETE /record/sessions/{session_id}/conversations/{conversation_id})
-	DiscardRecordedConversation(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID)
+	// (DELETE /record/sessions/{session_key}/conversations/{conversation_id})
+	DiscardRecordedConversation(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey, conversationId externalRef0.ConversationID)
 	// Record the message as part of the specified stream. A message is a
 	// unidirectional stream of data between 2 peers (sender and receiver). It
 	// can correspond to a single message or request/response.
@@ -78,17 +72,17 @@ type ServerInterface interface {
 	//
 	// Attempting to concurrently record messages into the same stream is API
 	// misuse and will result in errors.
-	// (POST /record/sessions/{session_id}/conversations/{conversation_id}/streams/{slot}/record-message)
-	RecordMessage(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, slot externalRef0.Slot, params RecordMessageParams)
+	// (POST /record/sessions/{session_key}/conversations/{conversation_id}/streams/{slot}/record-message)
+	RecordMessage(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey, conversationId externalRef0.ConversationID, slot externalRef0.Slot, params RecordMessageParams)
 
-	// (POST /record/sessions/{session_id}/save)
-	SavePlaybook(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID)
+	// (POST /record/sessions/{session_key}/save)
+	SavePlaybook(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey)
+
+	// (POST /record/sessions/{session_key}/start)
+	StartRecordSession(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey, params StartRecordSessionParams)
 	// Begin a conversation, retrieve its ID.
-	// (POST /record/sessions/{session_id}/start-conversation)
-	StartConversation(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID)
-
-	// (POST /record/start)
-	StartRecordSession(w http.ResponseWriter, r *http.Request, params StartRecordSessionParams)
+	// (POST /record/sessions/{session_key}/start-conversation)
+	StartConversation(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -106,17 +100,17 @@ func (siw *ServerInterfaceWrapper) CancelRecordSession(w http.ResponseWriter, r 
 	var err error
 	_ = err
 
-	// ------------- Path parameter "session_id" -------------
-	var sessionId externalRef0.SessionID
+	// ------------- Path parameter "session_key" -------------
+	var sessionKey externalRef0.SessionKey
 
-	err = runtime.BindStyledParameterWithOptions("simple", "session_id", r.PathValue("session_id"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	err = runtime.BindStyledParameterWithOptions("simple", "session_key", r.PathValue("session_key"), &sessionKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
 	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_key", Err: err})
 		return
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CancelRecordSession(w, r, sessionId)
+		siw.Handler.CancelRecordSession(w, r, sessionKey)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -132,12 +126,12 @@ func (siw *ServerInterfaceWrapper) DiscardRecordedConversation(w http.ResponseWr
 	var err error
 	_ = err
 
-	// ------------- Path parameter "session_id" -------------
-	var sessionId externalRef0.SessionID
+	// ------------- Path parameter "session_key" -------------
+	var sessionKey externalRef0.SessionKey
 
-	err = runtime.BindStyledParameterWithOptions("simple", "session_id", r.PathValue("session_id"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	err = runtime.BindStyledParameterWithOptions("simple", "session_key", r.PathValue("session_key"), &sessionKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
 	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_key", Err: err})
 		return
 	}
 
@@ -151,7 +145,7 @@ func (siw *ServerInterfaceWrapper) DiscardRecordedConversation(w http.ResponseWr
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.DiscardRecordedConversation(w, r, sessionId, conversationId)
+		siw.Handler.DiscardRecordedConversation(w, r, sessionKey, conversationId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -167,12 +161,12 @@ func (siw *ServerInterfaceWrapper) RecordMessage(w http.ResponseWriter, r *http.
 	var err error
 	_ = err
 
-	// ------------- Path parameter "session_id" -------------
-	var sessionId externalRef0.SessionID
+	// ------------- Path parameter "session_key" -------------
+	var sessionKey externalRef0.SessionKey
 
-	err = runtime.BindStyledParameterWithOptions("simple", "session_id", r.PathValue("session_id"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	err = runtime.BindStyledParameterWithOptions("simple", "session_key", r.PathValue("session_key"), &sessionKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
 	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_key", Err: err})
 		return
 	}
 
@@ -250,7 +244,7 @@ func (siw *ServerInterfaceWrapper) RecordMessage(w http.ResponseWriter, r *http.
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.RecordMessage(w, r, sessionId, conversationId, slot, params)
+		siw.Handler.RecordMessage(w, r, sessionKey, conversationId, slot, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -266,43 +260,17 @@ func (siw *ServerInterfaceWrapper) SavePlaybook(w http.ResponseWriter, r *http.R
 	var err error
 	_ = err
 
-	// ------------- Path parameter "session_id" -------------
-	var sessionId externalRef0.SessionID
+	// ------------- Path parameter "session_key" -------------
+	var sessionKey externalRef0.SessionKey
 
-	err = runtime.BindStyledParameterWithOptions("simple", "session_id", r.PathValue("session_id"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	err = runtime.BindStyledParameterWithOptions("simple", "session_key", r.PathValue("session_key"), &sessionKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
 	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_key", Err: err})
 		return
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.SavePlaybook(w, r, sessionId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// StartConversation operation middleware
-func (siw *ServerInterfaceWrapper) StartConversation(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "session_id" -------------
-	var sessionId externalRef0.SessionID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "session_id", r.PathValue("session_id"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.StartConversation(w, r, sessionId)
+		siw.Handler.SavePlaybook(w, r, sessionKey)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -317,6 +285,15 @@ func (siw *ServerInterfaceWrapper) StartRecordSession(w http.ResponseWriter, r *
 
 	var err error
 	_ = err
+
+	// ------------- Path parameter "session_key" -------------
+	var sessionKey externalRef0.SessionKey
+
+	err = runtime.BindStyledParameterWithOptions("simple", "session_key", r.PathValue("session_key"), &sessionKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_key", Err: err})
+		return
+	}
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params StartRecordSessionParams
@@ -348,7 +325,33 @@ func (siw *ServerInterfaceWrapper) StartRecordSession(w http.ResponseWriter, r *
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.StartRecordSession(w, r, params)
+		siw.Handler.StartRecordSession(w, r, sessionKey, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StartConversation operation middleware
+func (siw *ServerInterfaceWrapper) StartConversation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "session_key" -------------
+	var sessionKey externalRef0.SessionKey
+
+	err = runtime.BindStyledParameterWithOptions("simple", "session_key", r.PathValue("session_key"), &sessionKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StartConversation(w, r, sessionKey)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -478,18 +481,18 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 		ErrorHandlerFunc:   options.ErrorHandlerFunc,
 	}
 
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/record/sessions/{session_id}/cancel", wrapper.CancelRecordSession)
-	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/record/sessions/{session_id}/conversations/{conversation_id}", wrapper.DiscardRecordedConversation)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/record/sessions/{session_id}/conversations/{conversation_id}/streams/{slot}/record-message", wrapper.RecordMessage)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/record/sessions/{session_id}/save", wrapper.SavePlaybook)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/record/sessions/{session_id}/start-conversation", wrapper.StartConversation)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/record/start", wrapper.StartRecordSession)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/record/sessions/{session_key}/cancel", wrapper.CancelRecordSession)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/record/sessions/{session_key}/conversations/{conversation_id}", wrapper.DiscardRecordedConversation)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/record/sessions/{session_key}/conversations/{conversation_id}/streams/{slot}/record-message", wrapper.RecordMessage)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/record/sessions/{session_key}/save", wrapper.SavePlaybook)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/record/sessions/{session_key}/start", wrapper.StartRecordSession)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/record/sessions/{session_key}/start-conversation", wrapper.StartConversation)
 
 	return m
 }
 
 type CancelRecordSessionRequestObject struct {
-	SessionId externalRef0.SessionID `json:"session_id"`
+	SessionKey externalRef0.SessionKey `json:"session_key"`
 }
 
 type CancelRecordSessionResponseObject interface {
@@ -533,7 +536,7 @@ func (response CancelRecordSession404JSONResponse) VisitCancelRecordSessionRespo
 }
 
 type DiscardRecordedConversationRequestObject struct {
-	SessionId      externalRef0.SessionID      `json:"session_id"`
+	SessionKey     externalRef0.SessionKey     `json:"session_key"`
 	ConversationId externalRef0.ConversationID `json:"conversation_id"`
 }
 
@@ -592,7 +595,7 @@ func (response DiscardRecordedConversation409JSONResponse) VisitDiscardRecordedC
 }
 
 type RecordMessageRequestObject struct {
-	SessionId      externalRef0.SessionID      `json:"session_id"`
+	SessionKey     externalRef0.SessionKey     `json:"session_key"`
 	ConversationId externalRef0.ConversationID `json:"conversation_id"`
 	Slot           externalRef0.Slot           `json:"slot"`
 	Params         RecordMessageParams
@@ -654,7 +657,7 @@ func (response RecordMessage409JSONResponse) VisitRecordMessageResponse(w http.R
 }
 
 type SavePlaybookRequestObject struct {
-	SessionId externalRef0.SessionID `json:"session_id"`
+	SessionKey externalRef0.SessionKey `json:"session_key"`
 }
 
 type SavePlaybookResponseObject interface {
@@ -711,8 +714,53 @@ func (response SavePlaybook409JSONResponse) VisitSavePlaybookResponse(w http.Res
 	return err
 }
 
+type StartRecordSessionRequestObject struct {
+	SessionKey externalRef0.SessionKey `json:"session_key"`
+	Params     StartRecordSessionParams
+}
+
+type StartRecordSessionResponseObject interface {
+	VisitStartRecordSessionResponse(w http.ResponseWriter) error
+}
+
+type StartRecordSession201Response struct {
+}
+
+func (response StartRecordSession201Response) VisitStartRecordSessionResponse(w http.ResponseWriter) error {
+	w.WriteHeader(201)
+	return nil
+}
+
+type StartRecordSession400JSONResponse externalRef0.Error
+
+func (response StartRecordSession400JSONResponse) VisitStartRecordSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartRecordSession409JSONResponse externalRef0.Error
+
+func (response StartRecordSession409JSONResponse) VisitStartRecordSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type StartConversationRequestObject struct {
-	SessionId externalRef0.SessionID `json:"session_id"`
+	SessionKey externalRef0.SessionKey `json:"session_key"`
 }
 
 type StartConversationResponseObject interface {
@@ -775,63 +823,13 @@ func (response StartConversation409JSONResponse) VisitStartConversationResponse(
 	return err
 }
 
-type StartRecordSessionRequestObject struct {
-	Params StartRecordSessionParams
-}
-
-type StartRecordSessionResponseObject interface {
-	VisitStartRecordSessionResponse(w http.ResponseWriter) error
-}
-
-type StartRecordSession201JSONResponse StartRecordSessionResponse
-
-func (response StartRecordSession201JSONResponse) VisitStartRecordSessionResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(201)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type StartRecordSession400JSONResponse externalRef0.Error
-
-func (response StartRecordSession400JSONResponse) VisitStartRecordSessionResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type StartRecordSession409JSONResponse externalRef0.Error
-
-func (response StartRecordSession409JSONResponse) VisitStartRecordSessionResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 
-	// (POST /record/sessions/{session_id}/cancel)
+	// (POST /record/sessions/{session_key}/cancel)
 	CancelRecordSession(ctx context.Context, request CancelRecordSessionRequestObject) (CancelRecordSessionResponseObject, error)
 
-	// (DELETE /record/sessions/{session_id}/conversations/{conversation_id})
+	// (DELETE /record/sessions/{session_key}/conversations/{conversation_id})
 	DiscardRecordedConversation(ctx context.Context, request DiscardRecordedConversationRequestObject) (DiscardRecordedConversationResponseObject, error)
 	// Record the message as part of the specified stream. A message is a
 	// unidirectional stream of data between 2 peers (sender and receiver). It
@@ -842,17 +840,17 @@ type StrictServerInterface interface {
 	//
 	// Attempting to concurrently record messages into the same stream is API
 	// misuse and will result in errors.
-	// (POST /record/sessions/{session_id}/conversations/{conversation_id}/streams/{slot}/record-message)
+	// (POST /record/sessions/{session_key}/conversations/{conversation_id}/streams/{slot}/record-message)
 	RecordMessage(ctx context.Context, request RecordMessageRequestObject) (RecordMessageResponseObject, error)
 
-	// (POST /record/sessions/{session_id}/save)
+	// (POST /record/sessions/{session_key}/save)
 	SavePlaybook(ctx context.Context, request SavePlaybookRequestObject) (SavePlaybookResponseObject, error)
-	// Begin a conversation, retrieve its ID.
-	// (POST /record/sessions/{session_id}/start-conversation)
-	StartConversation(ctx context.Context, request StartConversationRequestObject) (StartConversationResponseObject, error)
 
-	// (POST /record/start)
+	// (POST /record/sessions/{session_key}/start)
 	StartRecordSession(ctx context.Context, request StartRecordSessionRequestObject) (StartRecordSessionResponseObject, error)
+	// Begin a conversation, retrieve its ID.
+	// (POST /record/sessions/{session_key}/start-conversation)
+	StartConversation(ctx context.Context, request StartConversationRequestObject) (StartConversationResponseObject, error)
 }
 
 type StrictHandlerFunc func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error)
@@ -885,10 +883,10 @@ type strictHandler struct {
 }
 
 // CancelRecordSession operation middleware
-func (sh *strictHandler) CancelRecordSession(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID) {
+func (sh *strictHandler) CancelRecordSession(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey) {
 	var request CancelRecordSessionRequestObject
 
-	request.SessionId = sessionId
+	request.SessionKey = sessionKey
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.CancelRecordSession(ctx, request.(CancelRecordSessionRequestObject))
@@ -911,10 +909,10 @@ func (sh *strictHandler) CancelRecordSession(w http.ResponseWriter, r *http.Requ
 }
 
 // DiscardRecordedConversation operation middleware
-func (sh *strictHandler) DiscardRecordedConversation(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID) {
+func (sh *strictHandler) DiscardRecordedConversation(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey, conversationId externalRef0.ConversationID) {
 	var request DiscardRecordedConversationRequestObject
 
-	request.SessionId = sessionId
+	request.SessionKey = sessionKey
 	request.ConversationId = conversationId
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
@@ -938,10 +936,10 @@ func (sh *strictHandler) DiscardRecordedConversation(w http.ResponseWriter, r *h
 }
 
 // RecordMessage operation middleware
-func (sh *strictHandler) RecordMessage(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, conversationId externalRef0.ConversationID, slot externalRef0.Slot, params RecordMessageParams) {
+func (sh *strictHandler) RecordMessage(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey, conversationId externalRef0.ConversationID, slot externalRef0.Slot, params RecordMessageParams) {
 	var request RecordMessageRequestObject
 
-	request.SessionId = sessionId
+	request.SessionKey = sessionKey
 	request.ConversationId = conversationId
 	request.Slot = slot
 	request.Params = params
@@ -969,10 +967,10 @@ func (sh *strictHandler) RecordMessage(w http.ResponseWriter, r *http.Request, s
 }
 
 // SavePlaybook operation middleware
-func (sh *strictHandler) SavePlaybook(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID) {
+func (sh *strictHandler) SavePlaybook(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey) {
 	var request SavePlaybookRequestObject
 
-	request.SessionId = sessionId
+	request.SessionKey = sessionKey
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.SavePlaybook(ctx, request.(SavePlaybookRequestObject))
@@ -994,36 +992,11 @@ func (sh *strictHandler) SavePlaybook(w http.ResponseWriter, r *http.Request, se
 	}
 }
 
-// StartConversation operation middleware
-func (sh *strictHandler) StartConversation(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID) {
-	var request StartConversationRequestObject
-
-	request.SessionId = sessionId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.StartConversation(ctx, request.(StartConversationRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "StartConversation")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(StartConversationResponseObject); ok {
-		if err := validResponse.VisitStartConversationResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
 // StartRecordSession operation middleware
-func (sh *strictHandler) StartRecordSession(w http.ResponseWriter, r *http.Request, params StartRecordSessionParams) {
+func (sh *strictHandler) StartRecordSession(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey, params StartRecordSessionParams) {
 	var request StartRecordSessionRequestObject
 
+	request.SessionKey = sessionKey
 	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
@@ -1039,6 +1012,32 @@ func (sh *strictHandler) StartRecordSession(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(StartRecordSessionResponseObject); ok {
 		if err := validResponse.VisitStartRecordSessionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StartConversation operation middleware
+func (sh *strictHandler) StartConversation(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey) {
+	var request StartConversationRequestObject
+
+	request.SessionKey = sessionKey
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.StartConversation(ctx, request.(StartConversationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StartConversation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StartConversationResponseObject); ok {
+		if err := validResponse.VisitStartConversationResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

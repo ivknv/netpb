@@ -46,31 +46,41 @@ func NewRecordClient(baseURL string, httpClient *http.Client) *RecordClient {
 // StartSession starts a new record session using the provided config and
 // context for sending an HTTP request.
 //
+// The session key must uniquely identify the session. If the session with the
+// specified key already exists, the method will fail with [ErrSessionExists].
+//
 // Possible errors:
+//   - [ErrSessionExists] if the session already exists.
 //   - [ErrInvalidPlaybookFilename] if the config specified an invalid playbook filename.
 //   - [ErrCannotCreatePlaybook] if the playbook cannot be created.
-//
-// On success, returns ID of the started record session.
-func (client *RecordClient) StartSession(ctx context.Context, config RecordSessionConfig) (types.RecordSessionID, error) {
+func (client *RecordClient) StartSession(
+	ctx context.Context,
+	sessionKey types.RecordSessionKey,
+	config RecordSessionConfig,
+) error {
 	chunkSize := int64(config.ChunkSize)
 
-	resp, err := client.httpClient.StartRecordSessionWithResponse(ctx, &recordapi.StartRecordSessionParams{
-		PlaybookName: config.PlaybookName,
-		ChunkSize:    &chunkSize,
-	})
+	resp, err := client.httpClient.StartRecordSessionWithResponse(
+		ctx,
+		commonapi.SessionKey(sessionKey),
+		&recordapi.StartRecordSessionParams{
+			PlaybookName: config.PlaybookName,
+			ChunkSize:    &chunkSize,
+		},
+	)
 
 	if err != nil {
-		return 0, fmt.Errorf("RecordClient.StartSession: %w", err)
+		return fmt.Errorf("RecordClient.StartSession: %w", err)
 	}
 
-	if resp.JSON201 != nil {
-		return types.RecordSessionID(resp.JSON201.SessionId), nil
+	if resp.StatusCode() == http.StatusCreated {
+		return nil
 	} else if resp.JSON400 != nil {
-		return 0, convertErrorObject(resp.JSON400)
+		return convertErrorObject(resp.JSON400)
 	} else if resp.JSON409 != nil {
-		return 0, convertErrorObject(resp.JSON409)
+		return convertErrorObject(resp.JSON409)
 	} else {
-		return 0, fmt.Errorf(
+		return fmt.Errorf(
 			"StartRecordSession: %w: got unexpected status code %v",
 			ErrUnknown,
 			resp.StatusCode(),
@@ -84,8 +94,8 @@ func (client *RecordClient) StartSession(ctx context.Context, config RecordSessi
 // Possible errors:
 //   - [ErrSessionNotFound] if the recording session is not found.
 //   - [ErrUnfinishedConversations] if there are unfinished conversations.
-func (client *RecordClient) SavePlaybook(ctx context.Context, sessionID types.RecordSessionID) error {
-	resp, err := client.httpClient.SavePlaybookWithResponse(ctx, commonapi.SessionID(sessionID))
+func (client *RecordClient) SavePlaybook(ctx context.Context, sessionKey types.RecordSessionKey) error {
+	resp, err := client.httpClient.SavePlaybookWithResponse(ctx, commonapi.SessionKey(sessionKey))
 	if err != nil {
 		return fmt.Errorf("RecordClient.Save: %w", err)
 	}
@@ -114,8 +124,8 @@ func (client *RecordClient) SavePlaybook(ctx context.Context, sessionID types.Re
 //
 // Possible errors:
 //   - [ErrSessionNotFound] if the recording session is not found.
-func (client *RecordClient) CancelSession(ctx context.Context, sessionID types.RecordSessionID) error {
-	resp, err := client.httpClient.CancelRecordSessionWithResponse(ctx, commonapi.SessionID(sessionID))
+func (client *RecordClient) CancelSession(ctx context.Context, sessionKey types.RecordSessionKey) error {
+	resp, err := client.httpClient.CancelRecordSessionWithResponse(ctx, commonapi.SessionKey(sessionKey))
 	if err != nil {
 		return fmt.Errorf("RecordClient.Cancel: %w", err)
 	}
@@ -142,8 +152,8 @@ func (client *RecordClient) CancelSession(ctx context.Context, sessionID types.R
 //
 // Possible error codes:
 //   - [ErrSessionNotFound] if the recording session is not found.
-func (client *RecordClient) StartNewConversation(ctx context.Context, sessionID types.RecordSessionID) (types.ConversationID, error) {
-	resp, err := client.httpClient.StartConversationWithResponse(ctx, commonapi.SessionID(sessionID))
+func (client *RecordClient) StartNewConversation(ctx context.Context, sessionKey types.RecordSessionKey) (types.ConversationID, error) {
+	resp, err := client.httpClient.StartConversationWithResponse(ctx, commonapi.SessionKey(sessionKey))
 	if err != nil {
 		return 0, fmt.Errorf("RecordClient.NewConversation: %w", err)
 	}
@@ -175,12 +185,12 @@ func (client *RecordClient) StartNewConversation(ctx context.Context, sessionID 
 //   - [ErrConversationNotEmpty] if the conversation was not empty.
 func (client *RecordClient) DiscardConversation(
 	ctx context.Context,
-	sessionID types.RecordSessionID,
+	sessionKey types.RecordSessionKey,
 	conversationID types.ConversationID,
 ) error {
 	resp, err := client.httpClient.DiscardRecordedConversationWithResponse(
 		ctx,
-		commonapi.SessionID(sessionID),
+		commonapi.SessionKey(sessionKey),
 		commonapi.ConversationID(conversationID),
 	)
 	if err != nil {
@@ -226,7 +236,7 @@ type RecordMessageParams struct {
 // Returns a [MessageRecorderClient] instance, it uses the passed context.
 func (client *RecordClient) RecordMessage(
 	ctx context.Context,
-	sessionID types.RecordSessionID,
+	sessionKey types.RecordSessionKey,
 	conversationID types.ConversationID,
 	slot types.Slot,
 	params RecordMessageParams,
@@ -235,7 +245,7 @@ func (client *RecordClient) RecordMessage(
 		httpClient:        client.httpClient,
 		sender:            params.Sender,
 		receiver:          params.Receiver,
-		sessionID:         commonapi.SessionID(sessionID),
+		sessionKey:         commonapi.SessionKey(sessionKey),
 		conversationID:    commonapi.ConversationID(conversationID),
 		slot:              commonapi.Slot(slot),
 		endOfStream:       params.EndOfStream,

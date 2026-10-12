@@ -5,13 +5,22 @@ info:
   description: "This service is used for running netpb recording sessions."
   version: "1.0.0"
 paths:
-  /record/start:
+  /record/sessions/{session_key}/start:
     post:
-      description: Begin a new recording session
+      description: Begin a new recording session.
       operationId: startRecordSession
       tags:
         - session-control
       parameters:
+        - name: session_key
+          description: |
+            Unique key chosen by the client that identifies the recording
+            session. Sending this request with the same key will start the
+            session once and return error on subsequent attempts.
+          in: path
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/SessionKey"
         - name: playbook_name
           description: Name of the output playbook file
           in: query
@@ -32,10 +41,6 @@ paths:
       responses:
         "201":
           description: New record session has been started
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/StartRecordSessionResponse"
         "400":
           description: "Bad request"
           content:
@@ -43,25 +48,27 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
         "409":
-          description: Could not create a new playbook.
+          description: |
+            Session already exists or could not create a new playbook. Check
+            the returned error code for more details.
           content:
             application/json:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
 
-  /record/sessions/{session_id}/save:
+  /record/sessions/{session_key}/save:
     post:
       description: Terminate the recording session and save the playbook
       operationId: savePlaybook
       tags:
         - session-control
       parameters:
-        - name: session_id
-          description: Session ID that should be terminated and saved
+        - name: session_key
+          description: Key that identifies the session that should be terminated and saved.
           in: path
           required: true
           schema:
-            $ref: "../common/common.yaml#/components/schemas/SessionID"
+            $ref: "../common/common.yaml#/components/schemas/SessionKey"
       responses:
         "204":
           description: "Playbook has been successfully saved, record session has been terminated"
@@ -84,19 +91,19 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
 
-  /record/sessions/{session_id}/cancel:
+  /record/sessions/{session_key}/cancel:
     post:
       description: Cancel the recording session
       operationId: cancelRecordSession
       tags:
         - session-control
       parameters:
-        - name: session_id
-          description: Session ID that should be canceled
+        - name: session_key
+          description: Key that identifies the session that should be canceled.
           in: path
           required: true
           schema:
-            $ref: "../common/common.yaml#/components/schemas/SessionID"
+            $ref: "../common/common.yaml#/components/schemas/SessionKey"
       responses:
         "204":
           description: "Record session has been successfully canceled"
@@ -113,7 +120,7 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
 
-  /record/sessions/{session_id}/start-conversation:
+  /record/sessions/{session_key}/start-conversation:
     post:
       summary: Begin a conversation, retrieve its ID.
       description: |
@@ -126,12 +133,12 @@ paths:
       tags:
         - recording
       parameters:
-        - name: session_id
-          description: Active session ID
+        - name: session_key
+          description: Key that identifies the session.
           in: path
           required: true
           schema:
-            $ref: "../common/common.yaml#/components/schemas/SessionID"
+            $ref: "../common/common.yaml#/components/schemas/SessionKey"
 
       responses:
         "201":
@@ -159,7 +166,7 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
 
-  /record/sessions/{session_id}/conversations/{conversation_id}/streams/{slot}/record-message:
+  /record/sessions/{session_key}/conversations/{conversation_id}/streams/{slot}/record-message:
     post:
       summary: |
         Record the message as part of the specified stream. A message is a
@@ -175,12 +182,12 @@ paths:
       tags:
         - recording
       parameters:
-        - name: session_id
-          description: Active session ID
+        - name: session_key
+          description: Key that identifies the session.
           in: path
           required: true
           schema:
-            $ref: "../common/common.yaml#/components/schemas/SessionID"
+            $ref: "../common/common.yaml#/components/schemas/SessionKey"
         - name: conversation_id
           description: Conversation ID associated with the stream
           in: path
@@ -262,19 +269,19 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
 
-  /record/sessions/{session_id}/conversations/{conversation_id}:
+  /record/sessions/{session_key}/conversations/{conversation_id}:
     delete:
       description: Discard a previously started conversation if it's empty.
       operationId: discardRecordedConversation
       tags:
         - recording
       parameters:
-      - name: session_id
-        description: Active session ID
+      - name: session_key
+        description: Key that identifies the session.
         in: path
         required: true
         schema:
-          $ref: "../common/common.yaml#/components/schemas/SessionID"
+          $ref: "../common/common.yaml#/components/schemas/SessionKey"
       - name: conversation_id
         description: Conversation ID to discard
         in: path
@@ -305,14 +312,6 @@ paths:
 
 components:
   schemas:
-    StartRecordSessionResponse:
-      description: Response object for the startRecordSession operation
-      type: object
-      required: [session_id]
-      properties:
-        session_id:
-          $ref: "../common/common.yaml#/components/schemas/SessionID"
-
     StartConversationResponse:
       description: Response object for the startConversation operation
       type: object
