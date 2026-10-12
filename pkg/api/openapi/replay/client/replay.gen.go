@@ -80,12 +80,6 @@ type ReplaySessionStatus struct {
 // ReplaySessionStatusStatus Current status
 type ReplaySessionStatusStatus string
 
-// StartReplaySessionResponse Response for the startReplaySession operation
-type StartReplaySessionResponse struct {
-	// SessionId Session ID
-	SessionId externalRef0.SessionID `json:"session_id"`
-}
-
 // ReceiveMessageParams defines parameters for ReceiveMessage.
 type ReceiveMessageParams struct {
 	// QueryDelayMs Database query delay (specified in milliseconds) - duration of time
@@ -244,43 +238,43 @@ func WithRequestEditorFn(fn RequestEditorFn) ClientOption {
 // The interface specification for the client above.
 type ClientInterface interface {
 	// DeleteReplaySession request
-	DeleteReplaySession(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*http.Response, error)
+	DeleteReplaySession(ctx context.Context, sessionKey externalRef0.SessionKey, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DeleteConversationReplay request
-	DeleteConversationReplay(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, reqEditors ...RequestEditorFn) (*http.Response, error)
+	DeleteConversationReplay(ctx context.Context, sessionKey externalRef0.SessionKey, conversationReplayId ConversationReplayID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetStreamReaderStatus request
-	GetStreamReaderStatus(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, slot externalRef0.Slot, reqEditors ...RequestEditorFn) (*http.Response, error)
+	GetStreamReaderStatus(ctx context.Context, sessionKey externalRef0.SessionKey, conversationReplayId ConversationReplayID, slot externalRef0.Slot, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ReceiveMessage request
-	ReceiveMessage(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, slot externalRef0.Slot, params *ReceiveMessageParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+	ReceiveMessage(ctx context.Context, sessionKey externalRef0.SessionKey, conversationReplayId ConversationReplayID, slot externalRef0.Slot, params *ReceiveMessageParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// SendMessageWithBody request with any body
-	SendMessageWithBody(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, slot externalRef0.Slot, params *SendMessageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+	SendMessageWithBody(ctx context.Context, sessionKey externalRef0.SessionKey, conversationReplayId ConversationReplayID, slot externalRef0.Slot, params *SendMessageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// EndReplaySession request
-	EndReplaySession(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*http.Response, error)
+	EndReplaySession(ctx context.Context, sessionKey externalRef0.SessionKey, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// FailReplaySessionWithBody request with any body
-	FailReplaySessionWithBody(ctx context.Context, sessionId externalRef0.SessionID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+	FailReplaySessionWithBody(ctx context.Context, sessionKey externalRef0.SessionKey, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	FailReplaySessionWithTextBody(ctx context.Context, sessionId externalRef0.SessionID, body FailReplaySessionTextRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+	FailReplaySessionWithTextBody(ctx context.Context, sessionKey externalRef0.SessionKey, body FailReplaySessionTextRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ProbeConversation request
-	ProbeConversation(ctx context.Context, sessionId externalRef0.SessionID, params *ProbeConversationParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+	ProbeConversation(ctx context.Context, sessionKey externalRef0.SessionKey, params *ProbeConversationParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ReplayConversation request
-	ReplayConversation(ctx context.Context, sessionId externalRef0.SessionID, params *ReplayConversationParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// GetReplaySessionStatus request
-	GetReplaySessionStatus(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*http.Response, error)
+	ReplayConversation(ctx context.Context, sessionKey externalRef0.SessionKey, params *ReplayConversationParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// StartReplaySession request
-	StartReplaySession(ctx context.Context, params *StartReplaySessionParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+	StartReplaySession(ctx context.Context, sessionKey externalRef0.SessionKey, params *StartReplaySessionParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetReplaySessionStatus request
+	GetReplaySessionStatus(ctx context.Context, sessionKey externalRef0.SessionKey, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
-func (c *Client) DeleteReplaySession(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewDeleteReplaySessionRequest(c.Server, sessionId)
+func (c *Client) DeleteReplaySession(ctx context.Context, sessionKey externalRef0.SessionKey, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteReplaySessionRequest(c.Server, sessionKey)
 	if err != nil {
 		return nil, err
 	}
@@ -291,8 +285,8 @@ func (c *Client) DeleteReplaySession(ctx context.Context, sessionId externalRef0
 	return c.Client.Do(req)
 }
 
-func (c *Client) DeleteConversationReplay(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewDeleteConversationReplayRequest(c.Server, sessionId, conversationReplayId)
+func (c *Client) DeleteConversationReplay(ctx context.Context, sessionKey externalRef0.SessionKey, conversationReplayId ConversationReplayID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteConversationReplayRequest(c.Server, sessionKey, conversationReplayId)
 	if err != nil {
 		return nil, err
 	}
@@ -303,8 +297,8 @@ func (c *Client) DeleteConversationReplay(ctx context.Context, sessionId externa
 	return c.Client.Do(req)
 }
 
-func (c *Client) GetStreamReaderStatus(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, slot externalRef0.Slot, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetStreamReaderStatusRequest(c.Server, sessionId, conversationReplayId, slot)
+func (c *Client) GetStreamReaderStatus(ctx context.Context, sessionKey externalRef0.SessionKey, conversationReplayId ConversationReplayID, slot externalRef0.Slot, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetStreamReaderStatusRequest(c.Server, sessionKey, conversationReplayId, slot)
 	if err != nil {
 		return nil, err
 	}
@@ -315,8 +309,8 @@ func (c *Client) GetStreamReaderStatus(ctx context.Context, sessionId externalRe
 	return c.Client.Do(req)
 }
 
-func (c *Client) ReceiveMessage(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, slot externalRef0.Slot, params *ReceiveMessageParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewReceiveMessageRequest(c.Server, sessionId, conversationReplayId, slot, params)
+func (c *Client) ReceiveMessage(ctx context.Context, sessionKey externalRef0.SessionKey, conversationReplayId ConversationReplayID, slot externalRef0.Slot, params *ReceiveMessageParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReceiveMessageRequest(c.Server, sessionKey, conversationReplayId, slot, params)
 	if err != nil {
 		return nil, err
 	}
@@ -327,8 +321,8 @@ func (c *Client) ReceiveMessage(ctx context.Context, sessionId externalRef0.Sess
 	return c.Client.Do(req)
 }
 
-func (c *Client) SendMessageWithBody(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, slot externalRef0.Slot, params *SendMessageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewSendMessageRequestWithBody(c.Server, sessionId, conversationReplayId, slot, params, contentType, body)
+func (c *Client) SendMessageWithBody(ctx context.Context, sessionKey externalRef0.SessionKey, conversationReplayId ConversationReplayID, slot externalRef0.Slot, params *SendMessageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSendMessageRequestWithBody(c.Server, sessionKey, conversationReplayId, slot, params, contentType, body)
 	if err != nil {
 		return nil, err
 	}
@@ -339,8 +333,8 @@ func (c *Client) SendMessageWithBody(ctx context.Context, sessionId externalRef0
 	return c.Client.Do(req)
 }
 
-func (c *Client) EndReplaySession(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewEndReplaySessionRequest(c.Server, sessionId)
+func (c *Client) EndReplaySession(ctx context.Context, sessionKey externalRef0.SessionKey, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewEndReplaySessionRequest(c.Server, sessionKey)
 	if err != nil {
 		return nil, err
 	}
@@ -351,8 +345,8 @@ func (c *Client) EndReplaySession(ctx context.Context, sessionId externalRef0.Se
 	return c.Client.Do(req)
 }
 
-func (c *Client) FailReplaySessionWithBody(ctx context.Context, sessionId externalRef0.SessionID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewFailReplaySessionRequestWithBody(c.Server, sessionId, contentType, body)
+func (c *Client) FailReplaySessionWithBody(ctx context.Context, sessionKey externalRef0.SessionKey, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewFailReplaySessionRequestWithBody(c.Server, sessionKey, contentType, body)
 	if err != nil {
 		return nil, err
 	}
@@ -363,8 +357,8 @@ func (c *Client) FailReplaySessionWithBody(ctx context.Context, sessionId extern
 	return c.Client.Do(req)
 }
 
-func (c *Client) FailReplaySessionWithTextBody(ctx context.Context, sessionId externalRef0.SessionID, body FailReplaySessionTextRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewFailReplaySessionRequestWithTextBody(c.Server, sessionId, body)
+func (c *Client) FailReplaySessionWithTextBody(ctx context.Context, sessionKey externalRef0.SessionKey, body FailReplaySessionTextRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewFailReplaySessionRequestWithTextBody(c.Server, sessionKey, body)
 	if err != nil {
 		return nil, err
 	}
@@ -375,8 +369,8 @@ func (c *Client) FailReplaySessionWithTextBody(ctx context.Context, sessionId ex
 	return c.Client.Do(req)
 }
 
-func (c *Client) ProbeConversation(ctx context.Context, sessionId externalRef0.SessionID, params *ProbeConversationParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewProbeConversationRequest(c.Server, sessionId, params)
+func (c *Client) ProbeConversation(ctx context.Context, sessionKey externalRef0.SessionKey, params *ProbeConversationParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProbeConversationRequest(c.Server, sessionKey, params)
 	if err != nil {
 		return nil, err
 	}
@@ -387,8 +381,8 @@ func (c *Client) ProbeConversation(ctx context.Context, sessionId externalRef0.S
 	return c.Client.Do(req)
 }
 
-func (c *Client) ReplayConversation(ctx context.Context, sessionId externalRef0.SessionID, params *ReplayConversationParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewReplayConversationRequest(c.Server, sessionId, params)
+func (c *Client) ReplayConversation(ctx context.Context, sessionKey externalRef0.SessionKey, params *ReplayConversationParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReplayConversationRequest(c.Server, sessionKey, params)
 	if err != nil {
 		return nil, err
 	}
@@ -399,8 +393,8 @@ func (c *Client) ReplayConversation(ctx context.Context, sessionId externalRef0.
 	return c.Client.Do(req)
 }
 
-func (c *Client) GetReplaySessionStatus(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetReplaySessionStatusRequest(c.Server, sessionId)
+func (c *Client) StartReplaySession(ctx context.Context, sessionKey externalRef0.SessionKey, params *StartReplaySessionParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewStartReplaySessionRequest(c.Server, sessionKey, params)
 	if err != nil {
 		return nil, err
 	}
@@ -411,8 +405,8 @@ func (c *Client) GetReplaySessionStatus(ctx context.Context, sessionId externalR
 	return c.Client.Do(req)
 }
 
-func (c *Client) StartReplaySession(ctx context.Context, params *StartReplaySessionParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewStartReplaySessionRequest(c.Server, params)
+func (c *Client) GetReplaySessionStatus(ctx context.Context, sessionKey externalRef0.SessionKey, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetReplaySessionStatusRequest(c.Server, sessionKey)
 	if err != nil {
 		return nil, err
 	}
@@ -424,12 +418,12 @@ func (c *Client) StartReplaySession(ctx context.Context, params *StartReplaySess
 }
 
 // NewDeleteReplaySessionRequest generates requests for DeleteReplaySession
-func NewDeleteReplaySessionRequest(server string, sessionId externalRef0.SessionID) (*http.Request, error) {
+func NewDeleteReplaySessionRequest(server string, sessionKey externalRef0.SessionKey) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "session_id", sessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "session_key", sessionKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
 	if err != nil {
 		return nil, err
 	}
@@ -458,12 +452,12 @@ func NewDeleteReplaySessionRequest(server string, sessionId externalRef0.Session
 }
 
 // NewDeleteConversationReplayRequest generates requests for DeleteConversationReplay
-func NewDeleteConversationReplayRequest(server string, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID) (*http.Request, error) {
+func NewDeleteConversationReplayRequest(server string, sessionKey externalRef0.SessionKey, conversationReplayId ConversationReplayID) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "session_id", sessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "session_key", sessionKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
 	if err != nil {
 		return nil, err
 	}
@@ -499,12 +493,12 @@ func NewDeleteConversationReplayRequest(server string, sessionId externalRef0.Se
 }
 
 // NewGetStreamReaderStatusRequest generates requests for GetStreamReaderStatus
-func NewGetStreamReaderStatusRequest(server string, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, slot externalRef0.Slot) (*http.Request, error) {
+func NewGetStreamReaderStatusRequest(server string, sessionKey externalRef0.SessionKey, conversationReplayId ConversationReplayID, slot externalRef0.Slot) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "session_id", sessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "session_key", sessionKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
 	if err != nil {
 		return nil, err
 	}
@@ -547,12 +541,12 @@ func NewGetStreamReaderStatusRequest(server string, sessionId externalRef0.Sessi
 }
 
 // NewReceiveMessageRequest generates requests for ReceiveMessage
-func NewReceiveMessageRequest(server string, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, slot externalRef0.Slot, params *ReceiveMessageParams) (*http.Request, error) {
+func NewReceiveMessageRequest(server string, sessionKey externalRef0.SessionKey, conversationReplayId ConversationReplayID, slot externalRef0.Slot, params *ReceiveMessageParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "session_id", sessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "session_key", sessionKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
 	if err != nil {
 		return nil, err
 	}
@@ -622,12 +616,12 @@ func NewReceiveMessageRequest(server string, sessionId externalRef0.SessionID, c
 }
 
 // NewSendMessageRequestWithBody generates requests for SendMessage with any type of body
-func NewSendMessageRequestWithBody(server string, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, slot externalRef0.Slot, params *SendMessageParams, contentType string, body io.Reader) (*http.Request, error) {
+func NewSendMessageRequestWithBody(server string, sessionKey externalRef0.SessionKey, conversationReplayId ConversationReplayID, slot externalRef0.Slot, params *SendMessageParams, contentType string, body io.Reader) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "session_id", sessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "session_key", sessionKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
 	if err != nil {
 		return nil, err
 	}
@@ -723,12 +717,12 @@ func NewSendMessageRequestWithBody(server string, sessionId externalRef0.Session
 }
 
 // NewEndReplaySessionRequest generates requests for EndReplaySession
-func NewEndReplaySessionRequest(server string, sessionId externalRef0.SessionID) (*http.Request, error) {
+func NewEndReplaySessionRequest(server string, sessionKey externalRef0.SessionKey) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "session_id", sessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "session_key", sessionKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
 	if err != nil {
 		return nil, err
 	}
@@ -757,23 +751,23 @@ func NewEndReplaySessionRequest(server string, sessionId externalRef0.SessionID)
 }
 
 // NewFailReplaySessionRequestWithTextBody calls the generic FailReplaySession builder with text/plain body
-func NewFailReplaySessionRequestWithTextBody(server string, sessionId externalRef0.SessionID, body FailReplaySessionTextRequestBody) (*http.Request, error) {
+func NewFailReplaySessionRequestWithTextBody(server string, sessionKey externalRef0.SessionKey, body FailReplaySessionTextRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
 	if stringer, ok := interface{}(body).(fmt.Stringer); ok {
 		bodyReader = strings.NewReader(stringer.String())
 	} else {
 		bodyReader = strings.NewReader(fmt.Sprint(body))
 	}
-	return NewFailReplaySessionRequestWithBody(server, sessionId, "text/plain", bodyReader)
+	return NewFailReplaySessionRequestWithBody(server, sessionKey, "text/plain", bodyReader)
 }
 
 // NewFailReplaySessionRequestWithBody generates requests for FailReplaySession with any type of body
-func NewFailReplaySessionRequestWithBody(server string, sessionId externalRef0.SessionID, contentType string, body io.Reader) (*http.Request, error) {
+func NewFailReplaySessionRequestWithBody(server string, sessionKey externalRef0.SessionKey, contentType string, body io.Reader) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "session_id", sessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "session_key", sessionKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
 	if err != nil {
 		return nil, err
 	}
@@ -804,12 +798,12 @@ func NewFailReplaySessionRequestWithBody(server string, sessionId externalRef0.S
 }
 
 // NewProbeConversationRequest generates requests for ProbeConversation
-func NewProbeConversationRequest(server string, sessionId externalRef0.SessionID, params *ProbeConversationParams) (*http.Request, error) {
+func NewProbeConversationRequest(server string, sessionKey externalRef0.SessionKey, params *ProbeConversationParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "session_id", sessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "session_key", sessionKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
 	if err != nil {
 		return nil, err
 	}
@@ -889,12 +883,12 @@ func NewProbeConversationRequest(server string, sessionId externalRef0.SessionID
 }
 
 // NewReplayConversationRequest generates requests for ReplayConversation
-func NewReplayConversationRequest(server string, sessionId externalRef0.SessionID, params *ReplayConversationParams) (*http.Request, error) {
+func NewReplayConversationRequest(server string, sessionKey externalRef0.SessionKey, params *ReplayConversationParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "session_id", sessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "session_key", sessionKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
 	if err != nil {
 		return nil, err
 	}
@@ -953,13 +947,13 @@ func NewReplayConversationRequest(server string, sessionId externalRef0.SessionI
 	return req, nil
 }
 
-// NewGetReplaySessionStatusRequest generates requests for GetReplaySessionStatus
-func NewGetReplaySessionStatusRequest(server string, sessionId externalRef0.SessionID) (*http.Request, error) {
+// NewStartReplaySessionRequest generates requests for StartReplaySession
+func NewStartReplaySessionRequest(server string, sessionKey externalRef0.SessionKey, params *StartReplaySessionParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "session_id", sessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "session_key", sessionKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
 	if err != nil {
 		return nil, err
 	}
@@ -969,34 +963,7 @@ func NewGetReplaySessionStatusRequest(server string, sessionId externalRef0.Sess
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/replay/sessions/%s/status", pathParam0)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewStartReplaySessionRequest generates requests for StartReplaySession
-func NewStartReplaySessionRequest(server string, params *StartReplaySessionParams) (*http.Request, error) {
-	var err error
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/replay/start")
+	operationPath := fmt.Sprintf("/replay/sessions/%s/start", pathParam0)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -1061,6 +1028,40 @@ func NewStartReplaySessionRequest(server string, params *StartReplaySessionParam
 	return req, nil
 }
 
+// NewGetReplaySessionStatusRequest generates requests for GetReplaySessionStatus
+func NewGetReplaySessionStatusRequest(server string, sessionKey externalRef0.SessionKey) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "session_key", sessionKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/replay/sessions/%s/status", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 func (c *Client) applyEditors(ctx context.Context, req *http.Request, additionalEditors []RequestEditorFn) error {
 	for _, r := range c.RequestEditors {
 		if err := r(ctx, req); err != nil {
@@ -1105,39 +1106,39 @@ func WithBaseURL(baseURL string) ClientOption {
 // ClientWithResponsesInterface is the interface specification for the client with responses above.
 type ClientWithResponsesInterface interface {
 	// DeleteReplaySessionWithResponse request
-	DeleteReplaySessionWithResponse(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*DeleteReplaySessionResp, error)
+	DeleteReplaySessionWithResponse(ctx context.Context, sessionKey externalRef0.SessionKey, reqEditors ...RequestEditorFn) (*DeleteReplaySessionResp, error)
 
 	// DeleteConversationReplayWithResponse request
-	DeleteConversationReplayWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, reqEditors ...RequestEditorFn) (*DeleteConversationReplayResp, error)
+	DeleteConversationReplayWithResponse(ctx context.Context, sessionKey externalRef0.SessionKey, conversationReplayId ConversationReplayID, reqEditors ...RequestEditorFn) (*DeleteConversationReplayResp, error)
 
 	// GetStreamReaderStatusWithResponse request
-	GetStreamReaderStatusWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, slot externalRef0.Slot, reqEditors ...RequestEditorFn) (*GetStreamReaderStatusResp, error)
+	GetStreamReaderStatusWithResponse(ctx context.Context, sessionKey externalRef0.SessionKey, conversationReplayId ConversationReplayID, slot externalRef0.Slot, reqEditors ...RequestEditorFn) (*GetStreamReaderStatusResp, error)
 
 	// ReceiveMessageWithResponse request
-	ReceiveMessageWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, slot externalRef0.Slot, params *ReceiveMessageParams, reqEditors ...RequestEditorFn) (*ReceiveMessageResp, error)
+	ReceiveMessageWithResponse(ctx context.Context, sessionKey externalRef0.SessionKey, conversationReplayId ConversationReplayID, slot externalRef0.Slot, params *ReceiveMessageParams, reqEditors ...RequestEditorFn) (*ReceiveMessageResp, error)
 
 	// SendMessageWithBodyWithResponse request with any body
-	SendMessageWithBodyWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, slot externalRef0.Slot, params *SendMessageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SendMessageResp, error)
+	SendMessageWithBodyWithResponse(ctx context.Context, sessionKey externalRef0.SessionKey, conversationReplayId ConversationReplayID, slot externalRef0.Slot, params *SendMessageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SendMessageResp, error)
 
 	// EndReplaySessionWithResponse request
-	EndReplaySessionWithResponse(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*EndReplaySessionResp, error)
+	EndReplaySessionWithResponse(ctx context.Context, sessionKey externalRef0.SessionKey, reqEditors ...RequestEditorFn) (*EndReplaySessionResp, error)
 
 	// FailReplaySessionWithBodyWithResponse request with any body
-	FailReplaySessionWithBodyWithResponse(ctx context.Context, sessionId externalRef0.SessionID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*FailReplaySessionResp, error)
+	FailReplaySessionWithBodyWithResponse(ctx context.Context, sessionKey externalRef0.SessionKey, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*FailReplaySessionResp, error)
 
-	FailReplaySessionWithTextBodyWithResponse(ctx context.Context, sessionId externalRef0.SessionID, body FailReplaySessionTextRequestBody, reqEditors ...RequestEditorFn) (*FailReplaySessionResp, error)
+	FailReplaySessionWithTextBodyWithResponse(ctx context.Context, sessionKey externalRef0.SessionKey, body FailReplaySessionTextRequestBody, reqEditors ...RequestEditorFn) (*FailReplaySessionResp, error)
 
 	// ProbeConversationWithResponse request
-	ProbeConversationWithResponse(ctx context.Context, sessionId externalRef0.SessionID, params *ProbeConversationParams, reqEditors ...RequestEditorFn) (*ProbeConversationResp, error)
+	ProbeConversationWithResponse(ctx context.Context, sessionKey externalRef0.SessionKey, params *ProbeConversationParams, reqEditors ...RequestEditorFn) (*ProbeConversationResp, error)
 
 	// ReplayConversationWithResponse request
-	ReplayConversationWithResponse(ctx context.Context, sessionId externalRef0.SessionID, params *ReplayConversationParams, reqEditors ...RequestEditorFn) (*ReplayConversationResp, error)
-
-	// GetReplaySessionStatusWithResponse request
-	GetReplaySessionStatusWithResponse(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*GetReplaySessionStatusResp, error)
+	ReplayConversationWithResponse(ctx context.Context, sessionKey externalRef0.SessionKey, params *ReplayConversationParams, reqEditors ...RequestEditorFn) (*ReplayConversationResp, error)
 
 	// StartReplaySessionWithResponse request
-	StartReplaySessionWithResponse(ctx context.Context, params *StartReplaySessionParams, reqEditors ...RequestEditorFn) (*StartReplaySessionResp, error)
+	StartReplaySessionWithResponse(ctx context.Context, sessionKey externalRef0.SessionKey, params *StartReplaySessionParams, reqEditors ...RequestEditorFn) (*StartReplaySessionResp, error)
+
+	// GetReplaySessionStatusWithResponse request
+	GetReplaySessionStatusWithResponse(ctx context.Context, sessionKey externalRef0.SessionKey, reqEditors ...RequestEditorFn) (*GetReplaySessionStatusResp, error)
 }
 
 type DeleteReplaySessionResp struct {
@@ -1426,6 +1427,38 @@ func (r ReplayConversationResp) ContentType() string {
 	return ""
 }
 
+type StartReplaySessionResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON400      *externalRef0.Error
+	JSON404      *externalRef0.Error
+	JSON409      *externalRef0.Error
+}
+
+// Status returns HTTPResponse.Status
+func (r StartReplaySessionResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r StartReplaySessionResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r StartReplaySessionResp) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetReplaySessionStatusResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -1458,41 +1491,9 @@ func (r GetReplaySessionStatusResp) ContentType() string {
 	return ""
 }
 
-type StartReplaySessionResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON201      *StartReplaySessionResponse
-	JSON400      *externalRef0.Error
-	JSON404      *externalRef0.Error
-}
-
-// Status returns HTTPResponse.Status
-func (r StartReplaySessionResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r StartReplaySessionResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r StartReplaySessionResp) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
 // DeleteReplaySessionWithResponse request returning *DeleteReplaySessionResp
-func (c *ClientWithResponses) DeleteReplaySessionWithResponse(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*DeleteReplaySessionResp, error) {
-	rsp, err := c.DeleteReplaySession(ctx, sessionId, reqEditors...)
+func (c *ClientWithResponses) DeleteReplaySessionWithResponse(ctx context.Context, sessionKey externalRef0.SessionKey, reqEditors ...RequestEditorFn) (*DeleteReplaySessionResp, error) {
+	rsp, err := c.DeleteReplaySession(ctx, sessionKey, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -1500,8 +1501,8 @@ func (c *ClientWithResponses) DeleteReplaySessionWithResponse(ctx context.Contex
 }
 
 // DeleteConversationReplayWithResponse request returning *DeleteConversationReplayResp
-func (c *ClientWithResponses) DeleteConversationReplayWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, reqEditors ...RequestEditorFn) (*DeleteConversationReplayResp, error) {
-	rsp, err := c.DeleteConversationReplay(ctx, sessionId, conversationReplayId, reqEditors...)
+func (c *ClientWithResponses) DeleteConversationReplayWithResponse(ctx context.Context, sessionKey externalRef0.SessionKey, conversationReplayId ConversationReplayID, reqEditors ...RequestEditorFn) (*DeleteConversationReplayResp, error) {
+	rsp, err := c.DeleteConversationReplay(ctx, sessionKey, conversationReplayId, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -1509,8 +1510,8 @@ func (c *ClientWithResponses) DeleteConversationReplayWithResponse(ctx context.C
 }
 
 // GetStreamReaderStatusWithResponse request returning *GetStreamReaderStatusResp
-func (c *ClientWithResponses) GetStreamReaderStatusWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, slot externalRef0.Slot, reqEditors ...RequestEditorFn) (*GetStreamReaderStatusResp, error) {
-	rsp, err := c.GetStreamReaderStatus(ctx, sessionId, conversationReplayId, slot, reqEditors...)
+func (c *ClientWithResponses) GetStreamReaderStatusWithResponse(ctx context.Context, sessionKey externalRef0.SessionKey, conversationReplayId ConversationReplayID, slot externalRef0.Slot, reqEditors ...RequestEditorFn) (*GetStreamReaderStatusResp, error) {
+	rsp, err := c.GetStreamReaderStatus(ctx, sessionKey, conversationReplayId, slot, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -1518,8 +1519,8 @@ func (c *ClientWithResponses) GetStreamReaderStatusWithResponse(ctx context.Cont
 }
 
 // ReceiveMessageWithResponse request returning *ReceiveMessageResp
-func (c *ClientWithResponses) ReceiveMessageWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, slot externalRef0.Slot, params *ReceiveMessageParams, reqEditors ...RequestEditorFn) (*ReceiveMessageResp, error) {
-	rsp, err := c.ReceiveMessage(ctx, sessionId, conversationReplayId, slot, params, reqEditors...)
+func (c *ClientWithResponses) ReceiveMessageWithResponse(ctx context.Context, sessionKey externalRef0.SessionKey, conversationReplayId ConversationReplayID, slot externalRef0.Slot, params *ReceiveMessageParams, reqEditors ...RequestEditorFn) (*ReceiveMessageResp, error) {
+	rsp, err := c.ReceiveMessage(ctx, sessionKey, conversationReplayId, slot, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -1527,8 +1528,8 @@ func (c *ClientWithResponses) ReceiveMessageWithResponse(ctx context.Context, se
 }
 
 // SendMessageWithBodyWithResponse request with arbitrary body returning *SendMessageResp
-func (c *ClientWithResponses) SendMessageWithBodyWithResponse(ctx context.Context, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, slot externalRef0.Slot, params *SendMessageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SendMessageResp, error) {
-	rsp, err := c.SendMessageWithBody(ctx, sessionId, conversationReplayId, slot, params, contentType, body, reqEditors...)
+func (c *ClientWithResponses) SendMessageWithBodyWithResponse(ctx context.Context, sessionKey externalRef0.SessionKey, conversationReplayId ConversationReplayID, slot externalRef0.Slot, params *SendMessageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SendMessageResp, error) {
+	rsp, err := c.SendMessageWithBody(ctx, sessionKey, conversationReplayId, slot, params, contentType, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -1536,8 +1537,8 @@ func (c *ClientWithResponses) SendMessageWithBodyWithResponse(ctx context.Contex
 }
 
 // EndReplaySessionWithResponse request returning *EndReplaySessionResp
-func (c *ClientWithResponses) EndReplaySessionWithResponse(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*EndReplaySessionResp, error) {
-	rsp, err := c.EndReplaySession(ctx, sessionId, reqEditors...)
+func (c *ClientWithResponses) EndReplaySessionWithResponse(ctx context.Context, sessionKey externalRef0.SessionKey, reqEditors ...RequestEditorFn) (*EndReplaySessionResp, error) {
+	rsp, err := c.EndReplaySession(ctx, sessionKey, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -1545,16 +1546,16 @@ func (c *ClientWithResponses) EndReplaySessionWithResponse(ctx context.Context, 
 }
 
 // FailReplaySessionWithBodyWithResponse request with arbitrary body returning *FailReplaySessionResp
-func (c *ClientWithResponses) FailReplaySessionWithBodyWithResponse(ctx context.Context, sessionId externalRef0.SessionID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*FailReplaySessionResp, error) {
-	rsp, err := c.FailReplaySessionWithBody(ctx, sessionId, contentType, body, reqEditors...)
+func (c *ClientWithResponses) FailReplaySessionWithBodyWithResponse(ctx context.Context, sessionKey externalRef0.SessionKey, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*FailReplaySessionResp, error) {
+	rsp, err := c.FailReplaySessionWithBody(ctx, sessionKey, contentType, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
 	return ParseFailReplaySessionResp(rsp)
 }
 
-func (c *ClientWithResponses) FailReplaySessionWithTextBodyWithResponse(ctx context.Context, sessionId externalRef0.SessionID, body FailReplaySessionTextRequestBody, reqEditors ...RequestEditorFn) (*FailReplaySessionResp, error) {
-	rsp, err := c.FailReplaySessionWithTextBody(ctx, sessionId, body, reqEditors...)
+func (c *ClientWithResponses) FailReplaySessionWithTextBodyWithResponse(ctx context.Context, sessionKey externalRef0.SessionKey, body FailReplaySessionTextRequestBody, reqEditors ...RequestEditorFn) (*FailReplaySessionResp, error) {
+	rsp, err := c.FailReplaySessionWithTextBody(ctx, sessionKey, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -1562,8 +1563,8 @@ func (c *ClientWithResponses) FailReplaySessionWithTextBodyWithResponse(ctx cont
 }
 
 // ProbeConversationWithResponse request returning *ProbeConversationResp
-func (c *ClientWithResponses) ProbeConversationWithResponse(ctx context.Context, sessionId externalRef0.SessionID, params *ProbeConversationParams, reqEditors ...RequestEditorFn) (*ProbeConversationResp, error) {
-	rsp, err := c.ProbeConversation(ctx, sessionId, params, reqEditors...)
+func (c *ClientWithResponses) ProbeConversationWithResponse(ctx context.Context, sessionKey externalRef0.SessionKey, params *ProbeConversationParams, reqEditors ...RequestEditorFn) (*ProbeConversationResp, error) {
+	rsp, err := c.ProbeConversation(ctx, sessionKey, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -1571,30 +1572,30 @@ func (c *ClientWithResponses) ProbeConversationWithResponse(ctx context.Context,
 }
 
 // ReplayConversationWithResponse request returning *ReplayConversationResp
-func (c *ClientWithResponses) ReplayConversationWithResponse(ctx context.Context, sessionId externalRef0.SessionID, params *ReplayConversationParams, reqEditors ...RequestEditorFn) (*ReplayConversationResp, error) {
-	rsp, err := c.ReplayConversation(ctx, sessionId, params, reqEditors...)
+func (c *ClientWithResponses) ReplayConversationWithResponse(ctx context.Context, sessionKey externalRef0.SessionKey, params *ReplayConversationParams, reqEditors ...RequestEditorFn) (*ReplayConversationResp, error) {
+	rsp, err := c.ReplayConversation(ctx, sessionKey, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
 	return ParseReplayConversationResp(rsp)
 }
 
-// GetReplaySessionStatusWithResponse request returning *GetReplaySessionStatusResp
-func (c *ClientWithResponses) GetReplaySessionStatusWithResponse(ctx context.Context, sessionId externalRef0.SessionID, reqEditors ...RequestEditorFn) (*GetReplaySessionStatusResp, error) {
-	rsp, err := c.GetReplaySessionStatus(ctx, sessionId, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseGetReplaySessionStatusResp(rsp)
-}
-
 // StartReplaySessionWithResponse request returning *StartReplaySessionResp
-func (c *ClientWithResponses) StartReplaySessionWithResponse(ctx context.Context, params *StartReplaySessionParams, reqEditors ...RequestEditorFn) (*StartReplaySessionResp, error) {
-	rsp, err := c.StartReplaySession(ctx, params, reqEditors...)
+func (c *ClientWithResponses) StartReplaySessionWithResponse(ctx context.Context, sessionKey externalRef0.SessionKey, params *StartReplaySessionParams, reqEditors ...RequestEditorFn) (*StartReplaySessionResp, error) {
+	rsp, err := c.StartReplaySession(ctx, sessionKey, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
 	return ParseStartReplaySessionResp(rsp)
+}
+
+// GetReplaySessionStatusWithResponse request returning *GetReplaySessionStatusResp
+func (c *ClientWithResponses) GetReplaySessionStatusWithResponse(ctx context.Context, sessionKey externalRef0.SessionKey, reqEditors ...RequestEditorFn) (*GetReplaySessionStatusResp, error) {
+	rsp, err := c.GetReplaySessionStatus(ctx, sessionKey, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetReplaySessionStatusResp(rsp)
 }
 
 // ParseDeleteReplaySessionResp parses an HTTP response from a DeleteReplaySessionWithResponse call
@@ -1943,6 +1944,46 @@ func ParseReplayConversationResp(rsp *http.Response) (*ReplayConversationResp, e
 	return response, nil
 }
 
+// ParseStartReplaySessionResp parses an HTTP response from a StartReplaySessionWithResponse call
+func ParseStartReplaySessionResp(rsp *http.Response) (*StartReplaySessionResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &StartReplaySessionResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest externalRef0.Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest externalRef0.Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest externalRef0.Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseGetReplaySessionStatusResp parses an HTTP response from a GetReplaySessionStatusWithResponse call
 func ParseGetReplaySessionStatusResp(rsp *http.Response) (*GetReplaySessionStatusResp, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -1963,46 +2004,6 @@ func ParseGetReplaySessionStatusResp(rsp *http.Response) (*GetReplaySessionStatu
 			return nil, err
 		}
 		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest externalRef0.Error
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest externalRef0.Error
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseStartReplaySessionResp parses an HTTP response from a StartReplaySessionWithResponse call
-func ParseStartReplaySessionResp(rsp *http.Response) (*StartReplaySessionResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &StartReplaySessionResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
-		var dest StartReplaySessionResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON201 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
 		var dest externalRef0.Error

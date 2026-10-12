@@ -20,6 +20,10 @@ var (
 	// ErrSessionNotFound means requested replay session does not exist.
 	ErrSessionNotFound = errors.New("replay session not found")
 
+	// ErrSessionExists means the requested replay session could not be started
+	// because it's already active.
+	ErrSessionExists = errors.New("replay session already exists")
+
 	// ErrReplayNotDone means the requested operation cannot be performed
 	// because the replay session is not done yet.
 	ErrReplayNotDone = errors.New("replay session is not done")
@@ -56,6 +60,7 @@ func IsReplayError(err error) bool {
 		errors.Is(err, ErrConversationNotFound) ||
 		errors.Is(err, ErrStreamNotFound) ||
 		errors.Is(err, ErrSessionNotFound) ||
+		errors.Is(err, ErrSessionExists) ||
 		errors.Is(err, ErrReplayNotDone) ||
 		errors.Is(err, ErrReplayDone) ||
 		errors.Is(err, ErrReplayStalled) ||
@@ -74,6 +79,8 @@ func convertErrorObject(errobj *commonapi.Error) error {
 	switch errobj.Code {
 	case commonapi.ErrChunkMismatch:
 		return fmt.Errorf("%w: %v", ErrChunkMismatch, errobj.Message)
+	case commonapi.ErrSessionExists:
+		return fmt.Errorf("%w: %v", ErrSessionExists, errobj.Message)
 	case commonapi.ErrSessionNotFound:
 		return fmt.Errorf("%w: %v", ErrSessionNotFound, errobj.Message)
 	case commonapi.ErrConversationNotFound:

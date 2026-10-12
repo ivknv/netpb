@@ -73,6 +73,7 @@ func TestReplayServer(t *testing.T) {
 				config := replayConfig{
 					transport:    &transport,
 					dbDir:        tmpDir,
+					sessionKey:   types.ReplaySessionKey(fmt.Sprintf("test-session-%d", i)),
 					playbook:     test.playbook,
 					agentRoles:   test.agentRoles,
 					playbookName: fmt.Sprintf("test-session-%d.db", i),
@@ -164,12 +165,15 @@ func TestReplayServer(t *testing.T) {
 								agentRoles[j] = types.PeerName(fmt.Sprintf("peer%d", 2*j+1))
 							}
 
+							sessionName := fmt.Sprintf("generated-half-duplex-test-session-%d-%d_%d", i, seed[0], seed[1])
+
 							config := replayConfig{
 								transport:    &transport,
 								dbDir:        tmpDir,
+								sessionKey:   types.ReplaySessionKey(sessionName),
 								playbook:     playbook,
 								agentRoles:   agentRoles,
-								playbookName: fmt.Sprintf("generated-half-duplex-test-session-%d-%d_%d.db", i, seed[0], seed[1]),
+								playbookName: fmt.Sprintf("%s.db", sessionName),
 								queryDelay:   100 * time.Millisecond,
 							}
 
@@ -260,12 +264,15 @@ func TestReplayServer(t *testing.T) {
 								agentRoles = append(agentRoles, types.PeerName(fmt.Sprintf("peer%d/1", i+1)))
 							}
 
+							sessionName := fmt.Sprintf("generated-full-duplex-test-session-%d-%d_%d", i, seed[0], seed[1])
+
 							config := replayConfig{
 								transport:    &transport,
 								dbDir:        tmpDir,
+								sessionKey:   types.ReplaySessionKey(sessionName),
 								playbook:     playbook,
 								agentRoles:   agentRoles,
-								playbookName: fmt.Sprintf("generated-full-duplex-test-session-%d-%d_%d.db", i, seed[0], seed[1]),
+								playbookName: fmt.Sprintf("%s.db", sessionName),
 								queryDelay:   100 * time.Millisecond,
 							}
 
@@ -283,6 +290,7 @@ func TestReplayServer(t *testing.T) {
 type replayConfig struct {
 	transport    *http.Transport
 	dbDir        string
+	sessionKey   types.ReplaySessionKey
 	playbook     []types.Chunk
 	agentRoles   []types.PeerName
 	playbookName string
@@ -303,8 +311,9 @@ func runReplay(config replayConfig, t *testing.T) {
 
 	httpClient := http.Client{Transport: config.transport}
 	replayClient := replay.NewReplayClient("http://localhost", &httpClient)
-	sessionID, err := replayClient.StartSession(
+	err := replayClient.StartSession(
 		context.Background(),
+		config.sessionKey,
 		replay.ReplaySessionConfig{
 			PlaybookName: config.playbookName,
 			StallTimeout: time.Second * 5,
@@ -315,7 +324,7 @@ func runReplay(config replayConfig, t *testing.T) {
 		t.Fatalf("replayClient.StartSession: %v", err)
 	}
 
-	defer func() { _ = replayClient.DeleteSession(context.Background(), sessionID) }()
+	defer func() { _ = replayClient.DeleteSession(context.Background(), config.sessionKey) }()
 
 	setupFunc := func(
 		ctx context.Context,
@@ -335,7 +344,7 @@ func runReplay(config replayConfig, t *testing.T) {
 
 		replayID, err := replayClient.ReplayConversation(
 			ctx,
-			sessionID,
+			config.sessionKey,
 			agentRole,
 			serverRole,
 		)
@@ -374,7 +383,7 @@ func runReplay(config replayConfig, t *testing.T) {
 				if state.writer == nil {
 					state.writer = replayClient.WriteMessage(
 						ctx,
-						sessionID,
+						config.sessionKey,
 						replayID,
 						chunk.Slot,
 						replay.WriteMessageParams{
@@ -405,7 +414,7 @@ func runReplay(config replayConfig, t *testing.T) {
 				if state.reader == nil {
 					state.reader = replayClient.ReadMessage(
 						ctx,
-						sessionID,
+						config.sessionKey,
 						replayID,
 						chunk.Slot,
 						nil,
@@ -473,7 +482,7 @@ func runReplay(config replayConfig, t *testing.T) {
 		t.Fatalf("RunReplayTest: %v", err)
 	}
 
-	err = replayClient.EndSession(context.Background(), sessionID)
+	err = replayClient.EndSession(context.Background(), config.sessionKey)
 	if err != nil {
 		t.Fatalf("replayClient.EndSession: %v", err)
 	}

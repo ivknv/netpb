@@ -20,7 +20,7 @@ import (
 type MessageReplayWriterClient struct {
 	ctx                  context.Context
 	httpClient           *replayapi.ClientWithResponses
-	sessionID            types.ReplaySessionID
+	sessionKey           types.ReplaySessionKey
 	conversationReplayID types.ConversationReplayID
 	slot                 types.Slot
 	queryDelay           *time.Duration
@@ -68,7 +68,7 @@ func (client *MessageReplayWriterClient) Write(buf []byte) (int, error) {
 
 			resp, err := client.httpClient.SendMessageWithBodyWithResponse(
 				client.ctx,
-				commonapi.SessionID(client.sessionID),
+				commonapi.SessionKey(client.sessionKey),
 				replayapi.ConversationReplayID(client.conversationReplayID),
 				commonapi.Slot(client.slot),
 				&replayapi.SendMessageParams{

@@ -95,9 +95,6 @@ type ErrorCode string
 // shared by many hosts/users/agents.
 type PeerName = string
 
-// SessionID Session ID
-type SessionID = int64
-
 // SessionKey Session key, uniquely identifies the session.
 type SessionKey = string
 

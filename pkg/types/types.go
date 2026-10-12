@@ -3,8 +3,8 @@ package types
 // Record session key
 type RecordSessionKey string
 
-// Replay session ID
-type ReplaySessionID int64
+// Replay session key
+type ReplaySessionKey string
 
 // Conversation ID
 type ConversationID int64

@@ -5,13 +5,22 @@ info:
   description: "This service is used for running netpb replay sessions."
   version: "1.0.0"
 paths:
-  /replay/start:
+  /replay/sessions/{session_key}/start:
     post:
       description: Begin a new replay session
       operationId: startReplaySession
       tags:
         - session-control
       parameters:
+        - name: session_key
+          description: |
+            Unique key chosen by the client that identifies the replay session.
+            Sending this request with the same key will start the session once
+            and return error on subsequent attempts.
+          in: path
+          required: true
+          schema:
+            $ref: "../common/common.yaml#/components/schemas/SessionKey"
         - name: playbook_name
           description: Name of the playbook file to replay
           in: query
@@ -54,10 +63,6 @@ paths:
       responses:
         "201":
           description: New replay session has been started
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/StartReplaySessionResponse"
         "400":
           description: Bad request
           content:
@@ -70,8 +75,14 @@ paths:
             application/json:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
+        "409":
+          description: Requested replay session is already active.
+          content:
+            application/json:
+              schema:
+                $ref: "../common/common.yaml#/components/schemas/Error"
 
-  /replay/sessions/{session_id}/end:
+  /replay/sessions/{session_key}/end:
     post:
       description: |
         Attempt to terminate the replay session. Will fail if the session is
@@ -80,12 +91,12 @@ paths:
       tags:
         - session-control
       parameters:
-        - name: session_id
-          description: Session ID that should be terminated
+        - name: session_key
+          description: Key that identifies the session that should be terminated.
           in: path
           required: true
           schema:
-            $ref: "../common/common.yaml#/components/schemas/SessionID"
+            $ref: "../common/common.yaml#/components/schemas/SessionKey"
       responses:
         "204":
           description: Replay session has been terminated
@@ -111,19 +122,19 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
 
-  /replay/sessions/{session_id}:
+  /replay/sessions/{session_key}:
     delete:
       description: Cancel and delete the replay session.
       operationId: deleteReplaySession
       tags:
         - session-control
       parameters:
-        - name: session_id
-          description: Session ID that should be canceled and deleted
+        - name: session_key
+          description: Key that identifies the session that should be canceled and deleted.
           in: path
           required: true
           schema:
-            $ref: "../common/common.yaml#/components/schemas/SessionID"
+            $ref: "../common/common.yaml#/components/schemas/SessionKey"
       responses:
         "204":
           description: Replay session has been successfully canceled and deleted
@@ -140,7 +151,7 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
 
-  /replay/sessions/{session_id}/fail:
+  /replay/sessions/{session_key}/fail:
     post:
       description: |
         Fail the replay session without deleting it. Only the first request can
@@ -150,12 +161,12 @@ paths:
       tags:
         - session-control
       parameters:
-        - name: session_id
-          description: Session ID that should be canceled
+        - name: session_key
+          description: Key that identifies the session that should be canceled.
           in: path
           required: true
           schema:
-            $ref: "../common/common.yaml#/components/schemas/SessionID"
+            $ref: "../common/common.yaml#/components/schemas/SessionKey"
       requestBody:
         description: Plain text explanation for the failure cause.
         required: false
@@ -181,19 +192,19 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
 
-  /replay/sessions/{session_id}/status:
+  /replay/sessions/{session_key}/status:
     get:
       description: Get current status of an active replay session
       operationId: getReplaySessionStatus
       tags:
         - session-control
       parameters:
-        - name: session_id
-          description: Session ID
+        - name: session_key
+          description: Key that identifies the session.
           in: path
           required: true
           schema:
-            $ref: "../common/common.yaml#/components/schemas/SessionID"
+            $ref: "../common/common.yaml#/components/schemas/SessionKey"
       responses:
         "200":
           description: Successfully retrieved replay session's status
@@ -214,19 +225,19 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
 
-  /replay/sessions/{session_id}/replay-conversation:
+  /replay/sessions/{session_key}/replay-conversation:
     post:
       description: Start replaying a conversation within the specified session
       operationId: replayConversation
       tags:
         - replay
       parameters:
-        - name: session_id
-          description: Session ID
+        - name: session_key
+          description: Key that identifies the session.
           in: path
           required: true
           schema:
-            $ref: "../common/common.yaml#/components/schemas/SessionID"
+            $ref: "../common/common.yaml#/components/schemas/SessionKey"
         - name: agent_role
           description: |
             A string that identifies the agent's (the API client) role in the
@@ -272,7 +283,7 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
 
-  /replay/sessions/{session_id}/conversations/{conversation_replay_id}:
+  /replay/sessions/{session_key}/conversations/{conversation_replay_id}:
     delete:
       description: |
         Delete a previously started conversation replay. Deleting a
@@ -282,12 +293,12 @@ paths:
       tags:
         - replay
       parameters:
-        - name: session_id
-          description: Session ID
+        - name: session_key
+          description: Key that identifies the session.
           in: path
           required: true
           schema:
-            $ref: "../common/common.yaml#/components/schemas/SessionID"
+            $ref: "../common/common.yaml#/components/schemas/SessionKey"
         - name: conversation_replay_id
           description: Conversation replay ID that will be deleted
           in: path
@@ -310,7 +321,7 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
 
-  /replay/sessions/{session_id}/conversations/{conversation_replay_id}/streams/{slot}/send:
+  /replay/sessions/{session_key}/conversations/{conversation_replay_id}/streams/{slot}/send:
     post:
       description: |
         Verify an outgoing message and advance the stream: client sends chunks
@@ -319,12 +330,12 @@ paths:
       tags:
         - replay
       parameters:
-        - name: session_id
-          description: Session ID
+        - name: session_key
+          description: Key that identifies the session.
           in: path
           required: true
           schema:
-            $ref: "../common/common.yaml#/components/schemas/SessionID"
+            $ref: "../common/common.yaml#/components/schemas/SessionKey"
         - name: conversation_replay_id
           description: Conversation replay ID
           in: path
@@ -397,7 +408,7 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
 
-  /replay/sessions/{session_id}/conversations/{conversation_replay_id}/streams/{slot}/receive:
+  /replay/sessions/{session_key}/conversations/{conversation_replay_id}/streams/{slot}/receive:
     post:
       description: |
         Read an incoming message: client receives chunks of data and advances
@@ -411,12 +422,12 @@ paths:
       tags:
         - replay
       parameters:
-        - name: session_id
-          description: Session ID
+        - name: session_key
+          description: Key that identifies the session.
           in: path
           required: true
           schema:
-            $ref: "../common/common.yaml#/components/schemas/SessionID"
+            $ref: "../common/common.yaml#/components/schemas/SessionKey"
         - name: conversation_replay_id
           description: Conversation replay ID
           in: path
@@ -481,7 +492,7 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
 
-  /replay/sessions/{session_id}/probe-conversation:
+  /replay/sessions/{session_key}/probe-conversation:
     post:
       description: |
         Attempt to start a new conversation replay and read an incoming
@@ -502,12 +513,12 @@ paths:
       tags:
         - replay
       parameters:
-        - name: session_id
-          description: Session ID
+        - name: session_key
+          description: Key that identifies the session.
           in: path
           required: true
           schema:
-            $ref: "../common/common.yaml#/components/schemas/SessionID"
+            $ref: "../common/common.yaml#/components/schemas/SessionKey"
         - name: slot
           description: Stream's slot number
           in: query
@@ -590,7 +601,7 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
 
-  /replay/sessions/{session_id}/conversations/{conversation_replay_id}/streams/{slot}/reader-status:
+  /replay/sessions/{session_key}/conversations/{conversation_replay_id}/streams/{slot}/reader-status:
     get:
       description: |
         Get stream's current status. This operation is meant primarily for
@@ -599,12 +610,12 @@ paths:
       tags:
         - replay
       parameters:
-        - name: session_id
-          description: Session ID
+        - name: session_key
+          description: Key that identifies the session.
           in: path
           required: true
           schema:
-            $ref: "../common/common.yaml#/components/schemas/SessionID"
+            $ref: "../common/common.yaml#/components/schemas/SessionKey"
         - name: conversation_replay_id
           description: Conversation replay ID
           in: path
@@ -648,14 +659,6 @@ components:
       format: int64
       minimum: 1
       example: 123
-
-    StartReplaySessionResponse:
-      description: Response for the startReplaySession operation
-      type: object
-      required: [session_id]
-      properties:
-        session_id:
-          $ref: "../common/common.yaml#/components/schemas/SessionID"
 
     ReplayConversationResponse:
       description: Response for the replayConversation operation

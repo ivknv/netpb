@@ -24,8 +24,7 @@ import (
 type replayServer struct {
 	playbookDirectoryPath string
 	mutex                 sync.Mutex
-	replaySessions        map[types.ReplaySessionID]*replay.ReplaySession
-	lastSessionID         types.ReplaySessionID
+	replaySessions        map[commonapi.SessionKey]*replay.ReplaySession
 	logger                *slog.Logger
 }
 
@@ -34,7 +33,7 @@ var _ replayapi.StrictServerInterface = (*replayServer)(nil)
 func newReplayServer(playbookDirectoryPath string, logger *slog.Logger) *replayServer {
 	return &replayServer{
 		playbookDirectoryPath: playbookDirectoryPath,
-		replaySessions:        make(map[types.ReplaySessionID]*replay.ReplaySession),
+		replaySessions:        make(map[commonapi.SessionKey]*replay.ReplaySession),
 		logger:                logger,
 	}
 }
@@ -45,9 +44,11 @@ func (s *replayServer) Close() error {
 
 	var firstErr error
 	for sessionID, session := range s.replaySessions {
-		err := session.Close()
-		if firstErr == nil && err != nil {
-			firstErr = err
+		if session != nil {
+			err := session.Close()
+			if firstErr == nil && err != nil {
+				firstErr = err
+			}
 		}
 
 		delete(s.replaySessions, sessionID)
@@ -86,6 +87,25 @@ func (s *replayServer) StartReplaySession(
 	dbPath := path.Join(s.playbookDirectoryPath, req.Params.PlaybookName)
 	dbUri := fmt.Sprintf("file:%s?mode=ro&_pragma=journal_mode(WAL)&_pragma=synchronous(normal)", url.QueryEscape(dbPath))
 
+	if !s.reserveSessionKey(req.SessionKey) {
+		return replayapi.StartReplaySession409JSONResponse{
+			Code:    commonapi.ErrSessionExists,
+			Message: "Replay session already exists",
+		}, nil
+	}
+
+	var session *replay.ReplaySession
+	var success bool
+
+	defer func() {
+		if success { return }
+
+		s.deleteSession(req.SessionKey)
+		if session != nil {
+			_ = session.Close()
+		}
+	}()
+
 	playbook, err := replay.NewSQLiteReplayInput(ctx, dbUri)
 	if errors.Is(err, replay.ErrCannotOpenPlaybook) {
 		return replayapi.StartReplaySession404JSONResponse{
@@ -96,35 +116,34 @@ func (s *replayServer) StartReplaySession(
 		return nil, err
 	}
 
-	sessionID := s.reserveSessionID()
-	session := replay.NewReplaySession(
+	session = replay.NewReplaySession(
 		playbook,
 		replay.ReplaySessionConfig{
 			StallTimeout: stallTimeout,
-			Logger:       s.logger.With("SessionID", sessionID),
+			Logger:       s.logger.With("SessionKey", req.SessionKey),
 			QueryDelay:   queryDelay,
 		},
 	)
 
 	if err := session.Start(ctx, context.Background()); err != nil {
-		_ = session.Close()
 		return nil, err
 	}
 
-	s.addSession(types.ReplaySessionID(sessionID), session)
+	s.setSession(req.SessionKey, session)
+	success = true
 
-	return replayapi.StartReplaySession201JSONResponse{SessionId: int64(sessionID)}, nil
+	return replayapi.StartReplaySession201Response{}, nil
 }
 
 func (s *replayServer) EndReplaySession(
 	ctx context.Context,
 	req replayapi.EndReplaySessionRequestObject,
 ) (replayapi.EndReplaySessionResponseObject, error) {
-	session := s.getSession(types.ReplaySessionID(req.SessionId))
+	session := s.getSession(req.SessionKey)
 	if session == nil {
 		return replayapi.EndReplaySession404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
-			Message: "No active replay session found with the requested ID",
+			Message: "No active replay session found with the requested key",
 		}, nil
 	}
 
@@ -139,7 +158,7 @@ func (s *replayServer) EndReplaySession(
 		return nil, err
 	}
 
-	s.deleteSession(types.ReplaySessionID(req.SessionId))
+	s.deleteSession(req.SessionKey)
 
 	return replayapi.EndReplaySession204Response{}, nil
 }
@@ -148,11 +167,11 @@ func (s *replayServer) DeleteReplaySession(
 	ctx context.Context,
 	req replayapi.DeleteReplaySessionRequestObject,
 ) (replayapi.DeleteReplaySessionResponseObject, error) {
-	session := s.getSession(types.ReplaySessionID(req.SessionId))
+	session := s.getSession(req.SessionKey)
 	if session == nil {
 		return replayapi.DeleteReplaySession404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
-			Message: "No active replay session found with the requested ID",
+			Message: "No active replay session found with the requested key",
 		}, nil
 	}
 
@@ -162,7 +181,7 @@ func (s *replayServer) DeleteReplaySession(
 		return nil, err
 	}
 
-	s.deleteSession(types.ReplaySessionID(req.SessionId))
+	s.deleteSession(req.SessionKey)
 
 	return replayapi.DeleteReplaySession204Response{}, nil
 }
@@ -171,11 +190,11 @@ func (s *replayServer) FailReplaySession(
 	ctx context.Context,
 	req replayapi.FailReplaySessionRequestObject,
 ) (replayapi.FailReplaySessionResponseObject, error) {
-	session := s.getSession(types.ReplaySessionID(req.SessionId))
+	session := s.getSession(req.SessionKey)
 	if session == nil {
 		return replayapi.FailReplaySession404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
-			Message: "No active replay session found with the requested ID",
+			Message: "No active replay session found with the requested key",
 		}, nil
 	}
 
@@ -195,11 +214,11 @@ func (s *replayServer) GetReplaySessionStatus(
 	ctx context.Context,
 	req replayapi.GetReplaySessionStatusRequestObject,
 ) (replayapi.GetReplaySessionStatusResponseObject, error) {
-	session := s.getSession(types.ReplaySessionID(req.SessionId))
+	session := s.getSession(req.SessionKey)
 	if session == nil {
 		return replayapi.GetReplaySessionStatus404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
-			Message: "No active replay session found with the requested ID",
+			Message: "No active replay session found with the requested key",
 		}, nil
 	}
 
@@ -242,11 +261,11 @@ func (s *replayServer) ReplayConversation(
 		return replayapi.ReplayConversation400JSONResponse(*errObj), nil
 	}
 
-	session := s.getSession(types.ReplaySessionID(req.SessionId))
+	session := s.getSession(req.SessionKey)
 	if session == nil {
 		return replayapi.ReplayConversation404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
-			Message: "No active replay session found with the requested ID",
+			Message: "No active replay session found with the requested key",
 		}, nil
 	}
 
@@ -273,11 +292,11 @@ func (s *replayServer) DeleteConversationReplay(
 	ctx context.Context,
 	req replayapi.DeleteConversationReplayRequestObject,
 ) (replayapi.DeleteConversationReplayResponseObject, error) {
-	session := s.getSession(types.ReplaySessionID(req.SessionId))
+	session := s.getSession(req.SessionKey)
 	if session == nil {
 		return replayapi.DeleteConversationReplay404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
-			Message: "No active replay session found with the requested ID",
+			Message: "No active replay session found with the requested key",
 		}, nil
 	}
 
@@ -300,11 +319,11 @@ func (s *replayServer) SendMessage(
 	ctx context.Context,
 	req replayapi.SendMessageRequestObject,
 ) (replayapi.SendMessageResponseObject, error) {
-	session := s.getSession(types.ReplaySessionID(req.SessionId))
+	session := s.getSession(req.SessionKey)
 	if session == nil {
 		return replayapi.SendMessage404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
-			Message: "No active replay session found with the requested ID",
+			Message: "No active replay session found with the requested key",
 		}, nil
 	}
 
@@ -472,11 +491,11 @@ func (s *replayServer) ReceiveMessage(
 	ctx context.Context,
 	req replayapi.ReceiveMessageRequestObject,
 ) (replayapi.ReceiveMessageResponseObject, error) {
-	session := s.getSession(types.ReplaySessionID(req.SessionId))
+	session := s.getSession(req.SessionKey)
 	if session == nil {
 		return replayapi.ReceiveMessage404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
-			Message: "No active replay session found with the requested ID",
+			Message: "No active replay session found with the requested key",
 		}, nil
 	}
 
@@ -641,11 +660,11 @@ func (s *replayServer) ProbeConversation(
 		return replayapi.ProbeConversation400JSONResponse(*errObj), nil
 	}
 
-	session := s.getSession(types.ReplaySessionID(req.SessionId))
+	session := s.getSession(req.SessionKey)
 	if session == nil {
 		return replayapi.ProbeConversation404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
-			Message: "No active replay session found with the requested ID",
+			Message: "No active replay session found with the requested key",
 		}, nil
 	}
 
@@ -699,11 +718,11 @@ func (s *replayServer) GetStreamReaderStatus(
 	ctx context.Context,
 	req replayapi.GetStreamReaderStatusRequestObject,
 ) (replayapi.GetStreamReaderStatusResponseObject, error) {
-	session := s.getSession(types.ReplaySessionID(req.SessionId))
+	session := s.getSession(req.SessionKey)
 	if session == nil {
 		return replayapi.GetStreamReaderStatus404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
-			Message: "No active replay session found with the requested ID",
+			Message: "No active replay session found with the requested key",
 		}, nil
 	}
 
@@ -731,38 +750,41 @@ func (s *replayServer) GetStreamReaderStatus(
 	}, nil
 }
 
-func (s *replayServer) addSession(sessionID types.ReplaySessionID, session *replay.ReplaySession) {
+func (s *replayServer) setSession(key commonapi.SessionKey, session *replay.ReplaySession) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
-	s.replaySessions[sessionID] = session
+	s.replaySessions[key] = session
 }
 
-func (s *replayServer) reserveSessionID() types.ReplaySessionID {
+func (s *replayServer) reserveSessionKey(key commonapi.SessionKey) bool {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
-	s.lastSessionID++
+	if _, ok := s.replaySessions[key]; ok {
+		return false
+	}
 
-	return s.lastSessionID
+	s.replaySessions[key] = nil
+	return true
 }
 
-func (s *replayServer) getSession(sessionID types.ReplaySessionID) *replay.ReplaySession {
+func (s *replayServer) getSession(key commonapi.SessionKey) *replay.ReplaySession {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
-	if session, ok := s.replaySessions[sessionID]; ok {
+	if session, ok := s.replaySessions[key]; ok {
 		return session
 	}
 
 	return nil
 }
 
-func (s *replayServer) deleteSession(sessionID types.ReplaySessionID) {
+func (s *replayServer) deleteSession(key commonapi.SessionKey) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
-	delete(s.replaySessions, sessionID)
+	delete(s.replaySessions, key)
 }
 
 func convertReplayError(err error) commonapi.Error {

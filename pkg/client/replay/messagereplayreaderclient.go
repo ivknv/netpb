@@ -17,7 +17,7 @@ import (
 type MessageReplayReaderClient struct {
 	ctx                  context.Context
 	httpClient           *replayapi.ClientWithResponses
-	sessionID            types.ReplaySessionID
+	sessionKey           types.ReplaySessionKey
 	conversationReplayID types.ConversationReplayID
 	slot                 types.Slot
 	queryDelay           *time.Duration
@@ -52,7 +52,7 @@ func (client *MessageReplayReaderClient) Read(buf []byte) (int, error) {
 
 		resp, err := client.httpClient.ReceiveMessage(
 			client.ctx,
-			commonapi.SessionID(client.sessionID),
+			commonapi.SessionKey(client.sessionKey),
 			replayapi.ConversationReplayID(client.conversationReplayID),
 			commonapi.Slot(client.slot),
 			&replayapi.ReceiveMessageParams{QueryDelayMs: queryDelayMs},
@@ -141,7 +141,7 @@ func (client *MessageReplayReaderClient) CheckEOF() error {
 	if client.recvResult != nil {
 		resp, err := client.httpClient.GetStreamReaderStatusWithResponse(
 			client.ctx,
-			commonapi.SessionID(client.sessionID),
+			commonapi.SessionKey(client.sessionKey),
 			replayapi.ConversationReplayID(client.conversationReplayID),
 			commonapi.Slot(client.slot),
 		)
@@ -218,7 +218,7 @@ func (client *MessageReplayReaderClient) Close() error {
 func (client *MessageReplayReaderClient) getSessionError() error {
 	resp, err := client.httpClient.GetReplaySessionStatusWithResponse(
 		client.ctx,
-		int64(client.sessionID),
+		commonapi.SessionKey(client.sessionKey),
 	)
 	if err != nil {
 		return fmt.Errorf("MessageReplayReaderClient.getSessionError: %w", err)

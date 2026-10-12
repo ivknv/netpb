@@ -82,12 +82,6 @@ type ReplaySessionStatus struct {
 // ReplaySessionStatusStatus Current status
 type ReplaySessionStatusStatus string
 
-// StartReplaySessionResponse Response for the startReplaySession operation
-type StartReplaySessionResponse struct {
-	// SessionId Session ID
-	SessionId externalRef0.SessionID `json:"session_id"`
-}
-
 // ReceiveMessageParams defines parameters for ReceiveMessage.
 type ReceiveMessageParams struct {
 	// QueryDelayMs Database query delay (specified in milliseconds) - duration of time
@@ -175,38 +169,38 @@ type FailReplaySessionTextRequestBody = FailReplaySessionTextBody
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 
-	// (DELETE /replay/sessions/{session_id})
-	DeleteReplaySession(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID)
+	// (DELETE /replay/sessions/{session_key})
+	DeleteReplaySession(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey)
 
-	// (DELETE /replay/sessions/{session_id}/conversations/{conversation_replay_id})
-	DeleteConversationReplay(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID)
+	// (DELETE /replay/sessions/{session_key}/conversations/{conversation_replay_id})
+	DeleteConversationReplay(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey, conversationReplayId ConversationReplayID)
 
-	// (GET /replay/sessions/{session_id}/conversations/{conversation_replay_id}/streams/{slot}/reader-status)
-	GetStreamReaderStatus(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, slot externalRef0.Slot)
+	// (GET /replay/sessions/{session_key}/conversations/{conversation_replay_id}/streams/{slot}/reader-status)
+	GetStreamReaderStatus(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey, conversationReplayId ConversationReplayID, slot externalRef0.Slot)
 
-	// (POST /replay/sessions/{session_id}/conversations/{conversation_replay_id}/streams/{slot}/receive)
-	ReceiveMessage(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, slot externalRef0.Slot, params ReceiveMessageParams)
+	// (POST /replay/sessions/{session_key}/conversations/{conversation_replay_id}/streams/{slot}/receive)
+	ReceiveMessage(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey, conversationReplayId ConversationReplayID, slot externalRef0.Slot, params ReceiveMessageParams)
 
-	// (POST /replay/sessions/{session_id}/conversations/{conversation_replay_id}/streams/{slot}/send)
-	SendMessage(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, slot externalRef0.Slot, params SendMessageParams)
+	// (POST /replay/sessions/{session_key}/conversations/{conversation_replay_id}/streams/{slot}/send)
+	SendMessage(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey, conversationReplayId ConversationReplayID, slot externalRef0.Slot, params SendMessageParams)
 
-	// (POST /replay/sessions/{session_id}/end)
-	EndReplaySession(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID)
+	// (POST /replay/sessions/{session_key}/end)
+	EndReplaySession(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey)
 
-	// (POST /replay/sessions/{session_id}/fail)
-	FailReplaySession(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID)
+	// (POST /replay/sessions/{session_key}/fail)
+	FailReplaySession(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey)
 
-	// (POST /replay/sessions/{session_id}/probe-conversation)
-	ProbeConversation(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, params ProbeConversationParams)
+	// (POST /replay/sessions/{session_key}/probe-conversation)
+	ProbeConversation(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey, params ProbeConversationParams)
 
-	// (POST /replay/sessions/{session_id}/replay-conversation)
-	ReplayConversation(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, params ReplayConversationParams)
+	// (POST /replay/sessions/{session_key}/replay-conversation)
+	ReplayConversation(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey, params ReplayConversationParams)
 
-	// (GET /replay/sessions/{session_id}/status)
-	GetReplaySessionStatus(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID)
+	// (POST /replay/sessions/{session_key}/start)
+	StartReplaySession(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey, params StartReplaySessionParams)
 
-	// (POST /replay/start)
-	StartReplaySession(w http.ResponseWriter, r *http.Request, params StartReplaySessionParams)
+	// (GET /replay/sessions/{session_key}/status)
+	GetReplaySessionStatus(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -224,17 +218,17 @@ func (siw *ServerInterfaceWrapper) DeleteReplaySession(w http.ResponseWriter, r 
 	var err error
 	_ = err
 
-	// ------------- Path parameter "session_id" -------------
-	var sessionId externalRef0.SessionID
+	// ------------- Path parameter "session_key" -------------
+	var sessionKey externalRef0.SessionKey
 
-	err = runtime.BindStyledParameterWithOptions("simple", "session_id", r.PathValue("session_id"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	err = runtime.BindStyledParameterWithOptions("simple", "session_key", r.PathValue("session_key"), &sessionKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
 	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_key", Err: err})
 		return
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.DeleteReplaySession(w, r, sessionId)
+		siw.Handler.DeleteReplaySession(w, r, sessionKey)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -250,12 +244,12 @@ func (siw *ServerInterfaceWrapper) DeleteConversationReplay(w http.ResponseWrite
 	var err error
 	_ = err
 
-	// ------------- Path parameter "session_id" -------------
-	var sessionId externalRef0.SessionID
+	// ------------- Path parameter "session_key" -------------
+	var sessionKey externalRef0.SessionKey
 
-	err = runtime.BindStyledParameterWithOptions("simple", "session_id", r.PathValue("session_id"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	err = runtime.BindStyledParameterWithOptions("simple", "session_key", r.PathValue("session_key"), &sessionKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
 	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_key", Err: err})
 		return
 	}
 
@@ -269,7 +263,7 @@ func (siw *ServerInterfaceWrapper) DeleteConversationReplay(w http.ResponseWrite
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.DeleteConversationReplay(w, r, sessionId, conversationReplayId)
+		siw.Handler.DeleteConversationReplay(w, r, sessionKey, conversationReplayId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -285,12 +279,12 @@ func (siw *ServerInterfaceWrapper) GetStreamReaderStatus(w http.ResponseWriter, 
 	var err error
 	_ = err
 
-	// ------------- Path parameter "session_id" -------------
-	var sessionId externalRef0.SessionID
+	// ------------- Path parameter "session_key" -------------
+	var sessionKey externalRef0.SessionKey
 
-	err = runtime.BindStyledParameterWithOptions("simple", "session_id", r.PathValue("session_id"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	err = runtime.BindStyledParameterWithOptions("simple", "session_key", r.PathValue("session_key"), &sessionKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
 	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_key", Err: err})
 		return
 	}
 
@@ -313,7 +307,7 @@ func (siw *ServerInterfaceWrapper) GetStreamReaderStatus(w http.ResponseWriter, 
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetStreamReaderStatus(w, r, sessionId, conversationReplayId, slot)
+		siw.Handler.GetStreamReaderStatus(w, r, sessionKey, conversationReplayId, slot)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -329,12 +323,12 @@ func (siw *ServerInterfaceWrapper) ReceiveMessage(w http.ResponseWriter, r *http
 	var err error
 	_ = err
 
-	// ------------- Path parameter "session_id" -------------
-	var sessionId externalRef0.SessionID
+	// ------------- Path parameter "session_key" -------------
+	var sessionKey externalRef0.SessionKey
 
-	err = runtime.BindStyledParameterWithOptions("simple", "session_id", r.PathValue("session_id"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	err = runtime.BindStyledParameterWithOptions("simple", "session_key", r.PathValue("session_key"), &sessionKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
 	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_key", Err: err})
 		return
 	}
 
@@ -373,7 +367,7 @@ func (siw *ServerInterfaceWrapper) ReceiveMessage(w http.ResponseWriter, r *http
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ReceiveMessage(w, r, sessionId, conversationReplayId, slot, params)
+		siw.Handler.ReceiveMessage(w, r, sessionKey, conversationReplayId, slot, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -389,12 +383,12 @@ func (siw *ServerInterfaceWrapper) SendMessage(w http.ResponseWriter, r *http.Re
 	var err error
 	_ = err
 
-	// ------------- Path parameter "session_id" -------------
-	var sessionId externalRef0.SessionID
+	// ------------- Path parameter "session_key" -------------
+	var sessionKey externalRef0.SessionKey
 
-	err = runtime.BindStyledParameterWithOptions("simple", "session_id", r.PathValue("session_id"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	err = runtime.BindStyledParameterWithOptions("simple", "session_key", r.PathValue("session_key"), &sessionKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
 	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_key", Err: err})
 		return
 	}
 
@@ -459,7 +453,7 @@ func (siw *ServerInterfaceWrapper) SendMessage(w http.ResponseWriter, r *http.Re
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.SendMessage(w, r, sessionId, conversationReplayId, slot, params)
+		siw.Handler.SendMessage(w, r, sessionKey, conversationReplayId, slot, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -475,17 +469,17 @@ func (siw *ServerInterfaceWrapper) EndReplaySession(w http.ResponseWriter, r *ht
 	var err error
 	_ = err
 
-	// ------------- Path parameter "session_id" -------------
-	var sessionId externalRef0.SessionID
+	// ------------- Path parameter "session_key" -------------
+	var sessionKey externalRef0.SessionKey
 
-	err = runtime.BindStyledParameterWithOptions("simple", "session_id", r.PathValue("session_id"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	err = runtime.BindStyledParameterWithOptions("simple", "session_key", r.PathValue("session_key"), &sessionKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
 	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_key", Err: err})
 		return
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.EndReplaySession(w, r, sessionId)
+		siw.Handler.EndReplaySession(w, r, sessionKey)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -501,17 +495,17 @@ func (siw *ServerInterfaceWrapper) FailReplaySession(w http.ResponseWriter, r *h
 	var err error
 	_ = err
 
-	// ------------- Path parameter "session_id" -------------
-	var sessionId externalRef0.SessionID
+	// ------------- Path parameter "session_key" -------------
+	var sessionKey externalRef0.SessionKey
 
-	err = runtime.BindStyledParameterWithOptions("simple", "session_id", r.PathValue("session_id"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	err = runtime.BindStyledParameterWithOptions("simple", "session_key", r.PathValue("session_key"), &sessionKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
 	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_key", Err: err})
 		return
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.FailReplaySession(w, r, sessionId)
+		siw.Handler.FailReplaySession(w, r, sessionKey)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -527,12 +521,12 @@ func (siw *ServerInterfaceWrapper) ProbeConversation(w http.ResponseWriter, r *h
 	var err error
 	_ = err
 
-	// ------------- Path parameter "session_id" -------------
-	var sessionId externalRef0.SessionID
+	// ------------- Path parameter "session_key" -------------
+	var sessionKey externalRef0.SessionKey
 
-	err = runtime.BindStyledParameterWithOptions("simple", "session_id", r.PathValue("session_id"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	err = runtime.BindStyledParameterWithOptions("simple", "session_key", r.PathValue("session_key"), &sessionKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
 	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_key", Err: err})
 		return
 	}
 
@@ -592,7 +586,7 @@ func (siw *ServerInterfaceWrapper) ProbeConversation(w http.ResponseWriter, r *h
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ProbeConversation(w, r, sessionId, params)
+		siw.Handler.ProbeConversation(w, r, sessionKey, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -608,12 +602,12 @@ func (siw *ServerInterfaceWrapper) ReplayConversation(w http.ResponseWriter, r *
 	var err error
 	_ = err
 
-	// ------------- Path parameter "session_id" -------------
-	var sessionId externalRef0.SessionID
+	// ------------- Path parameter "session_key" -------------
+	var sessionKey externalRef0.SessionKey
 
-	err = runtime.BindStyledParameterWithOptions("simple", "session_id", r.PathValue("session_id"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	err = runtime.BindStyledParameterWithOptions("simple", "session_key", r.PathValue("session_key"), &sessionKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
 	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_key", Err: err})
 		return
 	}
 
@@ -647,33 +641,7 @@ func (siw *ServerInterfaceWrapper) ReplayConversation(w http.ResponseWriter, r *
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ReplayConversation(w, r, sessionId, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// GetReplaySessionStatus operation middleware
-func (siw *ServerInterfaceWrapper) GetReplaySessionStatus(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "session_id" -------------
-	var sessionId externalRef0.SessionID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "session_id", r.PathValue("session_id"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetReplaySessionStatus(w, r, sessionId)
+		siw.Handler.ReplayConversation(w, r, sessionKey, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -688,6 +656,15 @@ func (siw *ServerInterfaceWrapper) StartReplaySession(w http.ResponseWriter, r *
 
 	var err error
 	_ = err
+
+	// ------------- Path parameter "session_key" -------------
+	var sessionKey externalRef0.SessionKey
+
+	err = runtime.BindStyledParameterWithOptions("simple", "session_key", r.PathValue("session_key"), &sessionKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_key", Err: err})
+		return
+	}
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params StartReplaySessionParams
@@ -732,7 +709,33 @@ func (siw *ServerInterfaceWrapper) StartReplaySession(w http.ResponseWriter, r *
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.StartReplaySession(w, r, params)
+		siw.Handler.StartReplaySession(w, r, sessionKey, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetReplaySessionStatus operation middleware
+func (siw *ServerInterfaceWrapper) GetReplaySessionStatus(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "session_key" -------------
+	var sessionKey externalRef0.SessionKey
+
+	err = runtime.BindStyledParameterWithOptions("simple", "session_key", r.PathValue("session_key"), &sessionKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetReplaySessionStatus(w, r, sessionKey)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -862,23 +865,23 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 		ErrorHandlerFunc:   options.ErrorHandlerFunc,
 	}
 
-	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/replay/sessions/{session_id}", wrapper.DeleteReplaySession)
-	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/replay/sessions/{session_id}/conversations/{conversation_replay_id}", wrapper.DeleteConversationReplay)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/replay/sessions/{session_id}/conversations/{conversation_replay_id}/streams/{slot}/reader-status", wrapper.GetStreamReaderStatus)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/replay/sessions/{session_id}/conversations/{conversation_replay_id}/streams/{slot}/receive", wrapper.ReceiveMessage)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/replay/sessions/{session_id}/conversations/{conversation_replay_id}/streams/{slot}/send", wrapper.SendMessage)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/replay/sessions/{session_id}/end", wrapper.EndReplaySession)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/replay/sessions/{session_id}/fail", wrapper.FailReplaySession)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/replay/sessions/{session_id}/probe-conversation", wrapper.ProbeConversation)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/replay/sessions/{session_id}/replay-conversation", wrapper.ReplayConversation)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/replay/sessions/{session_id}/status", wrapper.GetReplaySessionStatus)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/replay/start", wrapper.StartReplaySession)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/replay/sessions/{session_key}", wrapper.DeleteReplaySession)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/replay/sessions/{session_key}/conversations/{conversation_replay_id}", wrapper.DeleteConversationReplay)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/replay/sessions/{session_key}/conversations/{conversation_replay_id}/streams/{slot}/reader-status", wrapper.GetStreamReaderStatus)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/replay/sessions/{session_key}/conversations/{conversation_replay_id}/streams/{slot}/receive", wrapper.ReceiveMessage)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/replay/sessions/{session_key}/conversations/{conversation_replay_id}/streams/{slot}/send", wrapper.SendMessage)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/replay/sessions/{session_key}/end", wrapper.EndReplaySession)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/replay/sessions/{session_key}/fail", wrapper.FailReplaySession)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/replay/sessions/{session_key}/probe-conversation", wrapper.ProbeConversation)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/replay/sessions/{session_key}/replay-conversation", wrapper.ReplayConversation)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/replay/sessions/{session_key}/start", wrapper.StartReplaySession)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/replay/sessions/{session_key}/status", wrapper.GetReplaySessionStatus)
 
 	return m
 }
 
 type DeleteReplaySessionRequestObject struct {
-	SessionId externalRef0.SessionID `json:"session_id"`
+	SessionKey externalRef0.SessionKey `json:"session_key"`
 }
 
 type DeleteReplaySessionResponseObject interface {
@@ -922,8 +925,8 @@ func (response DeleteReplaySession404JSONResponse) VisitDeleteReplaySessionRespo
 }
 
 type DeleteConversationReplayRequestObject struct {
-	SessionId            externalRef0.SessionID `json:"session_id"`
-	ConversationReplayId ConversationReplayID   `json:"conversation_replay_id"`
+	SessionKey           externalRef0.SessionKey `json:"session_key"`
+	ConversationReplayId ConversationReplayID    `json:"conversation_replay_id"`
 }
 
 type DeleteConversationReplayResponseObject interface {
@@ -967,9 +970,9 @@ func (response DeleteConversationReplay404JSONResponse) VisitDeleteConversationR
 }
 
 type GetStreamReaderStatusRequestObject struct {
-	SessionId            externalRef0.SessionID `json:"session_id"`
-	ConversationReplayId ConversationReplayID   `json:"conversation_replay_id"`
-	Slot                 externalRef0.Slot      `json:"slot"`
+	SessionKey           externalRef0.SessionKey `json:"session_key"`
+	ConversationReplayId ConversationReplayID    `json:"conversation_replay_id"`
+	Slot                 externalRef0.Slot       `json:"slot"`
 }
 
 type GetStreamReaderStatusResponseObject interface {
@@ -1019,9 +1022,9 @@ func (response GetStreamReaderStatus404JSONResponse) VisitGetStreamReaderStatusR
 }
 
 type ReceiveMessageRequestObject struct {
-	SessionId            externalRef0.SessionID `json:"session_id"`
-	ConversationReplayId ConversationReplayID   `json:"conversation_replay_id"`
-	Slot                 externalRef0.Slot      `json:"slot"`
+	SessionKey           externalRef0.SessionKey `json:"session_key"`
+	ConversationReplayId ConversationReplayID    `json:"conversation_replay_id"`
+	Slot                 externalRef0.Slot       `json:"slot"`
 	Params               ReceiveMessageParams
 }
 
@@ -1100,9 +1103,9 @@ func (response ReceiveMessage409JSONResponse) VisitReceiveMessageResponse(w http
 }
 
 type SendMessageRequestObject struct {
-	SessionId            externalRef0.SessionID `json:"session_id"`
-	ConversationReplayId ConversationReplayID   `json:"conversation_replay_id"`
-	Slot                 externalRef0.Slot      `json:"slot"`
+	SessionKey           externalRef0.SessionKey `json:"session_key"`
+	ConversationReplayId ConversationReplayID    `json:"conversation_replay_id"`
+	Slot                 externalRef0.Slot       `json:"slot"`
 	Params               SendMessageParams
 	Body                 io.Reader
 }
@@ -1162,7 +1165,7 @@ func (response SendMessage409JSONResponse) VisitSendMessageResponse(w http.Respo
 }
 
 type EndReplaySessionRequestObject struct {
-	SessionId externalRef0.SessionID `json:"session_id"`
+	SessionKey externalRef0.SessionKey `json:"session_key"`
 }
 
 type EndReplaySessionResponseObject interface {
@@ -1220,8 +1223,8 @@ func (response EndReplaySession409JSONResponse) VisitEndReplaySessionResponse(w 
 }
 
 type FailReplaySessionRequestObject struct {
-	SessionId externalRef0.SessionID `json:"session_id"`
-	Body      *FailReplaySessionTextRequestBody
+	SessionKey externalRef0.SessionKey `json:"session_key"`
+	Body       *FailReplaySessionTextRequestBody
 }
 
 type FailReplaySessionResponseObject interface {
@@ -1265,8 +1268,8 @@ func (response FailReplaySession404JSONResponse) VisitFailReplaySessionResponse(
 }
 
 type ProbeConversationRequestObject struct {
-	SessionId externalRef0.SessionID `json:"session_id"`
-	Params    ProbeConversationParams
+	SessionKey externalRef0.SessionKey `json:"session_key"`
+	Params     ProbeConversationParams
 }
 
 type ProbeConversationResponseObject interface {
@@ -1354,8 +1357,8 @@ func (response ProbeConversation409JSONResponse) VisitProbeConversationResponse(
 }
 
 type ReplayConversationRequestObject struct {
-	SessionId externalRef0.SessionID `json:"session_id"`
-	Params    ReplayConversationParams
+	SessionKey externalRef0.SessionKey `json:"session_key"`
+	Params     ReplayConversationParams
 }
 
 type ReplayConversationResponseObject interface {
@@ -1418,8 +1421,67 @@ func (response ReplayConversation409JSONResponse) VisitReplayConversationRespons
 	return err
 }
 
+type StartReplaySessionRequestObject struct {
+	SessionKey externalRef0.SessionKey `json:"session_key"`
+	Params     StartReplaySessionParams
+}
+
+type StartReplaySessionResponseObject interface {
+	VisitStartReplaySessionResponse(w http.ResponseWriter) error
+}
+
+type StartReplaySession201Response struct {
+}
+
+func (response StartReplaySession201Response) VisitStartReplaySessionResponse(w http.ResponseWriter) error {
+	w.WriteHeader(201)
+	return nil
+}
+
+type StartReplaySession400JSONResponse externalRef0.Error
+
+func (response StartReplaySession400JSONResponse) VisitStartReplaySessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartReplaySession404JSONResponse externalRef0.Error
+
+func (response StartReplaySession404JSONResponse) VisitStartReplaySessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartReplaySession409JSONResponse externalRef0.Error
+
+func (response StartReplaySession409JSONResponse) VisitStartReplaySessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetReplaySessionStatusRequestObject struct {
-	SessionId externalRef0.SessionID `json:"session_id"`
+	SessionKey externalRef0.SessionKey `json:"session_key"`
 }
 
 type GetReplaySessionStatusResponseObject interface {
@@ -1468,91 +1530,41 @@ func (response GetReplaySessionStatus404JSONResponse) VisitGetReplaySessionStatu
 	return err
 }
 
-type StartReplaySessionRequestObject struct {
-	Params StartReplaySessionParams
-}
-
-type StartReplaySessionResponseObject interface {
-	VisitStartReplaySessionResponse(w http.ResponseWriter) error
-}
-
-type StartReplaySession201JSONResponse StartReplaySessionResponse
-
-func (response StartReplaySession201JSONResponse) VisitStartReplaySessionResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(201)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type StartReplaySession400JSONResponse externalRef0.Error
-
-func (response StartReplaySession400JSONResponse) VisitStartReplaySessionResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type StartReplaySession404JSONResponse externalRef0.Error
-
-func (response StartReplaySession404JSONResponse) VisitStartReplaySessionResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 
-	// (DELETE /replay/sessions/{session_id})
+	// (DELETE /replay/sessions/{session_key})
 	DeleteReplaySession(ctx context.Context, request DeleteReplaySessionRequestObject) (DeleteReplaySessionResponseObject, error)
 
-	// (DELETE /replay/sessions/{session_id}/conversations/{conversation_replay_id})
+	// (DELETE /replay/sessions/{session_key}/conversations/{conversation_replay_id})
 	DeleteConversationReplay(ctx context.Context, request DeleteConversationReplayRequestObject) (DeleteConversationReplayResponseObject, error)
 
-	// (GET /replay/sessions/{session_id}/conversations/{conversation_replay_id}/streams/{slot}/reader-status)
+	// (GET /replay/sessions/{session_key}/conversations/{conversation_replay_id}/streams/{slot}/reader-status)
 	GetStreamReaderStatus(ctx context.Context, request GetStreamReaderStatusRequestObject) (GetStreamReaderStatusResponseObject, error)
 
-	// (POST /replay/sessions/{session_id}/conversations/{conversation_replay_id}/streams/{slot}/receive)
+	// (POST /replay/sessions/{session_key}/conversations/{conversation_replay_id}/streams/{slot}/receive)
 	ReceiveMessage(ctx context.Context, request ReceiveMessageRequestObject) (ReceiveMessageResponseObject, error)
 
-	// (POST /replay/sessions/{session_id}/conversations/{conversation_replay_id}/streams/{slot}/send)
+	// (POST /replay/sessions/{session_key}/conversations/{conversation_replay_id}/streams/{slot}/send)
 	SendMessage(ctx context.Context, request SendMessageRequestObject) (SendMessageResponseObject, error)
 
-	// (POST /replay/sessions/{session_id}/end)
+	// (POST /replay/sessions/{session_key}/end)
 	EndReplaySession(ctx context.Context, request EndReplaySessionRequestObject) (EndReplaySessionResponseObject, error)
 
-	// (POST /replay/sessions/{session_id}/fail)
+	// (POST /replay/sessions/{session_key}/fail)
 	FailReplaySession(ctx context.Context, request FailReplaySessionRequestObject) (FailReplaySessionResponseObject, error)
 
-	// (POST /replay/sessions/{session_id}/probe-conversation)
+	// (POST /replay/sessions/{session_key}/probe-conversation)
 	ProbeConversation(ctx context.Context, request ProbeConversationRequestObject) (ProbeConversationResponseObject, error)
 
-	// (POST /replay/sessions/{session_id}/replay-conversation)
+	// (POST /replay/sessions/{session_key}/replay-conversation)
 	ReplayConversation(ctx context.Context, request ReplayConversationRequestObject) (ReplayConversationResponseObject, error)
 
-	// (GET /replay/sessions/{session_id}/status)
-	GetReplaySessionStatus(ctx context.Context, request GetReplaySessionStatusRequestObject) (GetReplaySessionStatusResponseObject, error)
-
-	// (POST /replay/start)
+	// (POST /replay/sessions/{session_key}/start)
 	StartReplaySession(ctx context.Context, request StartReplaySessionRequestObject) (StartReplaySessionResponseObject, error)
+
+	// (GET /replay/sessions/{session_key}/status)
+	GetReplaySessionStatus(ctx context.Context, request GetReplaySessionStatusRequestObject) (GetReplaySessionStatusResponseObject, error)
 }
 
 type StrictHandlerFunc func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error)
@@ -1585,10 +1597,10 @@ type strictHandler struct {
 }
 
 // DeleteReplaySession operation middleware
-func (sh *strictHandler) DeleteReplaySession(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID) {
+func (sh *strictHandler) DeleteReplaySession(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey) {
 	var request DeleteReplaySessionRequestObject
 
-	request.SessionId = sessionId
+	request.SessionKey = sessionKey
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.DeleteReplaySession(ctx, request.(DeleteReplaySessionRequestObject))
@@ -1611,10 +1623,10 @@ func (sh *strictHandler) DeleteReplaySession(w http.ResponseWriter, r *http.Requ
 }
 
 // DeleteConversationReplay operation middleware
-func (sh *strictHandler) DeleteConversationReplay(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID) {
+func (sh *strictHandler) DeleteConversationReplay(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey, conversationReplayId ConversationReplayID) {
 	var request DeleteConversationReplayRequestObject
 
-	request.SessionId = sessionId
+	request.SessionKey = sessionKey
 	request.ConversationReplayId = conversationReplayId
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
@@ -1638,10 +1650,10 @@ func (sh *strictHandler) DeleteConversationReplay(w http.ResponseWriter, r *http
 }
 
 // GetStreamReaderStatus operation middleware
-func (sh *strictHandler) GetStreamReaderStatus(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, slot externalRef0.Slot) {
+func (sh *strictHandler) GetStreamReaderStatus(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey, conversationReplayId ConversationReplayID, slot externalRef0.Slot) {
 	var request GetStreamReaderStatusRequestObject
 
-	request.SessionId = sessionId
+	request.SessionKey = sessionKey
 	request.ConversationReplayId = conversationReplayId
 	request.Slot = slot
 
@@ -1666,10 +1678,10 @@ func (sh *strictHandler) GetStreamReaderStatus(w http.ResponseWriter, r *http.Re
 }
 
 // ReceiveMessage operation middleware
-func (sh *strictHandler) ReceiveMessage(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, slot externalRef0.Slot, params ReceiveMessageParams) {
+func (sh *strictHandler) ReceiveMessage(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey, conversationReplayId ConversationReplayID, slot externalRef0.Slot, params ReceiveMessageParams) {
 	var request ReceiveMessageRequestObject
 
-	request.SessionId = sessionId
+	request.SessionKey = sessionKey
 	request.ConversationReplayId = conversationReplayId
 	request.Slot = slot
 	request.Params = params
@@ -1695,10 +1707,10 @@ func (sh *strictHandler) ReceiveMessage(w http.ResponseWriter, r *http.Request, 
 }
 
 // SendMessage operation middleware
-func (sh *strictHandler) SendMessage(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, conversationReplayId ConversationReplayID, slot externalRef0.Slot, params SendMessageParams) {
+func (sh *strictHandler) SendMessage(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey, conversationReplayId ConversationReplayID, slot externalRef0.Slot, params SendMessageParams) {
 	var request SendMessageRequestObject
 
-	request.SessionId = sessionId
+	request.SessionKey = sessionKey
 	request.ConversationReplayId = conversationReplayId
 	request.Slot = slot
 	request.Params = params
@@ -1726,10 +1738,10 @@ func (sh *strictHandler) SendMessage(w http.ResponseWriter, r *http.Request, ses
 }
 
 // EndReplaySession operation middleware
-func (sh *strictHandler) EndReplaySession(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID) {
+func (sh *strictHandler) EndReplaySession(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey) {
 	var request EndReplaySessionRequestObject
 
-	request.SessionId = sessionId
+	request.SessionKey = sessionKey
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.EndReplaySession(ctx, request.(EndReplaySessionRequestObject))
@@ -1752,10 +1764,10 @@ func (sh *strictHandler) EndReplaySession(w http.ResponseWriter, r *http.Request
 }
 
 // FailReplaySession operation middleware
-func (sh *strictHandler) FailReplaySession(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID) {
+func (sh *strictHandler) FailReplaySession(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey) {
 	var request FailReplaySessionRequestObject
 
-	request.SessionId = sessionId
+	request.SessionKey = sessionKey
 
 	data, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -1788,10 +1800,10 @@ func (sh *strictHandler) FailReplaySession(w http.ResponseWriter, r *http.Reques
 }
 
 // ProbeConversation operation middleware
-func (sh *strictHandler) ProbeConversation(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, params ProbeConversationParams) {
+func (sh *strictHandler) ProbeConversation(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey, params ProbeConversationParams) {
 	var request ProbeConversationRequestObject
 
-	request.SessionId = sessionId
+	request.SessionKey = sessionKey
 	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
@@ -1815,10 +1827,10 @@ func (sh *strictHandler) ProbeConversation(w http.ResponseWriter, r *http.Reques
 }
 
 // ReplayConversation operation middleware
-func (sh *strictHandler) ReplayConversation(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID, params ReplayConversationParams) {
+func (sh *strictHandler) ReplayConversation(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey, params ReplayConversationParams) {
 	var request ReplayConversationRequestObject
 
-	request.SessionId = sessionId
+	request.SessionKey = sessionKey
 	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
@@ -1841,36 +1853,11 @@ func (sh *strictHandler) ReplayConversation(w http.ResponseWriter, r *http.Reque
 	}
 }
 
-// GetReplaySessionStatus operation middleware
-func (sh *strictHandler) GetReplaySessionStatus(w http.ResponseWriter, r *http.Request, sessionId externalRef0.SessionID) {
-	var request GetReplaySessionStatusRequestObject
-
-	request.SessionId = sessionId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.GetReplaySessionStatus(ctx, request.(GetReplaySessionStatusRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetReplaySessionStatus")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetReplaySessionStatusResponseObject); ok {
-		if err := validResponse.VisitGetReplaySessionStatusResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
 // StartReplaySession operation middleware
-func (sh *strictHandler) StartReplaySession(w http.ResponseWriter, r *http.Request, params StartReplaySessionParams) {
+func (sh *strictHandler) StartReplaySession(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey, params StartReplaySessionParams) {
 	var request StartReplaySessionRequestObject
 
+	request.SessionKey = sessionKey
 	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
@@ -1886,6 +1873,32 @@ func (sh *strictHandler) StartReplaySession(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(StartReplaySessionResponseObject); ok {
 		if err := validResponse.VisitStartReplaySessionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetReplaySessionStatus operation middleware
+func (sh *strictHandler) GetReplaySessionStatus(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey) {
+	var request GetReplaySessionStatusRequestObject
+
+	request.SessionKey = sessionKey
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetReplaySessionStatus(ctx, request.(GetReplaySessionStatusRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetReplaySessionStatus")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetReplaySessionStatusResponseObject); ok {
+		if err := validResponse.VisitGetReplaySessionStatusResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

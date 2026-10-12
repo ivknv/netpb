@@ -56,15 +56,18 @@ func NewReplayClient(baseURL string, httpclient *http.Client) *ReplayClient {
 // StartSession starts the replay session with parameters specified by the
 // passed config and using the provided context for sending the HTTP request.
 //
+// The session key must uniquely identify the session. If the session with the
+// specified key already exists, the method will fail with [ErrSessionExists].
+//
 // Possible errors:
+//   - [ErrSessionExists] if the session already exists.
 //   - [ErrInvalidPlaybookFilename] if the requested playbook filename is invalid.
 //   - [ErrCannotOpenPlaybook] if the requested playbook cannot be open.
-//
-// On success, returns ID of the started replay session.
 func (client *ReplayClient) StartSession(
 	ctx context.Context,
+	sessionKey types.ReplaySessionKey,
 	config ReplaySessionConfig,
-) (types.ReplaySessionID, error) {
+) error {
 	stallTimeoutMs := config.StallTimeout.Milliseconds()
 	var queryDelayMs *int64
 
@@ -72,23 +75,29 @@ func (client *ReplayClient) StartSession(
 		queryDelayMs = new(config.QueryDelay.Milliseconds())
 	}
 
-	resp, err := client.httpClient.StartReplaySessionWithResponse(ctx, &replayapi.StartReplaySessionParams{
-		PlaybookName:   config.PlaybookName,
-		StallTimeoutMs: &stallTimeoutMs,
-		QueryDelayMs:   queryDelayMs,
-	})
+	resp, err := client.httpClient.StartReplaySessionWithResponse(
+		ctx,
+		commonapi.SessionKey(sessionKey),
+		&replayapi.StartReplaySessionParams{
+			PlaybookName:   config.PlaybookName,
+			StallTimeoutMs: &stallTimeoutMs,
+			QueryDelayMs:   queryDelayMs,
+		},
+	)
 	if err != nil {
-		return 0, fmt.Errorf("ReplayClient.StartSession: %w", err)
+		return fmt.Errorf("ReplayClient.StartSession: %w", err)
 	}
 
-	if resp.JSON201 != nil {
-		return types.ReplaySessionID(resp.JSON201.SessionId), nil
+	if resp.StatusCode() == http.StatusCreated {
+		return nil
 	} else if resp.JSON400 != nil {
-		return 0, convertErrorObject(resp.JSON400)
+		return convertErrorObject(resp.JSON400)
 	} else if resp.JSON404 != nil {
-		return 0, convertErrorObject(resp.JSON404)
+		return convertErrorObject(resp.JSON404)
+	} else if resp.JSON409 != nil {
+		return convertErrorObject(resp.JSON409)
 	} else {
-		return 0, fmt.Errorf(
+		return fmt.Errorf(
 			"ReplayClient.StartSession: %w: got unexpected status code %v",
 			ErrUnknown,
 			resp.StatusCode(),
@@ -103,8 +112,8 @@ func (client *ReplayClient) StartSession(
 // Possible errors:
 //   - [ErrSessionNotFound] if the replay session does not exist.
 //   - [ErrReplayNotDone] if the replay session is not done yet.
-func (client *ReplayClient) EndSession(ctx context.Context, sessionID types.ReplaySessionID) error {
-	resp, err := client.httpClient.EndReplaySessionWithResponse(ctx, int64(sessionID))
+func (client *ReplayClient) EndSession(ctx context.Context, sessionKey types.ReplaySessionKey) error {
+	resp, err := client.httpClient.EndReplaySessionWithResponse(ctx, commonapi.SessionKey(sessionKey))
 	if err != nil {
 		return fmt.Errorf("ReplayClient.EndSession: %w", err)
 	}
@@ -133,8 +142,8 @@ func (client *ReplayClient) EndSession(ctx context.Context, sessionID types.Repl
 //
 // Possible errors:
 //   - [ErrSessionNotFound] if the replay session is not found.
-func (client *ReplayClient) DeleteSession(ctx context.Context, sessionID types.ReplaySessionID) error {
-	resp, err := client.httpClient.DeleteReplaySessionWithResponse(ctx, int64(sessionID))
+func (client *ReplayClient) DeleteSession(ctx context.Context, sessionKey types.ReplaySessionKey) error {
+	resp, err := client.httpClient.DeleteReplaySessionWithResponse(ctx, commonapi.SessionKey(sessionKey))
 	if err != nil {
 		return fmt.Errorf("ReplayClient.DeleteSession: %w", err)
 	}
@@ -160,8 +169,8 @@ func (client *ReplayClient) DeleteSession(ctx context.Context, sessionID types.R
 //
 // Possible errors:
 //   - [ErrSessionNotFound] if the replay session is not found.
-func (client *ReplayClient) FailSession(ctx context.Context, sessionID types.ReplaySessionID, explanation string) error {
-	resp, err := client.httpClient.FailReplaySessionWithTextBodyWithResponse(ctx, int64(sessionID), explanation)
+func (client *ReplayClient) FailSession(ctx context.Context, sessionKey types.ReplaySessionKey, explanation string) error {
+	resp, err := client.httpClient.FailReplaySessionWithTextBodyWithResponse(ctx, commonapi.SessionKey(sessionKey), explanation)
 	if err != nil {
 		return fmt.Errorf("ReplayClient.FailSession: %w", err)
 	}
@@ -196,13 +205,13 @@ func (client *ReplayClient) FailSession(ctx context.Context, sessionID types.Rep
 // Returns the ID of a newly started conversation replay on success.
 func (client *ReplayClient) ReplayConversation(
 	ctx context.Context,
-	sessionID types.ReplaySessionID,
+	sessionKey types.ReplaySessionKey,
 	agentRole types.AgentRole,
 	serverRole types.ServerRole,
 ) (types.ConversationReplayID, error) {
 	resp, err := client.httpClient.ReplayConversationWithResponse(
 		ctx,
-		commonapi.SessionID(sessionID),
+		commonapi.SessionKey(sessionKey),
 		&replayapi.ReplayConversationParams{
 			AgentRole:  commonapi.PeerName(agentRole),
 			ServerRole: commonapi.PeerName(serverRole),
@@ -250,7 +259,7 @@ type WriteMessageParams struct {
 // Provided context will be used by the returned [MessageReplayWriterClient].
 func (client *ReplayClient) WriteMessage(
 	ctx context.Context,
-	sessionID types.ReplaySessionID,
+	sessionKey types.ReplaySessionKey,
 	replayID types.ConversationReplayID,
 	slot types.Slot,
 	params WriteMessageParams,
@@ -258,7 +267,7 @@ func (client *ReplayClient) WriteMessage(
 	return &MessageReplayWriterClient{
 		ctx:                  ctx,
 		httpClient:           client.httpClient,
-		sessionID:            sessionID,
+		sessionKey:           sessionKey,
 		conversationReplayID: replayID,
 		slot:                 slot,
 		queryDelay:           params.QueryDelay,
@@ -275,7 +284,7 @@ func (client *ReplayClient) WriteMessage(
 // Provided context will be used by the returned [MessageReplayReaderClient].
 func (client *ReplayClient) ReadMessage(
 	ctx context.Context,
-	sessionID types.ReplaySessionID,
+	sessionKey types.ReplaySessionKey,
 	replayID types.ConversationReplayID,
 	slot types.Slot,
 	queryDelay *time.Duration,
@@ -283,7 +292,7 @@ func (client *ReplayClient) ReadMessage(
 	return &MessageReplayReaderClient{
 		ctx:                  ctx,
 		httpClient:           client.httpClient,
-		sessionID:            sessionID,
+		sessionKey:           sessionKey,
 		conversationReplayID: replayID,
 		slot:                 slot,
 		queryDelay:           queryDelay,
