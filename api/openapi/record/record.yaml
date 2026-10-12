@@ -91,10 +91,10 @@ paths:
               schema:
                 $ref: "../common/common.yaml#/components/schemas/Error"
 
-  /record/sessions/{session_key}/cancel:
-    post:
-      description: Cancel the recording session
-      operationId: cancelRecordSession
+  /record/sessions/{session_key}:
+    delete:
+      description: Cancel and delete the recording session
+      operationId: deleteRecordSession
       tags:
         - session-control
       parameters:

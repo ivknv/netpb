@@ -126,8 +126,8 @@ func WithRequestEditorFn(fn RequestEditorFn) ClientOption {
 
 // The interface specification for the client above.
 type ClientInterface interface {
-	// CancelRecordSession request
-	CancelRecordSession(ctx context.Context, sessionKey externalRef0.SessionKey, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// DeleteRecordSession request
+	DeleteRecordSession(ctx context.Context, sessionKey externalRef0.SessionKey, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DiscardRecordedConversation request
 	DiscardRecordedConversation(ctx context.Context, sessionKey externalRef0.SessionKey, conversationId externalRef0.ConversationID, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -145,8 +145,8 @@ type ClientInterface interface {
 	StartConversation(ctx context.Context, sessionKey externalRef0.SessionKey, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
-func (c *Client) CancelRecordSession(ctx context.Context, sessionKey externalRef0.SessionKey, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewCancelRecordSessionRequest(c.Server, sessionKey)
+func (c *Client) DeleteRecordSession(ctx context.Context, sessionKey externalRef0.SessionKey, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteRecordSessionRequest(c.Server, sessionKey)
 	if err != nil {
 		return nil, err
 	}
@@ -217,8 +217,8 @@ func (c *Client) StartConversation(ctx context.Context, sessionKey externalRef0.
 	return c.Client.Do(req)
 }
 
-// NewCancelRecordSessionRequest generates requests for CancelRecordSession
-func NewCancelRecordSessionRequest(server string, sessionKey externalRef0.SessionKey) (*http.Request, error) {
+// NewDeleteRecordSessionRequest generates requests for DeleteRecordSession
+func NewDeleteRecordSessionRequest(server string, sessionKey externalRef0.SessionKey) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -233,7 +233,7 @@ func NewCancelRecordSessionRequest(server string, sessionKey externalRef0.Sessio
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/record/sessions/%s/cancel", pathParam0)
+	operationPath := fmt.Sprintf("/record/sessions/%s", pathParam0)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -243,7 +243,7 @@ func NewCancelRecordSessionRequest(server string, sessionKey externalRef0.Sessio
 		return nil, err
 	}
 
-	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -577,8 +577,8 @@ func WithBaseURL(baseURL string) ClientOption {
 
 // ClientWithResponsesInterface is the interface specification for the client with responses above.
 type ClientWithResponsesInterface interface {
-	// CancelRecordSessionWithResponse request
-	CancelRecordSessionWithResponse(ctx context.Context, sessionKey externalRef0.SessionKey, reqEditors ...RequestEditorFn) (*CancelRecordSessionResp, error)
+	// DeleteRecordSessionWithResponse request
+	DeleteRecordSessionWithResponse(ctx context.Context, sessionKey externalRef0.SessionKey, reqEditors ...RequestEditorFn) (*DeleteRecordSessionResp, error)
 
 	// DiscardRecordedConversationWithResponse request
 	DiscardRecordedConversationWithResponse(ctx context.Context, sessionKey externalRef0.SessionKey, conversationId externalRef0.ConversationID, reqEditors ...RequestEditorFn) (*DiscardRecordedConversationResp, error)
@@ -596,7 +596,7 @@ type ClientWithResponsesInterface interface {
 	StartConversationWithResponse(ctx context.Context, sessionKey externalRef0.SessionKey, reqEditors ...RequestEditorFn) (*StartConversationResp, error)
 }
 
-type CancelRecordSessionResp struct {
+type DeleteRecordSessionResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON400      *externalRef0.Error
@@ -604,7 +604,7 @@ type CancelRecordSessionResp struct {
 }
 
 // Status returns HTTPResponse.Status
-func (r CancelRecordSessionResp) Status() string {
+func (r DeleteRecordSessionResp) Status() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Status
 	}
@@ -612,7 +612,7 @@ func (r CancelRecordSessionResp) Status() string {
 }
 
 // StatusCode returns HTTPResponse.StatusCode
-func (r CancelRecordSessionResp) StatusCode() int {
+func (r DeleteRecordSessionResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -620,7 +620,7 @@ func (r CancelRecordSessionResp) StatusCode() int {
 }
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r CancelRecordSessionResp) ContentType() string {
+func (r DeleteRecordSessionResp) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -787,13 +787,13 @@ func (r StartConversationResp) ContentType() string {
 	return ""
 }
 
-// CancelRecordSessionWithResponse request returning *CancelRecordSessionResp
-func (c *ClientWithResponses) CancelRecordSessionWithResponse(ctx context.Context, sessionKey externalRef0.SessionKey, reqEditors ...RequestEditorFn) (*CancelRecordSessionResp, error) {
-	rsp, err := c.CancelRecordSession(ctx, sessionKey, reqEditors...)
+// DeleteRecordSessionWithResponse request returning *DeleteRecordSessionResp
+func (c *ClientWithResponses) DeleteRecordSessionWithResponse(ctx context.Context, sessionKey externalRef0.SessionKey, reqEditors ...RequestEditorFn) (*DeleteRecordSessionResp, error) {
+	rsp, err := c.DeleteRecordSession(ctx, sessionKey, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
-	return ParseCancelRecordSessionResp(rsp)
+	return ParseDeleteRecordSessionResp(rsp)
 }
 
 // DiscardRecordedConversationWithResponse request returning *DiscardRecordedConversationResp
@@ -841,15 +841,15 @@ func (c *ClientWithResponses) StartConversationWithResponse(ctx context.Context,
 	return ParseStartConversationResp(rsp)
 }
 
-// ParseCancelRecordSessionResp parses an HTTP response from a CancelRecordSessionWithResponse call
-func ParseCancelRecordSessionResp(rsp *http.Response) (*CancelRecordSessionResp, error) {
+// ParseDeleteRecordSessionResp parses an HTTP response from a DeleteRecordSessionWithResponse call
+func ParseDeleteRecordSessionResp(rsp *http.Response) (*DeleteRecordSessionResp, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
 	defer func() { _ = rsp.Body.Close() }()
 	if err != nil {
 		return nil, err
 	}
 
-	response := &CancelRecordSessionResp{
+	response := &DeleteRecordSessionResp{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}

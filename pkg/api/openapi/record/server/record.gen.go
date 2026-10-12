@@ -58,8 +58,8 @@ type StartRecordSessionParams struct {
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 
-	// (POST /record/sessions/{session_key}/cancel)
-	CancelRecordSession(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey)
+	// (DELETE /record/sessions/{session_key})
+	DeleteRecordSession(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey)
 
 	// (DELETE /record/sessions/{session_key}/conversations/{conversation_id})
 	DiscardRecordedConversation(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey, conversationId externalRef0.ConversationID)
@@ -94,8 +94,8 @@ type ServerInterfaceWrapper struct {
 
 type MiddlewareFunc func(http.Handler) http.Handler
 
-// CancelRecordSession operation middleware
-func (siw *ServerInterfaceWrapper) CancelRecordSession(w http.ResponseWriter, r *http.Request) {
+// DeleteRecordSession operation middleware
+func (siw *ServerInterfaceWrapper) DeleteRecordSession(w http.ResponseWriter, r *http.Request) {
 
 	var err error
 	_ = err
@@ -110,7 +110,7 @@ func (siw *ServerInterfaceWrapper) CancelRecordSession(w http.ResponseWriter, r 
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CancelRecordSession(w, r, sessionKey)
+		siw.Handler.DeleteRecordSession(w, r, sessionKey)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -481,7 +481,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 		ErrorHandlerFunc:   options.ErrorHandlerFunc,
 	}
 
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/record/sessions/{session_key}/cancel", wrapper.CancelRecordSession)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/record/sessions/{session_key}", wrapper.DeleteRecordSession)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/record/sessions/{session_key}/conversations/{conversation_id}", wrapper.DiscardRecordedConversation)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/record/sessions/{session_key}/conversations/{conversation_id}/streams/{slot}/record-message", wrapper.RecordMessage)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/record/sessions/{session_key}/save", wrapper.SavePlaybook)
@@ -491,25 +491,25 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	return m
 }
 
-type CancelRecordSessionRequestObject struct {
+type DeleteRecordSessionRequestObject struct {
 	SessionKey externalRef0.SessionKey `json:"session_key"`
 }
 
-type CancelRecordSessionResponseObject interface {
-	VisitCancelRecordSessionResponse(w http.ResponseWriter) error
+type DeleteRecordSessionResponseObject interface {
+	VisitDeleteRecordSessionResponse(w http.ResponseWriter) error
 }
 
-type CancelRecordSession204Response struct {
+type DeleteRecordSession204Response struct {
 }
 
-func (response CancelRecordSession204Response) VisitCancelRecordSessionResponse(w http.ResponseWriter) error {
+func (response DeleteRecordSession204Response) VisitDeleteRecordSessionResponse(w http.ResponseWriter) error {
 	w.WriteHeader(204)
 	return nil
 }
 
-type CancelRecordSession400JSONResponse externalRef0.Error
+type DeleteRecordSession400JSONResponse externalRef0.Error
 
-func (response CancelRecordSession400JSONResponse) VisitCancelRecordSessionResponse(w http.ResponseWriter) error {
+func (response DeleteRecordSession400JSONResponse) VisitDeleteRecordSessionResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -521,9 +521,9 @@ func (response CancelRecordSession400JSONResponse) VisitCancelRecordSessionRespo
 	return err
 }
 
-type CancelRecordSession404JSONResponse externalRef0.Error
+type DeleteRecordSession404JSONResponse externalRef0.Error
 
-func (response CancelRecordSession404JSONResponse) VisitCancelRecordSessionResponse(w http.ResponseWriter) error {
+func (response DeleteRecordSession404JSONResponse) VisitDeleteRecordSessionResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -826,8 +826,8 @@ func (response StartConversation409JSONResponse) VisitStartConversationResponse(
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 
-	// (POST /record/sessions/{session_key}/cancel)
-	CancelRecordSession(ctx context.Context, request CancelRecordSessionRequestObject) (CancelRecordSessionResponseObject, error)
+	// (DELETE /record/sessions/{session_key})
+	DeleteRecordSession(ctx context.Context, request DeleteRecordSessionRequestObject) (DeleteRecordSessionResponseObject, error)
 
 	// (DELETE /record/sessions/{session_key}/conversations/{conversation_id})
 	DiscardRecordedConversation(ctx context.Context, request DiscardRecordedConversationRequestObject) (DiscardRecordedConversationResponseObject, error)
@@ -882,25 +882,25 @@ type strictHandler struct {
 	options     StrictHTTPServerOptions
 }
 
-// CancelRecordSession operation middleware
-func (sh *strictHandler) CancelRecordSession(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey) {
-	var request CancelRecordSessionRequestObject
+// DeleteRecordSession operation middleware
+func (sh *strictHandler) DeleteRecordSession(w http.ResponseWriter, r *http.Request, sessionKey externalRef0.SessionKey) {
+	var request DeleteRecordSessionRequestObject
 
 	request.SessionKey = sessionKey
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.CancelRecordSession(ctx, request.(CancelRecordSessionRequestObject))
+		return sh.ssi.DeleteRecordSession(ctx, request.(DeleteRecordSessionRequestObject))
 	}
 	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "CancelRecordSession")
+		handler = middleware(handler, "DeleteRecordSession")
 	}
 
 	response, err := handler(r.Context(), w, r, request)
 
 	if err != nil {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(CancelRecordSessionResponseObject); ok {
-		if err := validResponse.VisitCancelRecordSessionResponse(w); err != nil {
+	} else if validResponse, ok := response.(DeleteRecordSessionResponseObject); ok {
+		if err := validResponse.VisitDeleteRecordSessionResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

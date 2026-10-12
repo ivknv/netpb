@@ -99,13 +99,13 @@ func (s *recordServer) StartRecordSession(
 	return recordapi.StartRecordSession201Response{}, nil
 }
 
-func (s *recordServer) CancelRecordSession(
+func (s *recordServer) DeleteRecordSession(
 	ctx context.Context,
-	req recordapi.CancelRecordSessionRequestObject,
-) (recordapi.CancelRecordSessionResponseObject, error) {
+	req recordapi.DeleteRecordSessionRequestObject,
+) (recordapi.DeleteRecordSessionResponseObject, error) {
 	session, _ := s.getSession(req.SessionKey)
 	if session == nil {
-		return recordapi.CancelRecordSession404JSONResponse{
+		return recordapi.DeleteRecordSession404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
 			Message: "No active recording session found with the requested key",
 		}, nil
@@ -117,7 +117,7 @@ func (s *recordServer) CancelRecordSession(
 		return nil, err
 	}
 
-	return recordapi.CancelRecordSession204Response{}, nil
+	return recordapi.DeleteRecordSession204Response{}, nil
 }
 
 func (s *recordServer) SavePlaybook(

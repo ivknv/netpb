@@ -125,7 +125,7 @@ func (client *RecordClient) SavePlaybook(ctx context.Context, sessionKey types.R
 // Possible errors:
 //   - [ErrSessionNotFound] if the recording session is not found.
 func (client *RecordClient) CancelSession(ctx context.Context, sessionKey types.RecordSessionKey) error {
-	resp, err := client.httpClient.CancelRecordSessionWithResponse(ctx, commonapi.SessionKey(sessionKey))
+	resp, err := client.httpClient.DeleteRecordSessionWithResponse(ctx, commonapi.SessionKey(sessionKey))
 	if err != nil {
 		return fmt.Errorf("RecordClient.Cancel: %w", err)
 	}
