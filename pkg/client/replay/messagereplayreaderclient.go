@@ -106,6 +106,7 @@ func (client *MessageReplayReaderClient) Read(buf []byte) (int, error) {
 	case io.EOF:
 		_ = client.recvResult.Body.Close()
 		client.recvResult = nil
+		client.closed = true
 	case io.ErrUnexpectedEOF:
 		if sessionErr := client.getSessionError(); sessionErr != nil {
 			return n, sessionErr
