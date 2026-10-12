@@ -81,10 +81,15 @@ func (s *recordServer) StartRecordSession(
 		}, nil
 	}
 
+	var success bool
+	defer func() {
+		if !success {
+			s.deleteSession(req.SessionKey)
+		}
+	}()
+
 	output, err := record.NewSQLiteRecordOutput(ctx, dbUri, chunkSize)
 	if err != nil {
-		s.deleteSession(req.SessionKey)
-
 		if errors.Is(err, record.ErrCannotCreatePlaybook) {
 			return recordapi.StartRecordSession409JSONResponse{
 				Code:    commonapi.ErrCannotCreatePlaybook,
@@ -96,6 +101,8 @@ func (s *recordServer) StartRecordSession(
 	}
 
 	s.setSession(req.SessionKey, record.NewRecordSession(output))
+	success = true
+
 	return recordapi.StartRecordSession201Response{}, nil
 }
 
