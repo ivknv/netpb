@@ -57,7 +57,7 @@ func TestChunkBrokerSendAfterRecv(t *testing.T) {
 				t.Errorf("Wait failed: %v", err)
 				return
 			}
-			if !receivedChunk.Equal(want) {
+			if *receivedChunk != want {
 				t.Errorf("received chunk mismatch: got %+v, want %+v", receivedChunk, want)
 				return
 			}
@@ -127,7 +127,7 @@ func TestChunkBrokerSendBeforeRecv(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Wait failed: %v", err)
 	}
-	if !receivedChunk.Equal(chunk) {
+	if *receivedChunk != chunk {
 		t.Fatalf("received chunk mismatch: got %+v, want %+v", receivedChunk, chunk)
 	}
 
@@ -246,7 +246,7 @@ func TestChunkBrokerPredicates(t *testing.T) {
 					t.Errorf("Wait failed (%v, %v): %v", i, j, err)
 					return
 				}
-				if !receivedChunk.Equal(want) {
+				if *receivedChunk != want {
 					t.Errorf("received chunk mismatch: got %+v, want %+v", receivedChunk, want)
 					return
 				}
@@ -334,7 +334,7 @@ func TestChunkBrokerSlots(t *testing.T) {
 				t.Errorf("Wait failed: %v", err)
 				return
 			}
-			if !receivedChunk.Equal(spec.want) {
+			if *receivedChunk != spec.want {
 				t.Errorf("received chunk mismatch: got %+v, want %+v", receivedChunk, spec.want)
 				return
 			}
@@ -437,7 +437,7 @@ func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
 			t.Errorf("Wait failed: %v", err)
 			return
 		}
-		if !receivedChunk.Equal(setupChunk) {
+		if *receivedChunk != setupChunk {
 			t.Errorf("received chunk mismatch: got %+v, want %+v", receivedChunk, setupChunk)
 			return
 		}
@@ -543,7 +543,7 @@ func TestChunkBrokerSubscriptionLifecycle(t *testing.T) {
 			t.Errorf("Wait failed: %v", err)
 			return
 		}
-		if !receivedChunk.Equal(chunk) {
+		if *receivedChunk != chunk {
 			t.Errorf("received chunk mismatch: got %+v, want %+v", receivedChunk, chunk)
 			return
 		}

@@ -75,7 +75,7 @@ func TestRecordServer(t *testing.T) {
 
 				expectedChunk := playbook[chunkCount-1]
 
-				if !storedChunk.Equal(expectedChunk) {
+				if *storedChunk != expectedChunk {
 					t.Fatalf("stored chunk %d doesn't match the expected\nexpected:%+v\ngot:%+v", storedChunk.SequenceNumber, expectedChunk, storedChunk)
 				}
 			}

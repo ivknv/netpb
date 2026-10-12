@@ -54,21 +54,3 @@ type Chunk struct {
 	EndOfStream       bool           // True if this is the last message of the stream (must be set for all chunks in the message)
 	EndOfConversation bool           // True if this is the last message of the conversation (must be set for all chunks in the message)
 }
-
-// Equal compares two [Chunk] instances for equality. Returns true if all
-// fields are equal.
-func (c Chunk) Equal(other Chunk) bool {
-	return c.SequenceNumber == other.SequenceNumber &&
-		c.ConversationID == other.ConversationID &&
-		c.Slot == other.Slot &&
-		c.ChunkNumber == other.ChunkNumber &&
-		c.Sender == other.Sender &&
-		c.Receiver == other.Receiver &&
-		c.Data == other.Data &&
-		c.Hash == other.Hash &&
-		c.PreviousHash == other.PreviousHash &&
-		c.MsgNumber == other.MsgNumber &&
-		c.EndOfMessage == other.EndOfMessage &&
-		c.EndOfStream == other.EndOfStream &&
-		c.EndOfConversation == other.EndOfConversation
-}

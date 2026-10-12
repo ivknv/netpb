@@ -258,7 +258,7 @@ func TestSubscriberRequeriesOnExpiration(t *testing.T) {
 			t.Errorf("Wait: %v", err)
 			return
 		}
-		if !receivedChunk.Equal(chunk2) {
+		if *receivedChunk != chunk2 {
 			t.Errorf("Wait: got %+v, want %+v", *receivedChunk, chunk2)
 			return
 		}

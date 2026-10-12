@@ -213,7 +213,7 @@ func TestMessageWriter(t *testing.T) {
 			}
 
 			for i := range output.chunks {
-				if !output.chunks[i].Equal(test.expectedChunks[i]) {
+				if output.chunks[i] != test.expectedChunks[i] {
 					t.Errorf("Chunk %d does not match the expected chunk", i)
 				}
 			}

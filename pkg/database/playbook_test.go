@@ -75,7 +75,7 @@ func TestPlaybook(t *testing.T) {
 			t.Fatal("Chunk was not found")
 		}
 
-		if !chunk.Equal(expectedChunk) {
+		if *chunk != expectedChunk {
 			t.Error("Retrieved chunk is not the same as added")
 		}
 
