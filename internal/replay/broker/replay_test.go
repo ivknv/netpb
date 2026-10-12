@@ -13,7 +13,6 @@ import (
 	"github.com/ivknv/netpb/internal/replay/replaytester"
 	"github.com/ivknv/netpb/internal/replay/testplaybooks"
 	"github.com/ivknv/netpb/internal/replay/testplaybooks/playbookgenerator"
-	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
@@ -23,7 +22,7 @@ func TestChunkBrokerHalfDuplexReplay(t *testing.T) {
 	tests := []struct {
 		name        string
 		senderRoles []types.Sender
-		chunks      []database.Chunk
+		chunks      []types.Chunk
 	}{
 		{
 			name:        "close_slot",
@@ -356,7 +355,7 @@ func TestChunkBrokerFullDuplexReplay(t *testing.T) {
 	tests := []struct {
 		name        string
 		senderRoles []types.Sender
-		chunks      []database.Chunk
+		chunks      []types.Chunk
 	}{
 		{
 			name:        "playbook4",
@@ -404,7 +403,7 @@ func TestChunkBrokerFullDuplexReplay(t *testing.T) {
 	}
 }
 
-func runChunkBrokerReplayTest(parentCtx context.Context, chunks []database.Chunk, senderRoles []types.Sender) error {
+func runChunkBrokerReplayTest(parentCtx context.Context, chunks []types.Chunk, senderRoles []types.Sender) error {
 	checkStateFunc := makeCheckStateQueryFunc(chunks)
 	chunkQueryFunc := makeChunkQueryFunc(chunks, checkStateFunc)
 	convQueryFunc := makeConversationQueryFunc(chunks)
@@ -415,7 +414,7 @@ func runChunkBrokerReplayTest(parentCtx context.Context, chunks []database.Chunk
 	setupWorkerFunc := func(ctx context.Context, peer1 types.PeerName, peer2 types.PeerName) (*replaytester.SetupResult, error) {
 		subscriber := chunkBroker.NewSubscriber()
 
-		handler := func(ctx context.Context, chunk *database.Chunk) (*replaytester.HandlerResult, error) {
+		handler := func(ctx context.Context, chunk *types.Chunk) (*replaytester.HandlerResult, error) {
 			trigger := SubscriptionTrigger{
 				Slot:     chunk.Slot,
 				Sender:   chunk.Sender,
@@ -492,8 +491,8 @@ func runChunkBrokerReplayTest(parentCtx context.Context, chunks []database.Chunk
 	return context.Cause(ctx)
 }
 
-func makeChunkQueryFunc(chunks []database.Chunk, checkState CheckStateQueryFunc) ChunkQueryFunc {
-	hashIndex := make(map[string][]database.Chunk)
+func makeChunkQueryFunc(chunks []types.Chunk, checkState CheckStateQueryFunc) ChunkQueryFunc {
+	hashIndex := make(map[string][]types.Chunk)
 	for _, chunk := range chunks {
 		hashIndex[chunk.HashSoFar] = append(hashIndex[chunk.HashSoFar], chunk)
 	}
@@ -503,10 +502,10 @@ func makeChunkQueryFunc(chunks []database.Chunk, checkState CheckStateQueryFunc)
 		currentHashes map[types.Slot]string,
 		minSequenceNumber types.SequenceNumber,
 		trigger SubscriptionTrigger,
-	) (*database.Chunk, error) {
-		var candidates iter.Seq[*database.Chunk]
+	) (*types.Chunk, error) {
+		var candidates iter.Seq[*types.Chunk]
 		if trigger.StreamHash != "" {
-			candidates = func(yield func(*database.Chunk) bool) {
+			candidates = func(yield func(*types.Chunk) bool) {
 				bucket := hashIndex[trigger.StreamHash]
 				for i := range bucket {
 					chunk := &bucket[i]
@@ -520,7 +519,7 @@ func makeChunkQueryFunc(chunks []database.Chunk, checkState CheckStateQueryFunc)
 				}
 			}
 		} else {
-			candidates = func(yield func(*database.Chunk) bool) {
+			candidates = func(yield func(*types.Chunk) bool) {
 				if int(minSequenceNumber) > len(chunks) {
 					return
 				}
@@ -557,7 +556,7 @@ func makeChunkQueryFunc(chunks []database.Chunk, checkState CheckStateQueryFunc)
 	}
 }
 
-func makeCheckStateQueryFunc(chunks []database.Chunk) CheckStateQueryFunc {
+func makeCheckStateQueryFunc(chunks []types.Chunk) CheckStateQueryFunc {
 	type key struct {
 		id   types.ConversationID
 		hash string
@@ -589,15 +588,15 @@ func makeCheckStateQueryFunc(chunks []database.Chunk) CheckStateQueryFunc {
 	}
 }
 
-func makeConversationQueryFunc(chunks []database.Chunk) ConversationQueryFunc {
-	index := make(map[types.ConversationID][]*database.Chunk)
+func makeConversationQueryFunc(chunks []types.Chunk) ConversationQueryFunc {
+	index := make(map[types.ConversationID][]*types.Chunk)
 	for i := range chunks {
 		chunk := &chunks[i]
 		index[chunk.ConversationID] = append(index[chunk.ConversationID], chunk)
 	}
 
-	return func(ctx context.Context, conversationID types.ConversationID) iter.Seq2[*database.Chunk, error] {
-		return func(yield func(*database.Chunk, error) bool) {
+	return func(ctx context.Context, conversationID types.ConversationID) iter.Seq2[*types.Chunk, error] {
+		return func(yield func(*types.Chunk, error) bool) {
 			for _, chunk := range index[conversationID] {
 				if !yield(new(*chunk), nil) {
 					return

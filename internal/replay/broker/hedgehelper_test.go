@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/ivknv/netpb/internal/replay/broker/internal"
-	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
@@ -13,7 +12,7 @@ func TestHedgeHelperNotification(t *testing.T) {
 
 	helper := internal.NewHedgeHelper()
 
-	chunk := database.Chunk{
+	chunk := types.Chunk{
 		SequenceNumber: 123,
 		Slot:           0,
 		Data:           "first",

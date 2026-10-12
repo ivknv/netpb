@@ -7,7 +7,6 @@ import (
 	"maps"
 	"sync"
 
-	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
@@ -34,7 +33,7 @@ import (
 // This function accepts the playbook as a parameter but does not dispatch the
 // chunks in any way, uses them only for queries. Dispatching can be done as a
 // separate goroutine that runs alongside this function.
-func RunReplayTest(ctx context.Context, setupFunc SetupFunc, chunks []database.Chunk) error {
+func RunReplayTest(ctx context.Context, setupFunc SetupFunc, chunks []types.Chunk) error {
 	tester := replayTester{
 		conversationMap: newConversationMap(),
 		hashIndex:       newHashIndex(),
@@ -91,7 +90,7 @@ type SetupResult struct {
 // Handler is a function that must either send or receive the provided chunk.
 // The returned result must contain information about the sent or received
 // chunk.
-type Handler func(context.Context, *database.Chunk) (*HandlerResult, error)
+type Handler func(context.Context, *types.Chunk) (*HandlerResult, error)
 
 // HandlerResult is the result returned by [Handler].
 type HandlerResult struct {
@@ -254,8 +253,8 @@ func (w *replayWorker) run() {
 			states := w.tester.hashStates.GetActiveSlots(w.replayID)
 			_, ok := w.tester.hashIndex.GetChunkByHash(
 				newHashIndexKey(w.slot, w.conv.Peer1, w.conv.Peer2, result.Hash),
-				func(c *database.Chunk) bool {
-					innerFilter := func(chunk *database.Chunk) bool {
+				func(c *types.Chunk) bool {
+					innerFilter := func(chunk *types.Chunk) bool {
 						return chunk.ConversationID == c.ConversationID
 					}
 
@@ -304,17 +303,17 @@ func (w *replayWorker) run() {
 	}
 }
 
-func (w *replayWorker) pickNextChunk() (*database.Chunk, error) {
+func (w *replayWorker) pickNextChunk() (*types.Chunk, error) {
 	w.tester.mutex.Lock()
 	defer w.tester.mutex.Unlock()
 
 	states := w.tester.hashStates.GetActiveSlots(w.replayID)
 
-	filter := func(candidate *database.Chunk) bool {
+	filter := func(candidate *types.Chunk) bool {
 		_, ok := w.tester.hashIndex.GetChunkByHash(
 			newHashIndexKey(w.slot, w.conv.Peer1, w.conv.Peer2, candidate.HashSoFar),
-			func(c *database.Chunk) bool {
-				innerFilter := func(chunk *database.Chunk) bool {
+			func(c *types.Chunk) bool {
+				innerFilter := func(chunk *types.Chunk) bool {
 					return chunk.ConversationID == c.ConversationID
 				}
 

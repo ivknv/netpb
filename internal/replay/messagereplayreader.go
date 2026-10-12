@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/ivknv/netpb/internal/replay/broker"
-	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
@@ -192,7 +191,7 @@ func (r *MessageReplayReader) getNextChunk() error {
 
 type messageReplayReaderState struct {
 	bufPosition  int
-	currentChunk *database.Chunk
+	currentChunk *types.Chunk
 
 	endOfMessage      bool
 	endOfStream       bool

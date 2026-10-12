@@ -11,10 +11,11 @@ import (
 	config "github.com/ivknv/netpb/internal/server/config"
 	httpserver "github.com/ivknv/netpb/internal/server/http"
 	"github.com/ivknv/netpb/pkg/database"
+	"github.com/ivknv/netpb/pkg/types"
 	"github.com/lmittmann/tint"
 )
 
-func createSessionDB(dsn string, chunkSize int, chunks []database.Chunk) error {
+func createSessionDB(dsn string, chunkSize int, chunks []types.Chunk) error {
 	ctx := context.Background()
 
 	db, err := database.OpenPlaybook(ctx, dsn, chunkSize, true, false)
@@ -89,7 +90,7 @@ func setupTestServer(t *testing.T, tmpDir string) http.Transport {
 	}
 }
 
-func getMaxPlaybookChunkSize(playbook []database.Chunk) int {
+func getMaxPlaybookChunkSize(playbook []types.Chunk) int {
 	var chunkSize int
 
 	for i := range playbook {

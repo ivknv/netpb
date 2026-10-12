@@ -1,12 +1,9 @@
 package common
 
-import (
-	"github.com/ivknv/netpb/pkg/database"
-	"github.com/ivknv/netpb/pkg/types"
-)
+import "github.com/ivknv/netpb/pkg/types"
 
 type chunkListBuilderState struct {
-	chunks []database.Chunk
+	chunks []types.Chunk
 
 	slotStates map[slotKey]*slotState
 
@@ -30,7 +27,7 @@ type slotState struct {
 	lastHash          string
 }
 
-// ChunkListBuilder is a utility for constructing lists of [database.Chunk]
+// ChunkListBuilder is a utility for constructing lists of [types.Chunk]
 // (playbooks). It automatically manages sequence, message and chunk numbers,
 // and computes hashes.
 type ChunkListBuilder struct {
@@ -96,7 +93,7 @@ func (b ChunkListBuilder) EndOfConversation() ChunkListBuilder {
 // current message.
 func (b ChunkListBuilder) Chunk(data string, endOfMessage bool) ChunkListBuilder {
 	state := b.getOrMakeSlotState()
-	chunk := database.Chunk{
+	chunk := types.Chunk{
 		SequenceNumber:    b.state.sequenceNumber,
 		ConversationID:    b.state.conversationID,
 		Slot:              b.state.slot,
@@ -130,7 +127,7 @@ func (b ChunkListBuilder) Chunk(data string, endOfMessage bool) ChunkListBuilder
 
 // List returns the underlying list of chunks that was constructed by the
 // builder.
-func (b ChunkListBuilder) List() []database.Chunk {
+func (b ChunkListBuilder) List() []types.Chunk {
 	return b.state.chunks
 }
 

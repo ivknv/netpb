@@ -8,7 +8,6 @@ import (
 
 	"github.com/ivknv/netpb/internal/common"
 	"github.com/ivknv/netpb/internal/replay/broker"
-	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
@@ -142,7 +141,7 @@ func (w *MessageReplayWriter) getNextChunk(streamHash string) error {
 }
 
 type messageReplayWriterState struct {
-	currentChunk *database.Chunk
+	currentChunk *types.Chunk
 	accumulator  *common.ChunkAccumulator
 	parent       *StreamReplay
 	subscription broker.Subscription

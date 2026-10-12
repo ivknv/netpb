@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/ivknv/netpb/pkg/database"
+	"github.com/ivknv/netpb/pkg/types"
 )
 
 var _ RecordOutput = (*SQLiteRecordOutput)(nil)
@@ -49,7 +50,7 @@ func NewSQLiteRecordOutput(ctx context.Context, dsnURI string, chunkSize int) (*
 	return &SQLiteRecordOutput{db: db, tx: tx, txActive: true, chunkSize: chunkSize}, nil
 }
 
-func (w *SQLiteRecordOutput) WriteChunk(ctx context.Context, chunk database.Chunk) error {
+func (w *SQLiteRecordOutput) WriteChunk(ctx context.Context, chunk types.Chunk) error {
 	w.mutex.Lock()
 	defer w.mutex.Unlock()
 

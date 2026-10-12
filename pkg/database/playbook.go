@@ -51,46 +51,6 @@ type PlaybookTx struct {
 	tx *sql.Tx
 }
 
-// Chunk represents a single fixed-size data unit within a message. Every
-// chunk carries a rolling hash of all data up to and including this chunk in
-// the stream, enabling chunk matching during replay.
-//
-// If the chunk has EndOfMessage set to true, it may be shorter than the
-// configured chunk size.
-type Chunk struct {
-	SequenceNumber    types.SequenceNumber // Monotonically increasing global sequence number
-	ConversationID    types.ConversationID // ID of the associated conversation
-	Slot              types.Slot           // Stream's slot number
-	MsgNumber         int64                // Zero-based message index within the stream
-	ChunkNumber       int64                // Zero-based index within the message
-	Sender            types.Sender         // String that identifies the sender peer of this chunk/message
-	Receiver          types.Receiver       // String that identifies the receiver peer of this chunk/message
-	Data              string               // Data that is carried by the chunk
-	HashSoFar         string               // hex-encoded 128-bit rolling hash of all data in the stream up to this chunk
-	PreviousHash      string               // Hash of the previous chunk (or empty string if there is no previous chunk)
-	EndOfMessage      bool                 // True if this is the last chunk in the message
-	EndOfStream       bool                 // True if this is the last message of the stream
-	EndOfConversation bool                 // True if this is the last message of the conversation
-}
-
-// Equal compares two [Chunk] instances for equality. Returns true if all
-// fields are equal.
-func (c Chunk) Equal(other Chunk) bool {
-	return c.SequenceNumber == other.SequenceNumber &&
-		c.ConversationID == other.ConversationID &&
-		c.Slot == other.Slot &&
-		c.ChunkNumber == other.ChunkNumber &&
-		c.Sender == other.Sender &&
-		c.Receiver == other.Receiver &&
-		c.Data == other.Data &&
-		c.HashSoFar == other.HashSoFar &&
-		c.PreviousHash == other.PreviousHash &&
-		c.MsgNumber == other.MsgNumber &&
-		c.EndOfMessage == other.EndOfMessage &&
-		c.EndOfStream == other.EndOfStream &&
-		c.EndOfConversation == other.EndOfConversation
-}
-
 // ContentSignature is a signature used to match streams based on the rolling
 // hash, which represents the stream's state at a particular point.
 type ContentSignature struct {
@@ -479,7 +439,7 @@ func (d *Playbook) create(ctx context.Context) error {
 // chunk size (unless [Chunk.EndOfMessage] is true, in which case it may be
 // smaller), [Chunk.HashSoFar] and [Chunk.PreviousHash] must be exactly 32
 // characters.
-func (tx *PlaybookTx) AddChunk(ctx context.Context, chunk Chunk) error {
+func (tx *PlaybookTx) AddChunk(ctx context.Context, chunk types.Chunk) error {
 	if err := tx.pb.addChunkQuery.Exec(ctx, tx.tx, chunk); err != nil {
 		return err
 	}
@@ -494,7 +454,7 @@ func (tx *PlaybookTx) AddChunk(ctx context.Context, chunk Chunk) error {
 // sequence number in ascending order.
 //
 // Returns an iterator of matching chunks.
-func (tx *PlaybookTx) MatchByContent(ctx context.Context, sig ContentSignature) iter.Seq2[*Chunk, error] {
+func (tx *PlaybookTx) MatchByContent(ctx context.Context, sig ContentSignature) iter.Seq2[*types.Chunk, error] {
 	if sig.ConversationID != 0 {
 		return tx.pb.identifyChunkByContentAndConversationIDQuery.Many(ctx, tx.tx, sig)
 	} else {
@@ -507,25 +467,25 @@ func (tx *PlaybookTx) MatchByContent(ctx context.Context, sig ContentSignature) 
 // ascending order.
 //
 // Returns an iterator of matching chunks.
-func (tx *PlaybookTx) MatchByDirection(ctx context.Context, sig DirectionSignature) iter.Seq2[*Chunk, error] {
+func (tx *PlaybookTx) MatchByDirection(ctx context.Context, sig DirectionSignature) iter.Seq2[*types.Chunk, error] {
 	return tx.pb.identifyNextChunkByDirectionQuery.Many(ctx, tx.tx, sig)
 }
 
 // GetAllChunks reads all chunks from the database in sequence order.
-func (tx *PlaybookTx) GetAllChunks(ctx context.Context) iter.Seq2[*Chunk, error] {
+func (tx *PlaybookTx) GetAllChunks(ctx context.Context) iter.Seq2[*types.Chunk, error] {
 	return tx.pb.getAllChunksQuery.Many(ctx, tx.tx)
 }
 
 // GetConversationChunks reads conversation chunks from the database in
 // sequence order.
-func (tx *PlaybookTx) GetConversationChunks(ctx context.Context, conversationID types.ConversationID) iter.Seq2[*Chunk, error] {
+func (tx *PlaybookTx) GetConversationChunks(ctx context.Context, conversationID types.ConversationID) iter.Seq2[*types.Chunk, error] {
 	return tx.pb.getConversationChunksQuery.Many(ctx, tx.tx, conversationID)
 }
 
 // GetChunk queries a single chunk by its sequence number. Returns the matching
 // chunk on success, or nil with no error if no chunk has the given sequence
 // number.
-func (tx *PlaybookTx) GetChunk(ctx context.Context, sequenceNumber types.SequenceNumber) (*Chunk, error) {
+func (tx *PlaybookTx) GetChunk(ctx context.Context, sequenceNumber types.SequenceNumber) (*types.Chunk, error) {
 	return tx.pb.getChunkQuery.One(ctx, tx.tx, sequenceNumber)
 }
 

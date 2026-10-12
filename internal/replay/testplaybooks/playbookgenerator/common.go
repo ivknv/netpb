@@ -7,7 +7,6 @@ import (
 	"math/rand/v2"
 
 	"github.com/ivknv/netpb/internal/common"
-	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
@@ -19,7 +18,7 @@ type MessageSpec struct {
 	Charset   string
 }
 
-func GenerateMessage(rng *rand.Rand, spec MessageSpec) iter.Seq[database.Chunk] {
+func GenerateMessage(rng *rand.Rand, spec MessageSpec) iter.Seq[types.Chunk] {
 	if spec.ChunkSize <= 0 {
 		panic(errors.New("MessageSpec.ChunkSize must be positive"))
 	}
@@ -36,11 +35,11 @@ func GenerateMessage(rng *rand.Rand, spec MessageSpec) iter.Seq[database.Chunk] 
 		panic(errors.New("MessageSpec.Sender cannot be equal to MessageSpec.Receiver"))
 	}
 
-	return func(yield func(database.Chunk) bool) {
+	return func(yield func(types.Chunk) bool) {
 		remainingLength := spec.Length
 		dataBuf := make([]byte, spec.ChunkSize)
 
-		currentChunk := database.Chunk{Sender: spec.Sender, Receiver: spec.Receiver}
+		currentChunk := types.Chunk{Sender: spec.Sender, Receiver: spec.Receiver}
 
 		for remainingLength > 0 {
 			currentChunkSize := min(remainingLength, spec.ChunkSize)
@@ -76,7 +75,7 @@ type StreamSpec struct {
 	Charset string
 }
 
-func GenerateStream(rng *rand.Rand, spec StreamSpec) iter.Seq[database.Chunk] {
+func GenerateStream(rng *rand.Rand, spec StreamSpec) iter.Seq[types.Chunk] {
 	if spec.MinMsgLength <= 0 {
 		panic(fmt.Errorf("StreamSpec.MinMsgLength=%v must be at least 1", spec.MinMsgLength))
 	}
@@ -89,7 +88,7 @@ func GenerateStream(rng *rand.Rand, spec StreamSpec) iter.Seq[database.Chunk] {
 		panic(errors.New("StreamSpec.Slot cannot be negative"))
 	}
 
-	return func(yield func(database.Chunk) bool) {
+	return func(yield func(types.Chunk) bool) {
 		msgSpec := MessageSpec{ChunkSize: spec.ChunkSize, Charset: spec.Charset}
 
 		var lastSender types.Sender
@@ -124,7 +123,7 @@ func GenerateStream(rng *rand.Rand, spec StreamSpec) iter.Seq[database.Chunk] {
 			}
 		}
 
-		_ = yield(database.Chunk{
+		_ = yield(types.Chunk{
 			Slot:         spec.Slot,
 			Sender:       lastSender,
 			Receiver:     lastReceiver,
@@ -135,7 +134,7 @@ func GenerateStream(rng *rand.Rand, spec StreamSpec) iter.Seq[database.Chunk] {
 	}
 }
 
-func RegenerateRandomChunk(rng *rand.Rand, charset string, chunks []database.Chunk) {
+func RegenerateRandomChunk(rng *rand.Rand, charset string, chunks []types.Chunk) {
 	if len(chunks) <= 1 {
 		return
 	}
@@ -150,7 +149,7 @@ func RegenerateRandomChunk(rng *rand.Rand, charset string, chunks []database.Chu
 	chunks[i].Data = string(buf)
 }
 
-func RepairStreamCounters(stream []database.Chunk) {
+func RepairStreamCounters(stream []types.Chunk) {
 	msgNum := int64(0)
 	chunkNum := int64(0)
 
@@ -168,8 +167,8 @@ func RepairStreamCounters(stream []database.Chunk) {
 	}
 }
 
-func ConcatenateStreamsSequentially(streams [][]database.Chunk) []database.Chunk {
-	result := []database.Chunk{}
+func ConcatenateStreamsSequentially(streams [][]types.Chunk) []types.Chunk {
+	result := []types.Chunk{}
 	for _, stream := range streams {
 		for _, chunk := range stream {
 			result = append(result, chunk)
@@ -179,7 +178,7 @@ func ConcatenateStreamsSequentially(streams [][]database.Chunk) []database.Chunk
 	return result
 }
 
-func FinalizeChunks(chunks []database.Chunk) {
+func FinalizeChunks(chunks []types.Chunk) {
 	type hasherKey struct {
 		ConversationID types.ConversationID
 		Slot           types.Slot

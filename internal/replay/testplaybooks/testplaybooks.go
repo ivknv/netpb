@@ -2,7 +2,7 @@ package testplaybooks
 
 import (
 	"github.com/ivknv/netpb/internal/common"
-	"github.com/ivknv/netpb/pkg/database"
+	"github.com/ivknv/netpb/pkg/types"
 )
 
 var (
@@ -351,7 +351,7 @@ var (
 				From("peer3").To("peer1").Chunk("D", true).EndOfConversation().Chunk("", true).
 		List()
 
-	HalfDuplexPlaybooks = [][]database.Chunk{
+	HalfDuplexPlaybooks = [][]types.Chunk{
 		TestPlaybook1,
 		TestPlaybook2,
 		TestPlaybook3,
@@ -366,10 +366,10 @@ var (
 		TestMultiPeerPlaybook,
 	}
 
-	FullDuplexPlaybooks = [][]database.Chunk{TestPlaybook4, MultiSlotTestPlaybook, TestPlaybookError7}
+	FullDuplexPlaybooks = [][]types.Chunk{TestPlaybook4, MultiSlotTestPlaybook, TestPlaybookError7}
 
-	AllPlaybooks = func() [][]database.Chunk {
-		result := [][]database.Chunk{}
+	AllPlaybooks = func() [][]types.Chunk {
+		result := [][]types.Chunk{}
 		for _, playbook := range HalfDuplexPlaybooks {
 			result = append(result, playbook)
 		}

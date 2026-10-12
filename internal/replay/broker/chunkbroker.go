@@ -10,13 +10,12 @@ import (
 	"sync/atomic"
 
 	"github.com/ivknv/netpb/internal/replay/broker/internal"
-	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
 // ChunkBroker is the component responsible for delivering the replayed chunks
 // from the dispatcher to the appropriate conversation/stream replays. It uses
-// stream hashes ([database.Chunk.PreviousHash] and [database.Chunk.HashSoFar])
+// stream hashes ([types.Chunk.PreviousHash] and [types.Chunk.HashSoFar])
 // and subscription triggers (supplied by the subscribers) to determine which
 // replay ID is the correct recipient for the given chunk.
 type ChunkBroker struct {
@@ -25,7 +24,7 @@ type ChunkBroker struct {
 	stateTracker internal.StateTracker
 	router       internal.ConversationRouter
 
-	bufferedChunk         *database.Chunk
+	bufferedChunk         *types.Chunk
 	publisherNotification chan struct{}
 
 	hedgeHelper *internal.HedgeHelper
@@ -52,14 +51,14 @@ type ChunkQueryFunc func(
 	currentHashes map[types.Slot]string,
 	minSequenceNumber types.SequenceNumber,
 	trigger internal.SubscriptionTrigger,
-) (*database.Chunk, error)
+) (*types.Chunk, error)
 
 // ConversationQueryFunc is a function that reads the conversation chunks from
 // the database up until it hits the end of conversation.
 type ConversationQueryFunc func(
 	ctx context.Context,
 	conversationID types.ConversationID,
-) iter.Seq2[*database.Chunk, error]
+) iter.Seq2[*types.Chunk, error]
 
 // CheckStateQueryFunc is a function that should check if a conversation with
 // the given ID is compatible with the current state. If the conversation
@@ -151,7 +150,7 @@ func (b *ChunkBroker) startConversationReplay() types.ConversationReplayID {
 	return b.stateTracker.AddConversation()
 }
 
-func (b *ChunkBroker) publishChunk(ctx context.Context, chunk database.Chunk) error {
+func (b *ChunkBroker) publishChunk(ctx context.Context, chunk types.Chunk) error {
 	for {
 		success, err := b.publishChunkImpl(ctx, chunk)
 		if err != nil {
@@ -200,7 +199,7 @@ func (b *ChunkBroker) publishChunk(ctx context.Context, chunk database.Chunk) er
 	}
 }
 
-func (b *ChunkBroker) publishChunkImpl(ctx context.Context, chunk database.Chunk) (bool, error) {
+func (b *ChunkBroker) publishChunkImpl(ctx context.Context, chunk types.Chunk) (bool, error) {
 	for {
 		var replayID types.ConversationReplayID
 		var slotState *internal.SlotState
@@ -370,7 +369,7 @@ func (b *ChunkBroker) publishChunkImpl(ctx context.Context, chunk database.Chunk
 
 func (b *ChunkBroker) closeSubscription(
 	replayID types.ConversationReplayID,
-	chunk *database.Chunk,
+	chunk *types.Chunk,
 	sub *internal.InternalSubscription,
 ) {
 	b.mutex.Lock()

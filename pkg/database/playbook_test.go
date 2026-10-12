@@ -47,7 +47,7 @@ func mustOpenDB(t *testing.T) (*Playbook, *PlaybookTx) {
 func TestPlaybook(t *testing.T) {
 	t.Run("Add and then get chunk", func(t *testing.T) {
 		_, tx := mustOpenDB(t)
-		expectedChunk := Chunk{
+		expectedChunk := types.Chunk{
 			SequenceNumber: 1,
 			ConversationID: 1,
 			Slot:           3,
@@ -103,7 +103,7 @@ func TestPlaybook(t *testing.T) {
 	t.Run("Identify message", func(t *testing.T) {
 		_, tx := mustOpenDB(t)
 
-		chunks := []Chunk{
+		chunks := []types.Chunk{
 			{
 				SequenceNumber: 1,
 				ConversationID: 1,
@@ -343,7 +343,7 @@ func TestPlaybook(t *testing.T) {
 
 		for _, test := range tests {
 			t.Run(test.name, func(t *testing.T) {
-				var chunk *Chunk
+				var chunk *types.Chunk
 				var err error
 
 				if test.contentSignature != nil {

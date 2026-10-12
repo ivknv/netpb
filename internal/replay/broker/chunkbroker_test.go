@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
@@ -20,7 +19,7 @@ func TestChunkBrokerSendAfterRecv(t *testing.T) {
 	pub, sub := broker.Publisher(), broker.NewSubscriber()
 	slot := types.Slot(0)
 
-	chunk1 := database.Chunk{
+	chunk1 := types.Chunk{
 		ConversationID: 1,
 		MsgNumber:      0,
 		ChunkNumber:    0,
@@ -31,7 +30,7 @@ func TestChunkBrokerSendAfterRecv(t *testing.T) {
 		Sender:         "S",
 		Receiver:       "R",
 	}
-	chunk2 := database.Chunk{
+	chunk2 := types.Chunk{
 		ConversationID: 1,
 		MsgNumber:      0,
 		ChunkNumber:    1,
@@ -50,7 +49,7 @@ func TestChunkBrokerSendAfterRecv(t *testing.T) {
 	defer wg.Wait()
 
 	wg.Go(func() {
-		for _, want := range []database.Chunk{chunk1, chunk2} {
+		for _, want := range []types.Chunk{chunk1, chunk2} {
 			subscription := sub.Subscribe(SubscriptionTrigger{StreamHash: want.HashSoFar, Slot: want.Slot})
 			receivedChunk, err := subscription.Wait(ctx, 0)
 
@@ -70,7 +69,7 @@ func TestChunkBrokerSendAfterRecv(t *testing.T) {
 		}
 	})
 
-	for _, want := range []database.Chunk{chunk1, chunk2} {
+	for _, want := range []types.Chunk{chunk1, chunk2} {
 		for broker.TotalSubscriptions() < 1 {
 			time.Sleep(1 * time.Millisecond)
 		}
@@ -93,7 +92,7 @@ func TestChunkBrokerSendBeforeRecv(t *testing.T) {
 
 	pub, sub := broker.Publisher(), broker.NewSubscriber()
 
-	chunk := database.Chunk{
+	chunk := types.Chunk{
 		SequenceNumber: 1,
 		ConversationID: 1,
 		Slot:           3,
@@ -148,7 +147,7 @@ func TestChunkBrokerPredicates(t *testing.T) {
 
 	slot := types.Slot(4)
 
-	chunkA := database.Chunk{
+	chunkA := types.Chunk{
 		SequenceNumber: 1,
 		ConversationID: 1,
 		Slot:           slot,
@@ -160,7 +159,7 @@ func TestChunkBrokerPredicates(t *testing.T) {
 		MsgNumber:      0,
 		ChunkNumber:    0,
 	}
-	chunkB := database.Chunk{
+	chunkB := types.Chunk{
 		SequenceNumber: 2,
 		ConversationID: 2,
 		Slot:           slot,
@@ -173,7 +172,7 @@ func TestChunkBrokerPredicates(t *testing.T) {
 		ChunkNumber:    0,
 	}
 
-	chunkC := database.Chunk{
+	chunkC := types.Chunk{
 		SequenceNumber: 3,
 		ConversationID: 1,
 		Slot:           slot,
@@ -186,7 +185,7 @@ func TestChunkBrokerPredicates(t *testing.T) {
 		ChunkNumber:    1,
 	}
 
-	chunkD := database.Chunk{
+	chunkD := types.Chunk{
 		SequenceNumber: 4,
 		ConversationID: 2,
 		Slot:           slot,
@@ -214,12 +213,12 @@ func TestChunkBrokerPredicates(t *testing.T) {
 
 	specs := []struct {
 		sub      Subscriber
-		chunks   []database.Chunk
+		chunks   []types.Chunk
 		triggers []SubscriptionTrigger
 	}{
 		{
 			sub1,
-			[]database.Chunk{chunkB, chunkD},
+			[]types.Chunk{chunkB, chunkD},
 			[]SubscriptionTrigger{
 				{StreamHash: "sB", Slot: slot},
 				{Sender: "SD", Receiver: "RD", Slot: slot},
@@ -227,7 +226,7 @@ func TestChunkBrokerPredicates(t *testing.T) {
 		},
 		{
 			sub2,
-			[]database.Chunk{chunkA, chunkC},
+			[]types.Chunk{chunkA, chunkC},
 			[]SubscriptionTrigger{
 				{StreamHash: "sA", Slot: slot},
 				{Sender: "SC", Receiver: "RC", Slot: slot},
@@ -264,7 +263,7 @@ func TestChunkBrokerPredicates(t *testing.T) {
 		}
 	}
 
-	for i, chunk := range []database.Chunk{chunkA, chunkC, chunkB, chunkD} {
+	for i, chunk := range []types.Chunk{chunkA, chunkC, chunkB, chunkD} {
 		if err := pub.PublishChunk(ctx, chunk); err != nil {
 			t.Fatalf("PublishChunk failed (%v): %v", i, err)
 		}
@@ -281,7 +280,7 @@ func TestChunkBrokerSlots(t *testing.T) {
 	slotA := types.Slot(0)
 	slotB := types.Slot(1)
 
-	chunkA := database.Chunk{
+	chunkA := types.Chunk{
 		SequenceNumber: 1,
 		ConversationID: 1,
 		MsgNumber:      0,
@@ -293,7 +292,7 @@ func TestChunkBrokerSlots(t *testing.T) {
 		Sender:         "S",
 		Receiver:       "R",
 	}
-	chunkB := database.Chunk{
+	chunkB := types.Chunk{
 		SequenceNumber: 2,
 		ConversationID: 2,
 		MsgNumber:      0,
@@ -321,7 +320,7 @@ func TestChunkBrokerSlots(t *testing.T) {
 
 	specs := []struct {
 		sub  Subscriber
-		want database.Chunk
+		want types.Chunk
 	}{
 		{sub1, chunkA},
 		{sub2, chunkB},
@@ -351,7 +350,7 @@ func TestChunkBrokerSlots(t *testing.T) {
 		time.Sleep(1 * time.Millisecond)
 	}
 
-	for _, chunk := range []database.Chunk{chunkA, chunkB} {
+	for _, chunk := range []types.Chunk{chunkA, chunkB} {
 		if err := pub.PublishChunk(ctx, chunk); err != nil {
 			t.Fatalf("PublishChunk failed: %v", err)
 		}
@@ -369,7 +368,7 @@ func TestChunkBrokerNoSubscription(t *testing.T) {
 	broker.SetSwitchingEnabled(false)
 	pub := broker.Publisher()
 
-	chunk := database.Chunk{
+	chunk := types.Chunk{
 		ConversationID: 1,
 		MsgNumber:      0,
 		ChunkNumber:    0,
@@ -416,7 +415,7 @@ func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
 
 	slot := types.Slot(9)
 
-	setupChunk := database.Chunk{
+	setupChunk := types.Chunk{
 		SequenceNumber: 1,
 		ConversationID: 1,
 		MsgNumber:      0,
@@ -482,7 +481,7 @@ func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
 		time.Sleep(1 * time.Millisecond)
 	}
 
-	testChunk := database.Chunk{
+	testChunk := types.Chunk{
 		SequenceNumber: 2,
 		ConversationID: 1,
 		MsgNumber:      0,
@@ -518,7 +517,7 @@ func TestChunkBrokerSubscriptionLifecycle(t *testing.T) {
 
 	pub, sub := broker.Publisher(), broker.NewSubscriber()
 
-	chunk := database.Chunk{
+	chunk := types.Chunk{
 		SequenceNumber: 1,
 		ConversationID: 1,
 		MsgNumber:      0,
@@ -587,7 +586,7 @@ func TestChunkBrokerCancellation(t *testing.T) {
 	wg := sync.WaitGroup{}
 	defer wg.Wait()
 
-	chunk := database.Chunk{
+	chunk := types.Chunk{
 		SequenceNumber: 1,
 		ConversationID: 1,
 		MsgNumber:      0,
@@ -679,7 +678,7 @@ func TestChunkBrokerIdempotent(t *testing.T) {
 	wg := sync.WaitGroup{}
 	defer wg.Wait()
 
-	chunks := []database.Chunk{
+	chunks := []types.Chunk{
 		{
 			SequenceNumber: 1,
 			ConversationID: 1,
@@ -732,7 +731,7 @@ func TestChunkBrokerIdempotent(t *testing.T) {
 		}
 	})
 
-	for _, chunk := range []database.Chunk{chunks[0], chunks[0], chunks[1]} {
+	for _, chunk := range []types.Chunk{chunks[0], chunks[0], chunks[1]} {
 		err := pub.PublishChunk(ctx, chunk)
 		if err != nil {
 			cancel()

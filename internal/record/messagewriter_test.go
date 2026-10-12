@@ -3,16 +3,15 @@ package record
 import (
 	"testing"
 
-	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
 type testMessageWriterOutput struct {
-	chunks             []database.Chunk
+	chunks             []types.Chunk
 	lastSequenceNumber types.SequenceNumber
 }
 
-func (o *testMessageWriterOutput) WriteChunk(chunk database.Chunk) error {
+func (o *testMessageWriterOutput) WriteChunk(chunk types.Chunk) error {
 	chunk.SequenceNumber = o.lastSequenceNumber + 1
 
 	o.chunks = append(o.chunks, chunk)
@@ -31,7 +30,7 @@ func TestMessageWriter(t *testing.T) {
 		msgHeaders     MessageHeaders
 		chunkSize      int
 		chunksToWrite  []string
-		expectedChunks []database.Chunk
+		expectedChunks []types.Chunk
 	}{
 		{
 			name: "Test 1",
@@ -46,7 +45,7 @@ func TestMessageWriter(t *testing.T) {
 			},
 			chunkSize:     8,
 			chunksToWrite: []string{"some chunk of data", "another chunk of data"},
-			expectedChunks: []database.Chunk{
+			expectedChunks: []types.Chunk{
 				{
 					SequenceNumber: 1,
 					ConversationID: 1,
@@ -127,7 +126,7 @@ func TestMessageWriter(t *testing.T) {
 			},
 			chunkSize:     8,
 			chunksToWrite: []string{"example data", "1234", "more data"},
-			expectedChunks: []database.Chunk{
+			expectedChunks: []types.Chunk{
 				{
 					SequenceNumber:    1,
 					ConversationID:    1,

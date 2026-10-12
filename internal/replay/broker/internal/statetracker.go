@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"iter"
 
-	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
@@ -210,7 +209,7 @@ func (t *StateTracker) DeleteConversation(replayID types.ConversationReplayID) {
 // on the subscription trigger and slot's current stream hash.
 // If successful, returns the matching replay ID and a copy of its slot state.
 // Otherwise, returns 0 and nil.
-func (t *StateTracker) FindSubscription(chunk *database.Chunk) (types.ConversationReplayID, *SlotState) {
+func (t *StateTracker) FindSubscription(chunk *types.Chunk) (types.ConversationReplayID, *SlotState) {
 	subsWithoutRoutes, ok := t.unassignedSubs[chunk.Slot]
 	if !ok {
 		return 0, nil

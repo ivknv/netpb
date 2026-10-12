@@ -3,13 +3,13 @@ package internal
 import (
 	"sync"
 
-	"github.com/ivknv/netpb/pkg/database"
+	"github.com/ivknv/netpb/pkg/types"
 )
 
 // InternalSubscription represents a broker subscription to a chunk.
 type InternalSubscription struct {
 	trigger       SubscriptionTrigger
-	chunkChannel  chan database.Chunk
+	chunkChannel  chan types.Chunk
 	acceptChannel chan struct{}
 	cancelChannel chan struct{}
 	ackChannel    chan struct{}
@@ -20,7 +20,7 @@ type InternalSubscription struct {
 func NewInternalSubscription(trigger SubscriptionTrigger) *InternalSubscription {
 	return &InternalSubscription{
 		trigger:       trigger,
-		chunkChannel:  make(chan database.Chunk),
+		chunkChannel:  make(chan types.Chunk),
 		acceptChannel: make(chan struct{}),
 		cancelChannel: make(chan struct{}),
 		ackChannel:    make(chan struct{}),
@@ -34,7 +34,7 @@ func (s *InternalSubscription) Trigger() SubscriptionTrigger {
 
 // ChunkChannel returns the channel that can be used to send/receive the chunk
 // that matches the subscription's trigger.
-func (s *InternalSubscription) ChunkChannel() chan database.Chunk {
+func (s *InternalSubscription) ChunkChannel() chan types.Chunk {
 	return s.chunkChannel
 }
 

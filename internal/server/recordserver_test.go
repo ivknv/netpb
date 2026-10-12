@@ -86,7 +86,7 @@ func TestRecordServer(t *testing.T) {
 func runRecordTest(
 	t *testing.T,
 	ctx context.Context,
-	playbook []database.Chunk,
+	playbook []types.Chunk,
 	recordClient *record.RecordClient,
 	sessionID types.RecordSessionID,
 ) {

@@ -4,7 +4,6 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
@@ -100,7 +99,7 @@ func (h *HedgeHelper) Unsubscribe(sequenceNumber types.SequenceNumber, replayID 
 // in ascending order by chunk sequence numbers). If a chunk's sequence number
 // is less than or equal to [HedgeHelper.LastSequenceNumber], it will be
 // ignored.
-func (h *HedgeHelper) OnChunkSent(chunk *database.Chunk) {
+func (h *HedgeHelper) OnChunkSent(chunk *types.Chunk) {
 	h.mutex.Lock()
 	defer h.mutex.Unlock()
 

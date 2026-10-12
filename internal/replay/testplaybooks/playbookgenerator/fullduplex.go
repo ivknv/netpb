@@ -7,7 +7,6 @@ import (
 	"math/rand/v2"
 	"slices"
 
-	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
@@ -32,7 +31,7 @@ type FullDuplexPlaybookSpec struct {
 	MaxMutations   int
 }
 
-func GenerateFullDuplexPlaybook(rng *rand.Rand, spec FullDuplexPlaybookSpec) []database.Chunk {
+func GenerateFullDuplexPlaybook(rng *rand.Rand, spec FullDuplexPlaybookSpec) []types.Chunk {
 	if spec.PeerCount < 1 {
 		panic(errors.New("FullDuplexPlaybookSpec.PeerCount must be at least 1"))
 	}
@@ -61,8 +60,8 @@ func GenerateFullDuplexPlaybook(rng *rand.Rand, spec FullDuplexPlaybookSpec) []d
 		panic(errors.New("FullDuplexPlaybookSpec.MaxMutations cannot be negative"))
 	}
 
-	conversations := make(map[types.Slot][][]database.Chunk)
-	conversations[spec.InputSlot] = make([][]database.Chunk, spec.ConversationCount)
+	conversations := make(map[types.Slot][][]types.Chunk)
+	conversations[spec.InputSlot] = make([][]types.Chunk, spec.ConversationCount)
 
 	for i := range spec.ConversationCount {
 		peer := rng.IntN(spec.PeerCount) + 1
@@ -84,7 +83,7 @@ func GenerateFullDuplexPlaybook(rng *rand.Rand, spec FullDuplexPlaybookSpec) []d
 			next, stop := iter.Pull(GenerateStream(rng, streamSpec))
 			defer stop()
 
-			var lastChunk database.Chunk
+			var lastChunk types.Chunk
 			var lastChunkValid bool
 
 			slot := streamSpec.Slot
@@ -143,7 +142,7 @@ func GenerateFullDuplexPlaybook(rng *rand.Rand, spec FullDuplexPlaybookSpec) []d
 		conversationCount++
 	}
 
-	conversations[spec.OutputSlot] = make([][]database.Chunk, conversationCount)
+	conversations[spec.OutputSlot] = make([][]types.Chunk, conversationCount)
 	for i := range conversationCount {
 		outputStream := slices.Clone(conversations[spec.InputSlot][i])
 		for j := range outputStream {
@@ -161,7 +160,7 @@ func GenerateFullDuplexPlaybook(rng *rand.Rand, spec FullDuplexPlaybookSpec) []d
 		conversations[spec.OutputSlot][i] = outputStream
 	}
 
-	allStreams := [][]database.Chunk{}
+	allStreams := [][]types.Chunk{}
 	for _, slot := range []types.Slot{spec.InputSlot, spec.OutputSlot} {
 		for _, stream := range conversations[slot] {
 			allStreams = append(allStreams, stream)
@@ -171,9 +170,9 @@ func GenerateFullDuplexPlaybook(rng *rand.Rand, spec FullDuplexPlaybookSpec) []d
 	return concatenateFullDuplexStreamsRandomly(rng, spec.InputSlot, allStreams)
 }
 
-func concatenateFullDuplexStreamsRandomly(rng *rand.Rand, inputSlot types.Slot, streams [][]database.Chunk) []database.Chunk {
-	result := []database.Chunk{}
-	remainingStreams := make([][]database.Chunk, len(streams))
+func concatenateFullDuplexStreamsRandomly(rng *rand.Rand, inputSlot types.Slot, streams [][]types.Chunk) []types.Chunk {
+	result := []types.Chunk{}
+	remainingStreams := make([][]types.Chunk, len(streams))
 	currentMsgNumbers := make(map[types.ConversationID]*int64)
 
 	copy(remainingStreams, streams)

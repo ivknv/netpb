@@ -1,12 +1,9 @@
 package replaytester
 
-import (
-	"github.com/ivknv/netpb/pkg/database"
-	"github.com/ivknv/netpb/pkg/types"
-)
+import "github.com/ivknv/netpb/pkg/types"
 
 type hashIndex struct {
-	hash2Conversation map[hashIndexKey]map[types.ConversationID]*database.Chunk
+	hash2Conversation map[hashIndexKey]map[types.ConversationID]*types.Chunk
 }
 
 type hashIndexKey struct {
@@ -26,11 +23,11 @@ func newHashIndexKey(slot types.Slot, peer1 types.PeerName, peer2 types.PeerName
 
 func newHashIndex() hashIndex {
 	return hashIndex{
-		hash2Conversation: make(map[hashIndexKey]map[types.ConversationID]*database.Chunk),
+		hash2Conversation: make(map[hashIndexKey]map[types.ConversationID]*types.Chunk),
 	}
 }
 
-func (i *hashIndex) GetChunkByHash(key hashIndexKey, filter func(*database.Chunk) bool) (*database.Chunk, bool) {
+func (i *hashIndex) GetChunkByHash(key hashIndexKey, filter func(*types.Chunk) bool) (*types.Chunk, bool) {
 	chunks, ok := i.hash2Conversation[key]
 	if !ok {
 		return nil, false
@@ -64,10 +61,10 @@ func (i *hashIndex) DeleteChunk(key hashIndexKey, sequenceNumber types.SequenceN
 	}
 }
 
-func (i *hashIndex) AddChunk(key hashIndexKey, chunk *database.Chunk) {
+func (i *hashIndex) AddChunk(key hashIndexKey, chunk *types.Chunk) {
 	chunks, ok := i.hash2Conversation[key]
 	if !ok {
-		chunks = make(map[types.ConversationID]*database.Chunk)
+		chunks = make(map[types.ConversationID]*types.Chunk)
 		i.hash2Conversation[key] = chunks
 	}
 

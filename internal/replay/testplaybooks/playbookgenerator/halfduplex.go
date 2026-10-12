@@ -7,7 +7,6 @@ import (
 	rand "math/rand/v2"
 	"slices"
 
-	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
@@ -33,7 +32,7 @@ type HalfDuplexPlaybookSpec struct {
 	MaxMutations   int
 }
 
-func GenerateHalfDuplexPlaybook(rng *rand.Rand, spec HalfDuplexPlaybookSpec) []database.Chunk {
+func GenerateHalfDuplexPlaybook(rng *rand.Rand, spec HalfDuplexPlaybookSpec) []types.Chunk {
 	if spec.PeerCount < 2 {
 		panic(errors.New("HalfDuplexPlaybookSpec.Peers must contain at least 2 elements"))
 	}
@@ -62,7 +61,7 @@ func GenerateHalfDuplexPlaybook(rng *rand.Rand, spec HalfDuplexPlaybookSpec) []d
 		panic(errors.New("HalfDuplexPlaybookSpec.MaxMutations cannot be negative"))
 	}
 
-	streams := make([][]database.Chunk, spec.ConversationCount)
+	streams := make([][]types.Chunk, spec.ConversationCount)
 
 	for i := range spec.ConversationCount {
 		slot := types.Slot(spec.MinSlot + rng.IntN(spec.MaxSlot-spec.MinSlot+1))
@@ -95,7 +94,7 @@ func GenerateHalfDuplexPlaybook(rng *rand.Rand, spec HalfDuplexPlaybookSpec) []d
 			next, stop := iter.Pull(GenerateStream(rng, streamSpec))
 			defer stop()
 
-			var lastChunk database.Chunk
+			var lastChunk types.Chunk
 			var lastChunkValid bool
 
 			for {
@@ -159,7 +158,7 @@ func GenerateHalfDuplexPlaybook(rng *rand.Rand, spec HalfDuplexPlaybookSpec) []d
 	return ConcatenateStreamsSequentially(streams)
 }
 
-func AddRandomMessage(rng *rand.Rand, charset string, chunkSize int, chunks []database.Chunk) []database.Chunk {
+func AddRandomMessage(rng *rand.Rand, charset string, chunkSize int, chunks []types.Chunk) []types.Chunk {
 	maxChunkPos := -1
 	for i := range len(chunks) {
 		if chunks[i].EndOfStream {
@@ -183,7 +182,7 @@ func AddRandomMessage(rng *rand.Rand, charset string, chunkSize int, chunks []da
 	for i := range buf {
 		buf[i] = charset[rng.IntN(len(charset))]
 	}
-	newChunk := database.Chunk{
+	newChunk := types.Chunk{
 		Slot:           tmpl.Slot,
 		ConversationID: tmpl.ConversationID,
 		Sender:         tmpl.Sender,
@@ -195,7 +194,7 @@ func AddRandomMessage(rng *rand.Rand, charset string, chunkSize int, chunks []da
 	return slices.Insert(chunks, pos+1, newChunk)
 }
 
-func SwapRandomMessageDirection(rng *rand.Rand, chunks []database.Chunk) {
+func SwapRandomMessageDirection(rng *rand.Rand, chunks []types.Chunk) {
 	if len(chunks) == 0 {
 		return
 	}
@@ -218,9 +217,9 @@ func SwapRandomMessageDirection(rng *rand.Rand, chunks []database.Chunk) {
 	}
 }
 
-func concatenateHalfDuplexStreamsRandomly(rng *rand.Rand, streams [][]database.Chunk) []database.Chunk {
-	result := []database.Chunk{}
-	remainingStreams := make([][]database.Chunk, len(streams))
+func concatenateHalfDuplexStreamsRandomly(rng *rand.Rand, streams [][]types.Chunk) []types.Chunk {
+	result := []types.Chunk{}
+	remainingStreams := make([][]types.Chunk, len(streams))
 
 	copy(remainingStreams, streams)
 

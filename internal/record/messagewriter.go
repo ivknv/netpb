@@ -4,13 +4,13 @@ import (
 	"errors"
 
 	"github.com/ivknv/netpb/internal/common"
-	"github.com/ivknv/netpb/pkg/database"
+	"github.com/ivknv/netpb/pkg/types"
 )
 
 type MessageWriterOutput interface {
 	// Write a chunk (e.g. to a database). Chunk's sequence number should be
 	// automatically assigned by this method.
-	WriteChunk(chunk database.Chunk) error
+	WriteChunk(chunk types.Chunk) error
 
 	// Close the output
 	Close() error
@@ -100,7 +100,7 @@ func (w *MessageWriter) flush(buf []byte, endOfMsg bool) error {
 
 	chunkNumber := w.lastChunkNumber + 1
 
-	chunk := database.Chunk{
+	chunk := types.Chunk{
 		ConversationID:    w.msgHeaders.ConversationID,
 		Slot:              w.msgHeaders.Slot,
 		MsgNumber:         w.msgHeaders.MsgNumber,

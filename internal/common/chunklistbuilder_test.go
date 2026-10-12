@@ -3,11 +3,11 @@ package common
 import (
 	"testing"
 
-	"github.com/ivknv/netpb/pkg/database"
+	"github.com/ivknv/netpb/pkg/types"
 )
 
 func TestChunkListBuilder(t *testing.T) {
-	expected := []database.Chunk{
+	expected := []types.Chunk{
 		{
 			SequenceNumber:    1,
 			ConversationID:    1,

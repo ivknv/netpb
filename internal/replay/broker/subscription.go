@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/ivknv/netpb/pkg/database"
+	"github.com/ivknv/netpb/pkg/types"
 )
 
 // Subscription provides control over an active broker subscription.
@@ -34,7 +34,7 @@ type Subscription interface {
 	// until either [Subscription.Accept] or [Subscription.Reject] is called.
 	//
 	// This method is not safe for concurrent use.
-	Wait(ctx context.Context, hedgeDelay time.Duration) (*database.Chunk, error)
+	Wait(ctx context.Context, hedgeDelay time.Duration) (*types.Chunk, error)
 
 	// Accept notifies the broker that the chunk has been accepted by the
 	// subscriber and unblocks the flow of chunks. It blocks until the broker

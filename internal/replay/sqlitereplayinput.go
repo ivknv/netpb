@@ -55,8 +55,8 @@ func (i *SQLiteReplayInput) GetFinalSequenceNumber(ctx context.Context) (types.S
 	return tx.GetFinalSequenceNumber(ctx)
 }
 
-func (i *SQLiteReplayInput) GetAllChunks(ctx context.Context) iter.Seq2[*database.Chunk, error] {
-	return func(yield func(*database.Chunk, error) bool) {
+func (i *SQLiteReplayInput) GetAllChunks(ctx context.Context) iter.Seq2[*types.Chunk, error] {
+	return func(yield func(*types.Chunk, error) bool) {
 		tx, err := i.db.Begin()
 		if err != nil {
 			_ = yield(nil, err)
@@ -73,14 +73,14 @@ func (i *SQLiteReplayInput) QueryChunk(
 	currentHashes map[types.Slot]string,
 	minSequenceNumber types.SequenceNumber,
 	trigger broker.SubscriptionTrigger,
-) (*database.Chunk, error) {
+) (*types.Chunk, error) {
 	tx, err := i.db.Begin()
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	var chunks iter.Seq2[*database.Chunk, error]
+	var chunks iter.Seq2[*types.Chunk, error]
 	if len(trigger.StreamHash) != 0 {
 		chunks = tx.MatchByContent(
 			ctx,
@@ -130,8 +130,8 @@ func (i *SQLiteReplayInput) QueryChunk(
 func (i *SQLiteReplayInput) QueryConversation(
 	ctx context.Context,
 	conversationID types.ConversationID,
-) iter.Seq2[*database.Chunk, error] {
-	return func(yield func(*database.Chunk, error) bool) {
+) iter.Seq2[*types.Chunk, error] {
+	return func(yield func(*types.Chunk, error) bool) {
 		tx, err := i.db.Begin()
 		if err != nil {
 			_ = yield(nil, err)

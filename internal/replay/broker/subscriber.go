@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/ivknv/netpb/internal/replay/broker/internal"
-	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
@@ -70,11 +69,11 @@ type subscriptionImpl struct {
 	broker               *ChunkBroker
 	internalSubscription *internal.InternalSubscription
 
-	result     *database.Chunk
+	result     *types.Chunk
 	hedgeError error
 }
 
-func (s *subscriptionImpl) Wait(ctx context.Context, hedgeDelay time.Duration) (*database.Chunk, error) {
+func (s *subscriptionImpl) Wait(ctx context.Context, hedgeDelay time.Duration) (*types.Chunk, error) {
 	if s.result != nil {
 		return s.result, nil
 	}

@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
@@ -19,7 +18,7 @@ func neverExists(
 	map[types.Slot]string,
 	types.SequenceNumber,
 	SubscriptionTrigger,
-) (*database.Chunk, error) {
+) (*types.Chunk, error) {
 	return nil, nil
 }
 
@@ -28,8 +27,8 @@ func alwaysExists(
 	map[types.Slot]string,
 	types.SequenceNumber,
 	SubscriptionTrigger,
-) (*database.Chunk, error) {
-	return &database.Chunk{SequenceNumber: 123}, nil
+) (*types.Chunk, error) {
+	return &types.Chunk{SequenceNumber: 123}, nil
 }
 
 func alwaysFails(
@@ -37,7 +36,7 @@ func alwaysFails(
 	map[types.Slot]string,
 	types.SequenceNumber,
 	SubscriptionTrigger,
-) (*database.Chunk, error) {
+) (*types.Chunk, error) {
 	return nil, errHedgeTest
 }
 
@@ -49,7 +48,7 @@ func TestSubscriberHedgeDelayWorks(t *testing.T) {
 
 	pub, sub := broker.Publisher(), broker.NewSubscriber()
 
-	chunk := database.Chunk{
+	chunk := types.Chunk{
 		SequenceNumber: 1,
 		Slot:           0,
 		ConversationID: 1,
@@ -103,7 +102,7 @@ func TestSubscriberHedgeWorks(t *testing.T) {
 		currentHashes map[types.Slot]string,
 		minSequenceNumber types.SequenceNumber,
 		trigger SubscriptionTrigger,
-	) (*database.Chunk, error) {
+	) (*types.Chunk, error) {
 		switch trigger.StreamHash {
 		case "s1":
 			return alwaysExists(ctx, currentHashes, minSequenceNumber, trigger)
@@ -121,7 +120,7 @@ func TestSubscriberHedgeWorks(t *testing.T) {
 	sub2 := broker.NewSubscriber()
 	sub3 := broker.NewSubscriber()
 
-	chunk := database.Chunk{
+	chunk := types.Chunk{
 		SequenceNumber: 1,
 		ConversationID: 1,
 		Slot:           0,
@@ -221,8 +220,8 @@ func TestSubscriberRequeriesOnExpiration(t *testing.T) {
 		currentHashes map[types.Slot]string,
 		minSequenceNumber types.SequenceNumber,
 		trigger SubscriptionTrigger,
-	) (*database.Chunk, error) {
-		return &database.Chunk{SequenceNumber: types.SequenceNumber(queryCalls.Add(1))}, nil
+	) (*types.Chunk, error) {
+		return &types.Chunk{SequenceNumber: types.SequenceNumber(queryCalls.Add(1))}, nil
 	}
 
 	broker := NewChunkBroker(hedge, nil, nil)
@@ -230,7 +229,7 @@ func TestSubscriberRequeriesOnExpiration(t *testing.T) {
 
 	pub := broker.Publisher()
 
-	chunk1 := database.Chunk{
+	chunk1 := types.Chunk{
 		SequenceNumber: 1,
 		ConversationID: 1,
 		Slot:           0,
@@ -301,7 +300,7 @@ func TestSubscriberRequeriesOnExpiration(t *testing.T) {
 func TestSubscriptionTriggerCheck(t *testing.T) {
 	t.Parallel()
 
-	chunk := database.Chunk{
+	chunk := types.Chunk{
 		SequenceNumber: 123,
 		ConversationID: 1,
 		Slot:           0,

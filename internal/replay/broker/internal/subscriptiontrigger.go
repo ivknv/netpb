@@ -1,9 +1,6 @@
 package internal
 
-import (
-	"github.com/ivknv/netpb/pkg/database"
-	"github.com/ivknv/netpb/pkg/types"
-)
+import "github.com/ivknv/netpb/pkg/types"
 
 // SubscriptionTrigger is used to match chunks based on either the stream hash
 // or sender/receiver pair.
@@ -23,7 +20,7 @@ type SubscriptionTrigger struct {
 
 // Check runs a check on the input chunk. Returns true if subscription can
 // trigger, false otherwise.
-func (t SubscriptionTrigger) Check(chunk *database.Chunk) bool {
+func (t SubscriptionTrigger) Check(chunk *types.Chunk) bool {
 	if t.Slot != chunk.Slot {
 		return false
 	}

@@ -18,7 +18,6 @@ import (
 	"github.com/ivknv/netpb/internal/replay/testplaybooks"
 	"github.com/ivknv/netpb/internal/replay/testplaybooks/playbookgenerator"
 	"github.com/ivknv/netpb/pkg/client/replay"
-	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
@@ -33,7 +32,7 @@ func TestReplayServer(t *testing.T) {
 
 		tests := []struct {
 			name       string
-			playbook   []database.Chunk
+			playbook   []types.Chunk
 			agentRoles []types.PeerName
 		}{
 			{"Server mode 1", testplaybooks.TestPlaybook1, []types.PeerName{"client"}},
@@ -284,7 +283,7 @@ func TestReplayServer(t *testing.T) {
 type replayConfig struct {
 	transport    *http.Transport
 	dbDir        string
-	playbook     []database.Chunk
+	playbook     []types.Chunk
 	agentRoles   []types.PeerName
 	playbookName string
 	queryDelay   time.Duration
@@ -354,7 +353,7 @@ func runReplay(config replayConfig, t *testing.T) {
 
 		states := map[types.Slot]*handlerState{}
 
-		handler := func(ctx context.Context, chunk *database.Chunk) (*replaytester.HandlerResult, error) {
+		handler := func(ctx context.Context, chunk *types.Chunk) (*replaytester.HandlerResult, error) {
 			var state *handlerState
 			func() {
 				mutex.Lock()

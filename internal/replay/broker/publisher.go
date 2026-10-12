@@ -3,7 +3,7 @@ package broker
 import (
 	"context"
 
-	"github.com/ivknv/netpb/pkg/database"
+	"github.com/ivknv/netpb/pkg/types"
 )
 
 // Publisher is a minimal broker handle that allows only to send chunks. No
@@ -26,6 +26,6 @@ type Publisher struct {
 // Context cancellation interrupts the method without breaking the internal
 // state. If an error is returned, the chunk has not been sent, but no
 // subscription was consumed either.
-func (p *Publisher) PublishChunk(ctx context.Context, chunk database.Chunk) error {
+func (p *Publisher) PublishChunk(ctx context.Context, chunk types.Chunk) error {
 	return p.broker.publishChunk(ctx, chunk)
 }

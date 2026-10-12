@@ -3,7 +3,6 @@ package replaytester
 import (
 	"iter"
 
-	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
@@ -12,7 +11,7 @@ type conversationMap struct {
 }
 
 type conversationEntry struct {
-	Slots map[types.Slot][]*database.Chunk
+	Slots map[types.Slot][]*types.Chunk
 	Peer1 types.PeerName
 	Peer2 types.PeerName
 }
@@ -25,10 +24,10 @@ func newConversationMap() conversationMap {
 	return conversationMap
 }
 
-func (m conversationMap) AddChunk(chunk *database.Chunk) {
+func (m conversationMap) AddChunk(chunk *types.Chunk) {
 	entry, ok := m.conversations[chunk.ConversationID]
 	if !ok {
-		entry = &conversationEntry{Slots: make(map[types.Slot][]*database.Chunk)}
+		entry = &conversationEntry{Slots: make(map[types.Slot][]*types.Chunk)}
 		entry.Peer1 = types.PeerName(chunk.Sender)
 		entry.Peer2 = types.PeerName(chunk.Receiver)
 

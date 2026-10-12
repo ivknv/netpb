@@ -20,7 +20,7 @@ func (q *addChunkQuery) Prepare(ctx context.Context, db *sql.DB) error {
 	`)
 }
 
-func (q *addChunkQuery) Exec(ctx context.Context, tx *sql.Tx, chunk Chunk) error {
+func (q *addChunkQuery) Exec(ctx context.Context, tx *sql.Tx, chunk types.Chunk) error {
 	_, err := q.Stmt(ctx, tx).ExecContext(
 		ctx,
 		chunk.SequenceNumber,
@@ -52,8 +52,8 @@ func (q *getAllChunksQuery) Prepare(ctx context.Context, db *sql.DB) error {
 	`)
 }
 
-func (q *getAllChunksQuery) Many(ctx context.Context, tx *sql.Tx) iter.Seq2[*Chunk, error] {
-	return func(yield func(*Chunk, error) bool) {
+func (q *getAllChunksQuery) Many(ctx context.Context, tx *sql.Tx) iter.Seq2[*types.Chunk, error] {
+	return func(yield func(*types.Chunk, error) bool) {
 		rows, err := q.Stmt(ctx, tx).QueryContext(ctx)
 		if err != nil {
 			_ = yield(nil, err)
@@ -62,7 +62,7 @@ func (q *getAllChunksQuery) Many(ctx context.Context, tx *sql.Tx) iter.Seq2[*Chu
 		defer func() { _ = rows.Close() }()
 
 		for rows.Next() {
-			chunk := Chunk{}
+			chunk := types.Chunk{}
 
 			err = rows.Scan(
 				&chunk.SequenceNumber,
@@ -108,8 +108,8 @@ func (q *getConversationChunksQuery) Prepare(ctx context.Context, db *sql.DB) er
 	`)
 }
 
-func (q *getConversationChunksQuery) Many(ctx context.Context, tx *sql.Tx, conversationID types.ConversationID) iter.Seq2[*Chunk, error] {
-	return func(yield func(*Chunk, error) bool) {
+func (q *getConversationChunksQuery) Many(ctx context.Context, tx *sql.Tx, conversationID types.ConversationID) iter.Seq2[*types.Chunk, error] {
+	return func(yield func(*types.Chunk, error) bool) {
 		rows, err := q.Stmt(ctx, tx).QueryContext(ctx, conversationID)
 		if err != nil {
 			_ = yield(nil, err)
@@ -118,7 +118,7 @@ func (q *getConversationChunksQuery) Many(ctx context.Context, tx *sql.Tx, conve
 		defer func() { _ = rows.Close() }()
 
 		for rows.Next() {
-			chunk := Chunk{ConversationID: conversationID}
+			chunk := types.Chunk{ConversationID: conversationID}
 
 			err = rows.Scan(
 				&chunk.SequenceNumber,
@@ -170,7 +170,7 @@ func (q *identifyChunkByContentQuery) Query(ctx context.Context, tx *sql.Tx, sig
 	)
 }
 
-func (q *identifyChunkByContentQuery) ScanRows(rows *sql.Rows, chunk *Chunk) error {
+func (q *identifyChunkByContentQuery) ScanRows(rows *sql.Rows, chunk *types.Chunk) error {
 	return rows.Scan(
 		&chunk.SequenceNumber,
 		&chunk.ConversationID,
@@ -187,8 +187,8 @@ func (q *identifyChunkByContentQuery) ScanRows(rows *sql.Rows, chunk *Chunk) err
 	)
 }
 
-func (q *identifyChunkByContentQuery) Many(ctx context.Context, tx *sql.Tx, sig ContentSignature) iter.Seq2[*Chunk, error] {
-	return func(yield func(*Chunk, error) bool) {
+func (q *identifyChunkByContentQuery) Many(ctx context.Context, tx *sql.Tx, sig ContentSignature) iter.Seq2[*types.Chunk, error] {
+	return func(yield func(*types.Chunk, error) bool) {
 		rows, err := q.Query(ctx, tx, sig)
 		if err != nil {
 			_ = yield(nil, err)
@@ -197,7 +197,7 @@ func (q *identifyChunkByContentQuery) Many(ctx context.Context, tx *sql.Tx, sig 
 		defer func() { _ = rows.Close() }()
 
 		for rows.Next() {
-			chunk := Chunk{HashSoFar: sig.HashSoFar}
+			chunk := types.Chunk{HashSoFar: sig.HashSoFar}
 			if err := q.ScanRows(rows, &chunk); err != nil {
 				_ = yield(nil, err)
 				return
@@ -236,7 +236,7 @@ func (q *identifyChunkByContentAndConversationIDQuery) Query(ctx context.Context
 	)
 }
 
-func (q *identifyChunkByContentAndConversationIDQuery) ScanRows(rows *sql.Rows, chunk *Chunk) error {
+func (q *identifyChunkByContentAndConversationIDQuery) ScanRows(rows *sql.Rows, chunk *types.Chunk) error {
 	return rows.Scan(
 		&chunk.SequenceNumber,
 		&chunk.Slot,
@@ -252,8 +252,8 @@ func (q *identifyChunkByContentAndConversationIDQuery) ScanRows(rows *sql.Rows, 
 	)
 }
 
-func (q *identifyChunkByContentAndConversationIDQuery) Many(ctx context.Context, tx *sql.Tx, sig ContentSignature) iter.Seq2[*Chunk, error] {
-	return func(yield func(*Chunk, error) bool) {
+func (q *identifyChunkByContentAndConversationIDQuery) Many(ctx context.Context, tx *sql.Tx, sig ContentSignature) iter.Seq2[*types.Chunk, error] {
+	return func(yield func(*types.Chunk, error) bool) {
 		rows, err := q.Query(ctx, tx, sig)
 		if err != nil {
 			_ = yield(nil, err)
@@ -262,7 +262,7 @@ func (q *identifyChunkByContentAndConversationIDQuery) Many(ctx context.Context,
 		defer func() { _ = rows.Close() }()
 
 		for rows.Next() {
-			chunk := Chunk{HashSoFar: sig.HashSoFar, ConversationID: sig.ConversationID}
+			chunk := types.Chunk{HashSoFar: sig.HashSoFar, ConversationID: sig.ConversationID}
 			if err := q.ScanRows(rows, &chunk); err != nil {
 				_ = yield(nil, err)
 				return
@@ -296,8 +296,8 @@ func (q *identifyNextChunkByDirectionQuery) Prepare(ctx context.Context, db *sql
 	`)
 }
 
-func (q *identifyNextChunkByDirectionQuery) Many(ctx context.Context, tx *sql.Tx, sig DirectionSignature) iter.Seq2[*Chunk, error] {
-	return func(yield func(*Chunk, error) bool) {
+func (q *identifyNextChunkByDirectionQuery) Many(ctx context.Context, tx *sql.Tx, sig DirectionSignature) iter.Seq2[*types.Chunk, error] {
+	return func(yield func(*types.Chunk, error) bool) {
 		rows, err := q.Stmt(ctx, tx).QueryContext(ctx,
 			sig.MinSequenceNumber,
 			sig.Slot,
@@ -312,7 +312,7 @@ func (q *identifyNextChunkByDirectionQuery) Many(ctx context.Context, tx *sql.Tx
 		defer func() { _ = rows.Close() }()
 
 		for rows.Next() {
-			chunk := Chunk{
+			chunk := types.Chunk{
 				Slot:         sig.Slot,
 				Sender:       sig.Sender,
 				Receiver:     sig.Receiver,
@@ -360,7 +360,7 @@ func (q *getChunkQuery) Prepare(ctx context.Context, db *sql.DB) error {
 	`)
 }
 
-func (q *getChunkQuery) One(ctx context.Context, tx *sql.Tx, sequenceNumber types.SequenceNumber) (*Chunk, error) {
+func (q *getChunkQuery) One(ctx context.Context, tx *sql.Tx, sequenceNumber types.SequenceNumber) (*types.Chunk, error) {
 	rows, err := q.Stmt(ctx, tx).QueryContext(ctx, sequenceNumber)
 	if err != nil {
 		return nil, err
@@ -375,7 +375,7 @@ func (q *getChunkQuery) One(ctx context.Context, tx *sql.Tx, sequenceNumber type
 		return nil, nil
 	}
 
-	chunk := Chunk{SequenceNumber: sequenceNumber}
+	chunk := types.Chunk{SequenceNumber: sequenceNumber}
 	err = rows.Scan(
 		&chunk.ConversationID,
 		&chunk.Slot,

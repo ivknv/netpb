@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
@@ -104,7 +103,7 @@ type streamMessageWriterOutput struct {
 	stream *RecordedStream
 }
 
-func (o *streamMessageWriterOutput) WriteChunk(chunk database.Chunk) error {
+func (o *streamMessageWriterOutput) WriteChunk(chunk types.Chunk) error {
 	// We assume that there is only writer per stream, this is enforced by
 	// [RecordedStream.StartNewMessage]'s semantics. It eliminates the risk of
 	// concurrent access/modification of these 2 stream fields used here.

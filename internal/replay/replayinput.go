@@ -5,7 +5,6 @@ import (
 	"iter"
 
 	"github.com/ivknv/netpb/internal/replay/broker"
-	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
@@ -21,7 +20,7 @@ type ReplayInput interface {
 
 	// GetAllChunks reads all the chunks from the playbook in sequence order.
 	// Context cancellation may interrupt the iterator and yield an error.
-	GetAllChunks(ctx context.Context) iter.Seq2[*database.Chunk, error]
+	GetAllChunks(ctx context.Context) iter.Seq2[*types.Chunk, error]
 
 	// QueryChunk checks if the chunk matching the
 	// current conversation state and subscription trigger exists in the database.
@@ -37,7 +36,7 @@ type ReplayInput interface {
 		currentHashes map[types.Slot]string,
 		minSequenceNumber types.SequenceNumber,
 		trigger broker.SubscriptionTrigger,
-	) (*database.Chunk, error)
+	) (*types.Chunk, error)
 
 	// QueryConversation reads the conversation chunks from the database up
 	// until it hits the end of conversation. Context cancellation may
@@ -45,7 +44,7 @@ type ReplayInput interface {
 	QueryConversation(
 		ctx context.Context,
 		conversationID types.ConversationID,
-	) iter.Seq2[*database.Chunk, error]
+	) iter.Seq2[*types.Chunk, error]
 
 	// CheckConversationState checks if a conversation with the given ID is
 	// compatible with the current state. If the conversation matches the

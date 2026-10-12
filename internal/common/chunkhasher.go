@@ -4,7 +4,6 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 
-	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
 	"github.com/zeebo/xxh3"
 )
@@ -20,8 +19,8 @@ type HashableChunk struct {
 	EndOfConversation bool
 }
 
-// MakeHashableChunk creates a [HashableChunk] instance from a [database.Chunk].
-func MakeHashableChunk(chunk database.Chunk) HashableChunk {
+// MakeHashableChunk creates a [HashableChunk] instance from a [types.Chunk].
+func MakeHashableChunk(chunk types.Chunk) HashableChunk {
 	return HashableChunk{
 		Slot:              chunk.Slot,
 		Sender:            chunk.Sender,
