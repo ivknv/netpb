@@ -56,7 +56,7 @@ type PlaybookTx struct {
 type ContentSignature struct {
 	MinSequenceNumber types.SequenceNumber // Minimum sequence number to match
 	ConversationID    types.ConversationID // Conversation ID to match (ignored if set to 0)
-	HashSoFar         string               // Hex-encoded rolling hash up to the current chunk to match
+	Hash              string               // Hex-encoded rolling hash up to the current chunk to match
 }
 
 // DirectionSignature is a signature used to match the next message based on
@@ -437,8 +437,7 @@ func (d *Playbook) create(ctx context.Context) error {
 // AddChunk inserts a single chunk into the database. The chunk data must
 // satisfy the schema constraints: data length must equal to the configured
 // chunk size (unless [Chunk.EndOfMessage] is true, in which case it may be
-// smaller), [Chunk.HashSoFar] and [Chunk.PreviousHash] must be exactly 32
-// characters.
+// smaller).
 func (tx *PlaybookTx) AddChunk(ctx context.Context, chunk types.Chunk) error {
 	if err := tx.pb.addChunkQuery.Exec(ctx, tx.tx, chunk); err != nil {
 		return err

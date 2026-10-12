@@ -81,12 +81,12 @@ func (i *SQLiteReplayInput) QueryChunk(
 	defer func() { _ = tx.Rollback() }()
 
 	var chunks iter.Seq2[*types.Chunk, error]
-	if len(trigger.StreamHash) != 0 {
+	if len(trigger.Hash) != 0 {
 		chunks = tx.MatchByContent(
 			ctx,
 			database.ContentSignature{
 				MinSequenceNumber: minSequenceNumber,
-				HashSoFar:         trigger.StreamHash,
+				Hash:              trigger.Hash,
 			},
 		)
 	} else {
@@ -163,7 +163,7 @@ func (i *SQLiteReplayInput) CheckConversationState(
 			continue
 		}
 
-		sig := database.ContentSignature{ConversationID: conversationID, HashSoFar: hash}
+		sig := database.ContentSignature{ConversationID: conversationID, Hash: hash}
 		found := false
 		for _, err := range tx.MatchByContent(ctx, sig) {
 			if err != nil {

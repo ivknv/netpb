@@ -25,7 +25,7 @@ func TestChunkBrokerSendAfterRecv(t *testing.T) {
 		ChunkNumber:    0,
 		Slot:           slot,
 		Data:           "first",
-		HashSoFar:      "s1",
+		Hash:           "s1",
 		PreviousHash:   "",
 		Sender:         "S",
 		Receiver:       "R",
@@ -36,7 +36,7 @@ func TestChunkBrokerSendAfterRecv(t *testing.T) {
 		ChunkNumber:    1,
 		Slot:           slot,
 		Data:           "second",
-		HashSoFar:      "s2",
+		Hash:           "s2",
 		PreviousHash:   "s1",
 		Sender:         "S",
 		Receiver:       "R",
@@ -50,7 +50,7 @@ func TestChunkBrokerSendAfterRecv(t *testing.T) {
 
 	wg.Go(func() {
 		for _, want := range []types.Chunk{chunk1, chunk2} {
-			subscription := sub.Subscribe(SubscriptionTrigger{StreamHash: want.HashSoFar, Slot: want.Slot})
+			subscription := sub.Subscribe(SubscriptionTrigger{Hash: want.Hash, Slot: want.Slot})
 			receivedChunk, err := subscription.Wait(ctx, 0)
 
 			if err != nil {
@@ -99,7 +99,7 @@ func TestChunkBrokerSendBeforeRecv(t *testing.T) {
 		MsgNumber:      0,
 		ChunkNumber:    0,
 		Data:           "first",
-		HashSoFar:      "s1",
+		Hash:           "s1",
 		PreviousHash:   "",
 		Sender:         "S",
 		Receiver:       "R",
@@ -121,7 +121,7 @@ func TestChunkBrokerSendBeforeRecv(t *testing.T) {
 		time.Sleep(1 * time.Millisecond)
 	}
 
-	subscription := sub.Subscribe(SubscriptionTrigger{StreamHash: chunk.HashSoFar, Slot: chunk.Slot})
+	subscription := sub.Subscribe(SubscriptionTrigger{Hash: chunk.Hash, Slot: chunk.Slot})
 	receivedChunk, err := subscription.Wait(ctx, 0)
 
 	if err != nil {
@@ -152,7 +152,7 @@ func TestChunkBrokerPredicates(t *testing.T) {
 		ConversationID: 1,
 		Slot:           slot,
 		Data:           "A",
-		HashSoFar:      "sA",
+		Hash:           "sA",
 		PreviousHash:   "",
 		Sender:         "SA",
 		Receiver:       "RA",
@@ -164,7 +164,7 @@ func TestChunkBrokerPredicates(t *testing.T) {
 		ConversationID: 2,
 		Slot:           slot,
 		Data:           "B",
-		HashSoFar:      "sB",
+		Hash:           "sB",
 		PreviousHash:   "",
 		Sender:         "SB",
 		Receiver:       "RB",
@@ -177,7 +177,7 @@ func TestChunkBrokerPredicates(t *testing.T) {
 		ConversationID: 1,
 		Slot:           slot,
 		Data:           "C",
-		HashSoFar:      "sC",
+		Hash:           "sC",
 		PreviousHash:   "sA",
 		Sender:         "SC",
 		Receiver:       "RC",
@@ -190,7 +190,7 @@ func TestChunkBrokerPredicates(t *testing.T) {
 		ConversationID: 2,
 		Slot:           slot,
 		Data:           "D",
-		HashSoFar:      "sD",
+		Hash:           "sD",
 		PreviousHash:   "sB",
 		Sender:         "SD",
 		Receiver:       "RD",
@@ -220,7 +220,7 @@ func TestChunkBrokerPredicates(t *testing.T) {
 			sub1,
 			[]types.Chunk{chunkB, chunkD},
 			[]SubscriptionTrigger{
-				{StreamHash: "sB", Slot: slot},
+				{Hash: "sB", Slot: slot},
 				{Sender: "SD", Receiver: "RD", Slot: slot},
 			},
 		},
@@ -228,7 +228,7 @@ func TestChunkBrokerPredicates(t *testing.T) {
 			sub2,
 			[]types.Chunk{chunkA, chunkC},
 			[]SubscriptionTrigger{
-				{StreamHash: "sA", Slot: slot},
+				{Hash: "sA", Slot: slot},
 				{Sender: "SC", Receiver: "RC", Slot: slot},
 			},
 		},
@@ -287,7 +287,7 @@ func TestChunkBrokerSlots(t *testing.T) {
 		ChunkNumber:    0,
 		Slot:           slotA,
 		Data:           "A",
-		HashSoFar:      "sA",
+		Hash:           "sA",
 		PreviousHash:   "",
 		Sender:         "S",
 		Receiver:       "R",
@@ -299,7 +299,7 @@ func TestChunkBrokerSlots(t *testing.T) {
 		ChunkNumber:    0,
 		Slot:           slotB,
 		Data:           "B",
-		HashSoFar:      "sB",
+		Hash:           "sB",
 		PreviousHash:   "",
 		Sender:         "S",
 		Receiver:       "R",
@@ -374,7 +374,7 @@ func TestChunkBrokerNoSubscription(t *testing.T) {
 		ChunkNumber:    0,
 		Slot:           0,
 		Data:           "first",
-		HashSoFar:      "s1",
+		Hash:           "s1",
 		PreviousHash:   "",
 		Sender:         "S",
 		Receiver:       "R",
@@ -422,7 +422,7 @@ func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
 		ChunkNumber:    0,
 		Slot:           slot,
 		Data:           "setup",
-		HashSoFar:      "s1",
+		Hash:           "s1",
 		PreviousHash:   "",
 		Sender:         "S",
 		Receiver:       "R",
@@ -463,7 +463,7 @@ func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
 		}
 	})
 	wg.Go(func() {
-		subscription := subs[2].Subscribe(SubscriptionTrigger{StreamHash: "wrong", Slot: slot})
+		subscription := subs[2].Subscribe(SubscriptionTrigger{Hash: "wrong", Slot: slot})
 		defer subscription.Reject()
 
 		_, err := subscription.Wait(ctx, 0)
@@ -488,7 +488,7 @@ func TestChunkBrokerNoMatchingSubscription(t *testing.T) {
 		ChunkNumber:    1,
 		Slot:           slot,
 		Data:           "unwanted",
-		HashSoFar:      "s2",
+		Hash:           "s2",
 		PreviousHash:   "",
 		Sender:         "S",
 		Receiver:       "R",
@@ -524,7 +524,7 @@ func TestChunkBrokerSubscriptionLifecycle(t *testing.T) {
 		ChunkNumber:    0,
 		Slot:           0,
 		Data:           "first",
-		HashSoFar:      "s1",
+		Hash:           "s1",
 		PreviousHash:   "",
 		Sender:         "S",
 		Receiver:       "R",
@@ -593,7 +593,7 @@ func TestChunkBrokerCancellation(t *testing.T) {
 		ChunkNumber:    0,
 		Slot:           0,
 		Data:           "first",
-		HashSoFar:      "s1",
+		Hash:           "s1",
 		PreviousHash:   "",
 		Sender:         "S",
 		Receiver:       "R",
@@ -686,7 +686,7 @@ func TestChunkBrokerIdempotent(t *testing.T) {
 			ChunkNumber:    0,
 			Slot:           0,
 			Data:           "first",
-			HashSoFar:      "s1",
+			Hash:           "s1",
 			PreviousHash:   "",
 			Sender:         "S",
 			Receiver:       "R",
@@ -698,7 +698,7 @@ func TestChunkBrokerIdempotent(t *testing.T) {
 			ChunkNumber:    1,
 			Slot:           0,
 			Data:           "second",
-			HashSoFar:      "s2",
+			Hash:           "s2",
 			PreviousHash:   "s1",
 			Sender:         "S",
 			Receiver:       "R",
@@ -709,8 +709,8 @@ func TestChunkBrokerIdempotent(t *testing.T) {
 		for _, expectedChunk := range chunks {
 			subscription := sub.Subscribe(
 				SubscriptionTrigger{
-					StreamHash: expectedChunk.HashSoFar,
-					Slot:       expectedChunk.Slot,
+					Hash: expectedChunk.Hash,
+					Slot: expectedChunk.Slot,
 				},
 			)
 			receivedChunk, err := subscription.Wait(ctx, 0)

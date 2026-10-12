@@ -16,7 +16,7 @@ func TestHedgeHelperNotification(t *testing.T) {
 		SequenceNumber: 123,
 		Slot:           0,
 		Data:           "first",
-		HashSoFar:      "s1",
+		Hash:           "s1",
 		PreviousHash:   "",
 		Sender:         "S",
 		Receiver:       "R",

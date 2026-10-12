@@ -109,7 +109,7 @@ func (b ChunkListBuilder) Chunk(data string, endOfMessage bool) ChunkListBuilder
 	}
 
 	state.lastHash = ComputeChunkHash(state.lastHash, MakeHashableChunk(chunk))
-	chunk.HashSoFar = state.lastHash
+	chunk.Hash = state.lastHash
 
 	b.state.chunks = append(b.state.chunks, chunk)
 

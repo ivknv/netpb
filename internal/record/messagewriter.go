@@ -115,7 +115,7 @@ func (w *MessageWriter) flush(buf []byte, endOfMsg bool) error {
 	}
 
 	newHash := common.ComputeChunkHash(w.lastHash, common.MakeHashableChunk(chunk))
-	chunk.HashSoFar = newHash
+	chunk.Hash = newHash
 
 	err := w.output.WriteChunk(chunk)
 	if err != nil {

@@ -400,7 +400,7 @@ func runReplay(config replayConfig, t *testing.T) {
 				endOfStream = chunk.EndOfStream
 				endOfConversation = chunk.EndOfConversation
 
-				state.hash = chunk.HashSoFar
+				state.hash = chunk.Hash
 			} else {
 				if state.reader == nil {
 					state.reader = replayClient.ReadMessage(

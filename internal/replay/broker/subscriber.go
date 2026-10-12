@@ -98,7 +98,7 @@ func (s *subscriptionImpl) Wait(ctx context.Context, hedgeDelay time.Duration) (
 	// exists at some point.
 	needQuery := hedgeDelay >= 0 &&
 		s.broker.queryFunc != nil &&
-		(currentHash == "" || s.trigger.StreamHash != "")
+		(currentHash == "" || s.trigger.Hash != "")
 	s.hedgeError = nil
 
 	if needQuery {

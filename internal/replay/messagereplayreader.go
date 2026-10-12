@@ -128,7 +128,7 @@ func (r *MessageReplayReader) ackChunk() error {
 		return nil
 	}
 
-	r.state.parent.hash = chunk.HashSoFar
+	r.state.parent.hash = chunk.Hash
 	r.state.currentChunk = nil
 
 	r.state.parent.deps.AckChunkCallback(chunk.SequenceNumber)

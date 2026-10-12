@@ -95,4 +95,3 @@ func (s *RecordSession) deleteConversation(conversationID types.ConversationID) 
 
 	delete(s.conversations, conversationID)
 }
-

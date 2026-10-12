@@ -9,12 +9,12 @@ type SubscriptionTrigger struct {
 	Slot types.Slot
 
 	// Stream hash that the chunk must match (if empty, will be ignored)
-	StreamHash string
+	Hash string
 
-	// Sender that the chunk must match. Checked only if StreamHash is empty.
+	// Sender that the chunk must match. Checked only if Hash is empty.
 	Sender types.Sender
 
-	// Receiver that the chunk must match. Checked only if StreamHash is empty.
+	// Receiver that the chunk must match. Checked only if Hash is empty.
 	Receiver types.Receiver
 }
 
@@ -25,8 +25,8 @@ func (t SubscriptionTrigger) Check(chunk *types.Chunk) bool {
 		return false
 	}
 
-	if len(t.StreamHash) > 0 {
-		return t.StreamHash == chunk.HashSoFar
+	if len(t.Hash) > 0 {
+		return t.Hash == chunk.Hash
 	}
 
 	return t.Sender == chunk.Sender && t.Receiver == chunk.Receiver

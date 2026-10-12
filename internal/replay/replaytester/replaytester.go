@@ -51,7 +51,7 @@ func RunReplayTest(ctx context.Context, setupFunc SetupFunc, chunks []types.Chun
 				chunk.Slot,
 				types.PeerName(chunk.Sender),
 				types.PeerName(chunk.Receiver),
-				chunk.HashSoFar,
+				chunk.Hash,
 			),
 			chunk,
 		)
@@ -165,7 +165,7 @@ func (tester *replayTester) run(parentCtx context.Context) error {
 	for conversationID, conversation := range tester.conversationMap.Conversations() {
 		states := map[types.Slot]string{}
 		for slot, chunks := range conversation.Slots {
-			states[slot] = chunks[len(chunks)-1].HashSoFar
+			states[slot] = chunks[len(chunks)-1].Hash
 		}
 
 		finalStates[conversationID] = states
@@ -311,7 +311,7 @@ func (w *replayWorker) pickNextChunk() (*types.Chunk, error) {
 
 	filter := func(candidate *types.Chunk) bool {
 		_, ok := w.tester.hashIndex.GetChunkByHash(
-			newHashIndexKey(w.slot, w.conv.Peer1, w.conv.Peer2, candidate.HashSoFar),
+			newHashIndexKey(w.slot, w.conv.Peer1, w.conv.Peer2, candidate.Hash),
 			func(c *types.Chunk) bool {
 				innerFilter := func(chunk *types.Chunk) bool {
 					return chunk.ConversationID == c.ConversationID

@@ -119,7 +119,7 @@ func (o *streamMessageWriterOutput) WriteChunk(chunk types.Chunk) error {
 		return err
 	}
 
-	o.stream.hash = chunk.HashSoFar
+	o.stream.hash = chunk.Hash
 	o.stream.nextSequenceNumber = 0
 
 	return nil

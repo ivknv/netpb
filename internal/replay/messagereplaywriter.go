@@ -120,7 +120,7 @@ func (w *MessageReplayWriter) getNextChunk(streamHash string) error {
 	w.state.parent.deps.StallDeadline.Stall()
 	defer w.state.parent.deps.StallDeadline.Unstall()
 
-	trigger := broker.SubscriptionTrigger{Slot: w.state.parent.config.Slot, StreamHash: streamHash}
+	trigger := broker.SubscriptionTrigger{Slot: w.state.parent.config.Slot, Hash: streamHash}
 	subscription := w.state.parent.deps.Subscriber.Subscribe(trigger)
 
 	chunk, err := subscription.Wait(w.ctx, w.queryDelay)

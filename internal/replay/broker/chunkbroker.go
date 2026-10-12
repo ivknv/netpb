@@ -384,7 +384,7 @@ func (b *ChunkBroker) closeSubscription(
 				s.Subscription = nil
 			}
 
-			s.CurrentHash = chunk.HashSoFar
+			s.CurrentHash = chunk.Hash
 			s.LastMsgNumber = chunk.MsgNumber
 			s.LastChunkNumber = chunk.ChunkNumber
 

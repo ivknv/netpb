@@ -48,7 +48,7 @@ type Chunk struct {
 	Sender            Sender         // String that identifies the sender peer of this chunk/message
 	Receiver          Receiver       // String that identifies the receiver peer of this chunk/message
 	Data              string         // Data that is carried by the chunk
-	HashSoFar         string         // hex-encoded 128-bit rolling hash of all data in the stream up to this chunk
+	Hash              string         // hex-encoded 128-bit rolling hash of all data in the stream up to this chunk
 	PreviousHash      string         // Hash of the previous chunk (or empty string if there is no previous chunk)
 	EndOfMessage      bool           // True if this is the last chunk in the message
 	EndOfStream       bool           // True if this is the last message of the stream (must be set for all chunks in the message)
@@ -65,7 +65,7 @@ func (c Chunk) Equal(other Chunk) bool {
 		c.Sender == other.Sender &&
 		c.Receiver == other.Receiver &&
 		c.Data == other.Data &&
-		c.HashSoFar == other.HashSoFar &&
+		c.Hash == other.Hash &&
 		c.PreviousHash == other.PreviousHash &&
 		c.MsgNumber == other.MsgNumber &&
 		c.EndOfMessage == other.EndOfMessage &&

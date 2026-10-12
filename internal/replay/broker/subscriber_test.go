@@ -53,7 +53,7 @@ func TestSubscriberHedgeDelayWorks(t *testing.T) {
 		Slot:           0,
 		ConversationID: 1,
 		Data:           "first",
-		HashSoFar:      "s1",
+		Hash:           "s1",
 		PreviousHash:   "",
 		Sender:         "S",
 		Receiver:       "R",
@@ -66,7 +66,7 @@ func TestSubscriberHedgeDelayWorks(t *testing.T) {
 	defer wg.Wait()
 
 	wg.Go(func() {
-		subscription := sub.Subscribe(SubscriptionTrigger{StreamHash: "s1", Slot: chunk.Slot})
+		subscription := sub.Subscribe(SubscriptionTrigger{Hash: "s1", Slot: chunk.Slot})
 		receivedChunk, err := subscription.Wait(ctx, time.Second)
 		if err != nil {
 			t.Errorf("Wait: %v", err)
@@ -103,7 +103,7 @@ func TestSubscriberHedgeWorks(t *testing.T) {
 		minSequenceNumber types.SequenceNumber,
 		trigger SubscriptionTrigger,
 	) (*types.Chunk, error) {
-		switch trigger.StreamHash {
+		switch trigger.Hash {
 		case "s1":
 			return alwaysExists(ctx, currentHashes, minSequenceNumber, trigger)
 		case "s2":
@@ -125,7 +125,7 @@ func TestSubscriberHedgeWorks(t *testing.T) {
 		ConversationID: 1,
 		Slot:           0,
 		Data:           "first",
-		HashSoFar:      "s1",
+		Hash:           "s1",
 		PreviousHash:   "",
 		Sender:         "S",
 		Receiver:       "R",
@@ -143,7 +143,7 @@ func TestSubscriberHedgeWorks(t *testing.T) {
 	wg.Go(func() {
 		defer activeCount.Add(-1)
 
-		subscription := sub1.Subscribe(SubscriptionTrigger{StreamHash: "s2", Slot: chunk.Slot})
+		subscription := sub1.Subscribe(SubscriptionTrigger{Hash: "s2", Slot: chunk.Slot})
 
 		// Should fail immediately
 		_, err := subscription.Wait(ctx, 0)
@@ -158,7 +158,7 @@ func TestSubscriberHedgeWorks(t *testing.T) {
 	wg.Go(func() {
 		defer activeCount.Add(-1)
 
-		subscription := sub2.Subscribe(SubscriptionTrigger{StreamHash: "s1", Slot: chunk.Slot})
+		subscription := sub2.Subscribe(SubscriptionTrigger{Hash: "s1", Slot: chunk.Slot})
 
 		// Should succeed immediately
 		receivedChunk, err := subscription.Wait(ctx, 0)
@@ -185,7 +185,7 @@ func TestSubscriberHedgeWorks(t *testing.T) {
 		defer activeCount.Add(-1)
 
 		// Should fail with errHedgeTest immediately
-		_, err := sub3.Subscribe(SubscriptionTrigger{StreamHash: "s3", Slot: chunk.Slot}).Wait(ctx, 0)
+		_, err := sub3.Subscribe(SubscriptionTrigger{Hash: "s3", Slot: chunk.Slot}).Wait(ctx, 0)
 
 		if !errors.Is(err, errHedgeTest) {
 			t.Errorf("Wait: expected err=%v, got %v instead", errHedgeTest, err)
@@ -234,7 +234,7 @@ func TestSubscriberRequeriesOnExpiration(t *testing.T) {
 		ConversationID: 1,
 		Slot:           0,
 		Data:           "first",
-		HashSoFar:      "s1",
+		Hash:           "s1",
 		PreviousHash:   "",
 		Sender:         "S",
 		Receiver:       "R",
@@ -251,7 +251,7 @@ func TestSubscriberRequeriesOnExpiration(t *testing.T) {
 	sub := broker.NewSubscriber()
 
 	wg.Go(func() {
-		subscription := sub.Subscribe(SubscriptionTrigger{StreamHash: "s1", Slot: chunk2.Slot})
+		subscription := sub.Subscribe(SubscriptionTrigger{Hash: "s1", Slot: chunk2.Slot})
 
 		receivedChunk, err := subscription.Wait(ctx, 10*time.Millisecond)
 		if err != nil {
@@ -307,7 +307,7 @@ func TestSubscriptionTriggerCheck(t *testing.T) {
 		MsgNumber:      3,
 		ChunkNumber:    7,
 		Data:           "data",
-		HashSoFar:      "s1",
+		Hash:           "s1",
 		PreviousHash:   "",
 		Sender:         "S",
 		Receiver:       "R",
@@ -320,17 +320,17 @@ func TestSubscriptionTriggerCheck(t *testing.T) {
 	}{
 		{
 			name:           "stream hash trigger",
-			trigger:        SubscriptionTrigger{StreamHash: "s1", Slot: chunk.Slot},
+			trigger:        SubscriptionTrigger{Hash: "s1", Slot: chunk.Slot},
 			expectedResult: true,
 		},
 		{
 			name:           "stream hash trigger (wrong hash)",
-			trigger:        SubscriptionTrigger{StreamHash: "s999", Slot: chunk.Slot},
+			trigger:        SubscriptionTrigger{Hash: "s999", Slot: chunk.Slot},
 			expectedResult: false,
 		},
 		{
 			name:           "stream hash trigger (wrong slot)",
-			trigger:        SubscriptionTrigger{StreamHash: "s1", Slot: chunk.Slot + 1},
+			trigger:        SubscriptionTrigger{Hash: "s1", Slot: chunk.Slot + 1},
 			expectedResult: false,
 		},
 		{

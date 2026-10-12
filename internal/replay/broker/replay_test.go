@@ -422,7 +422,7 @@ func runChunkBrokerReplayTest(parentCtx context.Context, chunks []types.Chunk, s
 			}
 
 			if slices.Contains(senderRoles, chunk.Sender) {
-				trigger.StreamHash = chunk.HashSoFar
+				trigger.Hash = chunk.Hash
 			}
 
 			subscription := subscriber.Subscribe(trigger)
@@ -455,7 +455,7 @@ func runChunkBrokerReplayTest(parentCtx context.Context, chunks []types.Chunk, s
 			return &replaytester.HandlerResult{
 				EndOfMessage: receivedChunk.EndOfMessage,
 				EndOfStream:  receivedChunk.EndOfStream,
-				Hash:         receivedChunk.HashSoFar,
+				Hash:         receivedChunk.Hash,
 			}, nil
 		}
 
@@ -494,7 +494,7 @@ func runChunkBrokerReplayTest(parentCtx context.Context, chunks []types.Chunk, s
 func makeChunkQueryFunc(chunks []types.Chunk, checkState CheckStateQueryFunc) ChunkQueryFunc {
 	hashIndex := make(map[string][]types.Chunk)
 	for _, chunk := range chunks {
-		hashIndex[chunk.HashSoFar] = append(hashIndex[chunk.HashSoFar], chunk)
+		hashIndex[chunk.Hash] = append(hashIndex[chunk.Hash], chunk)
 	}
 
 	return func(
@@ -504,9 +504,9 @@ func makeChunkQueryFunc(chunks []types.Chunk, checkState CheckStateQueryFunc) Ch
 		trigger SubscriptionTrigger,
 	) (*types.Chunk, error) {
 		var candidates iter.Seq[*types.Chunk]
-		if trigger.StreamHash != "" {
+		if trigger.Hash != "" {
 			candidates = func(yield func(*types.Chunk) bool) {
-				bucket := hashIndex[trigger.StreamHash]
+				bucket := hashIndex[trigger.Hash]
 				for i := range bucket {
 					chunk := &bucket[i]
 					if chunk.SequenceNumber < minSequenceNumber {
@@ -565,7 +565,7 @@ func makeCheckStateQueryFunc(chunks []types.Chunk) CheckStateQueryFunc {
 	index := make(map[key]struct{})
 	for i := range chunks {
 		chunk := &chunks[i]
-		index[key{id: chunk.ConversationID, hash: chunk.HashSoFar}] = struct{}{}
+		index[key{id: chunk.ConversationID, hash: chunk.Hash}] = struct{}{}
 	}
 
 	return func(

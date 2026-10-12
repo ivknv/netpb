@@ -30,7 +30,7 @@ func (q *addChunkQuery) Exec(ctx context.Context, tx *sql.Tx, chunk types.Chunk)
 		chunk.Sender,
 		chunk.Receiver,
 		[]byte(chunk.Data),
-		chunk.HashSoFar,
+		chunk.Hash,
 		chunk.PreviousHash,
 		chunk.EndOfMessage,
 		chunk.MsgNumber,
@@ -72,7 +72,7 @@ func (q *getAllChunksQuery) Many(ctx context.Context, tx *sql.Tx) iter.Seq2[*typ
 				&chunk.Sender,
 				&chunk.Receiver,
 				&chunk.Data,
-				&chunk.HashSoFar,
+				&chunk.Hash,
 				&chunk.PreviousHash,
 				&chunk.EndOfMessage,
 				&chunk.MsgNumber,
@@ -127,7 +127,7 @@ func (q *getConversationChunksQuery) Many(ctx context.Context, tx *sql.Tx, conve
 				&chunk.Sender,
 				&chunk.Receiver,
 				&chunk.Data,
-				&chunk.HashSoFar,
+				&chunk.Hash,
 				&chunk.PreviousHash,
 				&chunk.EndOfMessage,
 				&chunk.MsgNumber,
@@ -166,7 +166,7 @@ func (q *identifyChunkByContentQuery) Prepare(ctx context.Context, db *sql.DB) e
 func (q *identifyChunkByContentQuery) Query(ctx context.Context, tx *sql.Tx, sig ContentSignature) (*sql.Rows, error) {
 	return q.Stmt(ctx, tx).QueryContext(ctx,
 		sig.MinSequenceNumber,
-		sig.HashSoFar,
+		sig.Hash,
 	)
 }
 
@@ -197,7 +197,7 @@ func (q *identifyChunkByContentQuery) Many(ctx context.Context, tx *sql.Tx, sig 
 		defer func() { _ = rows.Close() }()
 
 		for rows.Next() {
-			chunk := types.Chunk{HashSoFar: sig.HashSoFar}
+			chunk := types.Chunk{Hash: sig.Hash}
 			if err := q.ScanRows(rows, &chunk); err != nil {
 				_ = yield(nil, err)
 				return
@@ -232,7 +232,7 @@ func (q *identifyChunkByContentAndConversationIDQuery) Query(ctx context.Context
 	return q.Stmt(ctx, tx).QueryContext(ctx,
 		sig.MinSequenceNumber,
 		sig.ConversationID,
-		sig.HashSoFar,
+		sig.Hash,
 	)
 }
 
@@ -262,7 +262,7 @@ func (q *identifyChunkByContentAndConversationIDQuery) Many(ctx context.Context,
 		defer func() { _ = rows.Close() }()
 
 		for rows.Next() {
-			chunk := types.Chunk{HashSoFar: sig.HashSoFar, ConversationID: sig.ConversationID}
+			chunk := types.Chunk{Hash: sig.Hash, ConversationID: sig.ConversationID}
 			if err := q.ScanRows(rows, &chunk); err != nil {
 				_ = yield(nil, err)
 				return
@@ -324,7 +324,7 @@ func (q *identifyNextChunkByDirectionQuery) Many(ctx context.Context, tx *sql.Tx
 				&chunk.MsgNumber,
 				&chunk.ChunkNumber,
 				&chunk.Data,
-				&chunk.HashSoFar,
+				&chunk.Hash,
 				&chunk.EndOfMessage,
 				&chunk.EndOfStream,
 				&chunk.EndOfConversation,
@@ -383,7 +383,7 @@ func (q *getChunkQuery) One(ctx context.Context, tx *sql.Tx, sequenceNumber type
 		&chunk.Sender,
 		&chunk.Receiver,
 		&chunk.Data,
-		&chunk.HashSoFar,
+		&chunk.Hash,
 		&chunk.PreviousHash,
 		&chunk.EndOfMessage,
 		&chunk.MsgNumber,

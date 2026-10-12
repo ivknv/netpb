@@ -207,7 +207,7 @@ func FinalizeChunks(chunks []types.Chunk) {
 
 		chunk.SequenceNumber = types.SequenceNumber(i + 1)
 		chunk.PreviousHash = prevHash
-		chunk.HashSoFar = nextHash
+		chunk.Hash = nextHash
 
 		hashStates[k] = nextHash
 	}
