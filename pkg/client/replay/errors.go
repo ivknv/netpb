@@ -9,9 +9,6 @@ import (
 )
 
 var (
-	// ErrChunkMismatch means a mismatch has been encountered during replay.
-	ErrChunkMismatch = errors.New("chunk mismatch during replay")
-
 	// ErrConversationNotFound means requested conversation replay does not exist.
 	ErrConversationNotFound = errors.New("conversation not found")
 
@@ -123,8 +120,7 @@ func IsReplayError(err error) bool {
 		return true
 	}
 
-	return errors.Is(err, ErrChunkMismatch) ||
-		errors.Is(err, ErrConversationNotFound) ||
+	return errors.Is(err, ErrConversationNotFound) ||
 		errors.Is(err, ErrStreamNotFound) ||
 		errors.Is(err, ErrSessionNotFound) ||
 		errors.Is(err, ErrSessionExists) ||
