@@ -146,8 +146,8 @@ func convertErrorObject(errobj *commonapi.Error) error {
 	switch errobj.Code {
 	case commonapi.ErrChunkMismatch:
 		err := &ChunkMismatchError{}
-		if errobj.ReplayID != nil {
-			err.ReplayID = types.ConversationReplayID(*errobj.ReplayID)
+		if errobj.ReplayId != nil {
+			err.ReplayID = types.ConversationReplayID(*errobj.ReplayId)
 		}
 
 		if errobj.Slot != nil {

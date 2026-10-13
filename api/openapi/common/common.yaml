@@ -82,7 +82,7 @@ components:
             - ErrStreamFinalized
             - ErrConversationFinalized
             - ErrConversationNotEmpty
-        replayID:
+        replay_id:
           description: Affected conversation replay ID, only for ErrChunkMismatch.
           type: integer
           format: int64

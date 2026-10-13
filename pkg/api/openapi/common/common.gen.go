@@ -112,8 +112,8 @@ type Error struct {
 	// shared by many hosts/users/agents.
 	Receiver *PeerName `json:"receiver,omitempty"`
 
-	// ReplayID Affected conversation replay ID, only for ErrChunkMismatch.
-	ReplayID *int64 `json:"replayID,omitempty"`
+	// ReplayId Affected conversation replay ID, only for ErrChunkMismatch.
+	ReplayId *int64 `json:"replay_id,omitempty"`
 
 	// Sender An arbitrary string that identifies the peer. It's often useful to
 	// include the protocol name in the string. The same peer name can be

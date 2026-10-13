@@ -812,7 +812,7 @@ func convertReplayError(err error) commonapi.Error {
 		errObj := commonapi.Error{
 			Code:              commonapi.ErrChunkMismatch,
 			Message:           err.Error(),
-			ReplayID:          new(int64(e.ReplayID)),
+			ReplayId:          new(int64(e.ReplayID)),
 			Slot:              new(commonapi.Slot(e.Slot)),
 			Sender:            new(commonapi.PeerName(e.Sender)),
 			Receiver:          new(commonapi.PeerName(e.Receiver)),
