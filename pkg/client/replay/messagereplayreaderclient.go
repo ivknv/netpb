@@ -173,7 +173,7 @@ func (client *MessageReplayReaderClient) CheckEOF() error {
 		)
 	}
 
-	return io.EOF
+	return nil
 }
 
 // EndOfStream returns true if the current/last read message marks end of the
