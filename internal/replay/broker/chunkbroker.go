@@ -9,7 +9,6 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/ivknv/netpb/internal/replay/broker/internal"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
@@ -21,13 +20,13 @@ import (
 type ChunkBroker struct {
 	mutex sync.Mutex
 
-	stateTracker internal.StateTracker
-	router       internal.ConversationRouter
+	stateTracker stateTracker
+	router       conversationRouter
 
 	bufferedChunk         *types.Chunk
 	publisherNotification chan struct{}
 
-	hedgeHelper *internal.HedgeHelper
+	hedgeHelper *hedgeHelper
 
 	queryFunc             ChunkQueryFunc
 	conversationQueryFunc ConversationQueryFunc
@@ -50,7 +49,7 @@ type ChunkQueryFunc func(
 	ctx context.Context,
 	currentHashes map[types.Slot]string,
 	minSequenceNumber types.SequenceNumber,
-	trigger internal.SubscriptionTrigger,
+	trigger SubscriptionTrigger,
 ) (*types.Chunk, error)
 
 // ConversationQueryFunc is a function that reads the conversation chunks from
@@ -83,10 +82,10 @@ func NewChunkBroker(
 	checkStateFunc CheckStateQueryFunc,
 ) *ChunkBroker {
 	broker := ChunkBroker{
-		stateTracker:          internal.NewStateTracker(),
-		router:                internal.NewConversationRouter(),
+		stateTracker:          newStateTracker(),
+		router:                newConversationRouter(),
 		publisherNotification: make(chan struct{}, 1),
-		hedgeHelper:           internal.NewHedgeHelper(),
+		hedgeHelper:           newHedgeHelper(),
 		queryFunc:             queryFunc,
 		conversationQueryFunc: conversationQueryFunc,
 		checkStateFunc:        checkStateFunc,
@@ -117,9 +116,9 @@ func (b *ChunkBroker) TotalSubscriptions() int {
 	return b.stateTracker.TotalSubscriptionCount()
 }
 
-// HedgeHelper returns the broker's [HedgeHelper] instance. This method exists
+// HedgeHelper returns the broker's [hedgeHelper] instance. This method exists
 // primarily for testing.
-func (b *ChunkBroker) HedgeHelper() *internal.HedgeHelper {
+func (b *ChunkBroker) HedgeHelper() *hedgeHelper {
 	return b.hedgeHelper
 }
 
@@ -202,8 +201,8 @@ func (b *ChunkBroker) publishChunk(ctx context.Context, chunk types.Chunk) error
 func (b *ChunkBroker) publishChunkImpl(ctx context.Context, chunk types.Chunk) (bool, error) {
 	for {
 		var replayID types.ConversationReplayID
-		var slotState *internal.SlotState
-		var sub *internal.InternalSubscription
+		var slotState *internalSlotState
+		var sub *internalSubscription
 		routeMismatch := false
 
 		func() {
@@ -389,7 +388,7 @@ func (b *ChunkBroker) publishChunkImpl(ctx context.Context, chunk types.Chunk) (
 func (b *ChunkBroker) closeSubscription(
 	replayID types.ConversationReplayID,
 	chunk *types.Chunk,
-	sub *internal.InternalSubscription,
+	sub *internalSubscription,
 ) {
 	b.mutex.Lock()
 	defer b.mutex.Unlock()
@@ -397,7 +396,7 @@ func (b *ChunkBroker) closeSubscription(
 	_ = b.stateTracker.UpdateSlot(
 		replayID,
 		chunk.Slot,
-		func(s internal.SlotState) internal.SlotState {
+		func(s internalSlotState) internalSlotState {
 			// Avoid overwriting a different subscription
 			if s.Subscription == sub {
 				s.Subscription = nil
@@ -435,7 +434,7 @@ func (b *ChunkBroker) abandonReplayID(replayID types.ConversationReplayID) {
 func (b *ChunkBroker) cancelSubscription(
 	replayID types.ConversationReplayID,
 	slot types.Slot,
-	subscription *internal.InternalSubscription,
+	subscription *internalSubscription,
 ) {
 	b.mutex.Lock()
 	defer b.mutex.Unlock()
@@ -455,15 +454,15 @@ func (b *ChunkBroker) waitForSubscription(ctx context.Context) error {
 func (b *ChunkBroker) subscribe(
 	replayID types.ConversationReplayID,
 	trigger SubscriptionTrigger,
-) *internal.InternalSubscription {
+) *internalSubscription {
 	b.mutex.Lock()
 	defer b.mutex.Unlock()
 
-	slotSub := internal.NewInternalSubscription(trigger)
+	slotSub := newInternalSubscription(trigger)
 	newState := b.stateTracker.UpdateSlot(
 		replayID,
 		trigger.Slot,
-		func(s internal.SlotState) internal.SlotState {
+		func(s internalSlotState) internalSlotState {
 			if s.Subscription != nil && s.Subscription.IsActive() {
 				panic(fmt.Errorf(
 					"replayid=%v, slot=%v: attempt to overwrite an active subscription",

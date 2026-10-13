@@ -8,7 +8,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ivknv/netpb/internal/replay/broker/internal"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
@@ -67,7 +66,7 @@ type subscriptionImpl struct {
 	trigger              SubscriptionTrigger
 	replayID             types.ConversationReplayID
 	broker               *ChunkBroker
-	internalSubscription *internal.InternalSubscription
+	internalSubscription *internalSubscription
 
 	result     *types.Chunk
 	hedgeError error
@@ -110,7 +109,7 @@ func (s *subscriptionImpl) Wait(ctx context.Context, hedgeDelay time.Duration) (
 		s.result = &chunk
 		return &chunk, nil
 	case <-s.internalSubscription.CancelChannel():
-		return nil, ErrSubscriptionCanceled
+		return nil, s.internalSubscription.Error()
 	case <-internalCtx.Done():
 		wg.Wait()
 		if s.hedgeError != nil && ctx.Err() == nil {
@@ -225,7 +224,7 @@ func (s *subscriptionImpl) Accept(ctx context.Context) error {
 	case <-s.internalSubscription.AckChannel():
 		return nil
 	case <-s.internalSubscription.CancelChannel():
-		return ErrSubscriptionCanceled
+		return s.internalSubscription.Error()
 	case <-ctx.Done():
 		// Handle possible race condition: context.Done() case might fire even
 		// if AckChannel()/CancelChannel() was first. In that case, returning
@@ -236,7 +235,7 @@ func (s *subscriptionImpl) Accept(ctx context.Context) error {
 		case <-s.internalSubscription.AckChannel():
 			return nil
 		case <-s.internalSubscription.CancelChannel():
-			return ErrSubscriptionCanceled
+			return s.internalSubscription.Error()
 		default:
 		}
 

@@ -3,14 +3,13 @@ package broker
 import (
 	"testing"
 
-	"github.com/ivknv/netpb/internal/replay/broker/internal"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
 func TestHedgeHelperNotification(t *testing.T) {
 	t.Parallel()
 
-	helper := internal.NewHedgeHelper()
+	helper := newHedgeHelper()
 
 	chunk := types.Chunk{
 		SequenceNumber: 123,

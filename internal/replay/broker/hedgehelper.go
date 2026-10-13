@@ -1,4 +1,4 @@
-package internal
+package broker
 
 import (
 	"slices"
@@ -7,11 +7,11 @@ import (
 	"github.com/ivknv/netpb/pkg/types"
 )
 
-// HedgeHelper is responsible for notifying [Subscriber] when the chunk that
+// hedgeHelper is responsible for notifying [Subscriber] when the chunk that
 // the subscriber is waiting for might no longer be reachable and a new query
 // must be executed to see if there's another matching chunk that can still be
 // delivered.
-type HedgeHelper struct {
+type hedgeHelper struct {
 	mutex sync.Mutex
 
 	seqNumSubs         map[types.SequenceNumber]map[types.ConversationReplayID]chan struct{}
@@ -19,9 +19,9 @@ type HedgeHelper struct {
 	lastSequenceNumber types.SequenceNumber
 }
 
-// NewHedgeHelper creates a new instance of [HedgeHelper].
-func NewHedgeHelper() *HedgeHelper {
-	return &HedgeHelper{
+// newHedgeHelper creates a new instance of [hedgeHelper].
+func newHedgeHelper() *hedgeHelper {
+	return &hedgeHelper{
 		seqNumSubs: make(map[types.SequenceNumber]map[types.ConversationReplayID]chan struct{}),
 	}
 }
@@ -30,7 +30,7 @@ func NewHedgeHelper() *HedgeHelper {
 // replay ID for a notification on the specified sequence number. If the helper
 // finds out that the chunk with this sequence number might not be reachable
 // (because it has already been consumed), it will close the returned channel.
-func (h *HedgeHelper) Subscribe(
+func (h *hedgeHelper) Subscribe(
 	sequenceNumber types.SequenceNumber,
 	replayID types.ConversationReplayID,
 ) <-chan struct{} {
@@ -65,7 +65,7 @@ func (h *HedgeHelper) Subscribe(
 
 // Unsubscribe cancels the subscription on the specified sequence number for the
 // [Subscriber] with the provided replay ID.
-func (h *HedgeHelper) Unsubscribe(sequenceNumber types.SequenceNumber, replayID types.ConversationReplayID) {
+func (h *hedgeHelper) Unsubscribe(sequenceNumber types.SequenceNumber, replayID types.ConversationReplayID) {
 	h.mutex.Lock()
 	defer h.mutex.Unlock()
 
@@ -97,9 +97,9 @@ func (h *HedgeHelper) Unsubscribe(sequenceNumber types.SequenceNumber, replayID 
 //
 // Note: it's assumed that chunks are sent in strict sequential order, (sorted
 // in ascending order by chunk sequence numbers). If a chunk's sequence number
-// is less than or equal to [HedgeHelper.LastSequenceNumber], it will be
+// is less than or equal to [hedgeHelper.LastSequenceNumber], it will be
 // ignored.
-func (h *HedgeHelper) OnChunkSent(chunk *types.Chunk) {
+func (h *hedgeHelper) OnChunkSent(chunk *types.Chunk) {
 	h.mutex.Lock()
 	defer h.mutex.Unlock()
 
@@ -131,7 +131,7 @@ func (h *HedgeHelper) OnChunkSent(chunk *types.Chunk) {
 
 // LastSequenceNumber returns the last sent sequence number. Subscriptions to
 // all chunks with sequence number lower than this value will instantly expire.
-func (h *HedgeHelper) LastSequenceNumber() types.SequenceNumber {
+func (h *hedgeHelper) LastSequenceNumber() types.SequenceNumber {
 	h.mutex.Lock()
 	defer h.mutex.Unlock()
 
@@ -139,7 +139,7 @@ func (h *HedgeHelper) LastSequenceNumber() types.SequenceNumber {
 }
 
 // TotalSubscriptions returns the total number of currently active subscriptions.
-func (h *HedgeHelper) TotalSubscriptions() int {
+func (h *hedgeHelper) TotalSubscriptions() int {
 	h.mutex.Lock()
 	defer h.mutex.Unlock()
 

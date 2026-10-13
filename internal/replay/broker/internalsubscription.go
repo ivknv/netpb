@@ -1,4 +1,4 @@
-package internal
+package broker
 
 import (
 	"sync"
@@ -6,19 +6,20 @@ import (
 	"github.com/ivknv/netpb/pkg/types"
 )
 
-// InternalSubscription represents a broker subscription to a chunk.
-type InternalSubscription struct {
+// internalSubscription represents a broker subscription to a chunk.
+type internalSubscription struct {
 	trigger       SubscriptionTrigger
 	chunkChannel  chan types.Chunk
 	acceptChannel chan struct{}
 	cancelChannel chan struct{}
 	ackChannel    chan struct{}
+	err           error
 	once          sync.Once
 }
 
-// NewInternalSubscription creates a new subscription with a specified trigger.
-func NewInternalSubscription(trigger SubscriptionTrigger) *InternalSubscription {
-	return &InternalSubscription{
+// newInternalSubscription creates a new subscription with a specified trigger.
+func newInternalSubscription(trigger SubscriptionTrigger) *internalSubscription {
+	return &internalSubscription{
 		trigger:       trigger,
 		chunkChannel:  make(chan types.Chunk),
 		acceptChannel: make(chan struct{}),
@@ -28,54 +29,69 @@ func NewInternalSubscription(trigger SubscriptionTrigger) *InternalSubscription 
 }
 
 // Trigger returns the subscription's trigger.
-func (s *InternalSubscription) Trigger() SubscriptionTrigger {
+func (s *internalSubscription) Trigger() SubscriptionTrigger {
 	return s.trigger
 }
 
 // ChunkChannel returns the channel that can be used to send/receive the chunk
 // that matches the subscription's trigger.
-func (s *InternalSubscription) ChunkChannel() chan types.Chunk {
+func (s *internalSubscription) ChunkChannel() chan types.Chunk {
 	return s.chunkChannel
 }
 
 // AcceptChannel returns the channel that is used to detect when the chunk has
 // been accepted by the subscriber.
-func (s *InternalSubscription) AcceptChannel() <-chan struct{} {
+func (s *internalSubscription) AcceptChannel() <-chan struct{} {
 	return s.acceptChannel
 }
 
 // Accept closes the accept channel, this notifies the broker that the chunk has
 // been accepted.
-func (s *InternalSubscription) Accept() {
+func (s *internalSubscription) Accept() {
 	s.once.Do(func() { close(s.acceptChannel) })
 }
 
 // CancelChannel returns the channel that is used to detect when the
 // subscription is canceled.
-func (s *InternalSubscription) CancelChannel() <-chan struct{} {
+func (s *internalSubscription) CancelChannel() <-chan struct{} {
 	return s.cancelChannel
 }
 
 // AckChannel returns the channel that is used to detect when the subscription
 // has been successfully closed.
-func (s *InternalSubscription) AckChannel() <-chan struct{} {
+func (s *internalSubscription) AckChannel() <-chan struct{} {
 	return s.ackChannel
 }
 
 // Ack closes the ack channel, this notifies the subscriber that the
 // subscription has been successfully closed. This method should not be called
 // more than once.
-func (s *InternalSubscription) Ack() {
+func (s *internalSubscription) Ack() {
 	close(s.ackChannel)
 }
 
-// Cancel cancels the subscription.
-func (s *InternalSubscription) Cancel() {
-	s.once.Do(func() { close(s.cancelChannel) })
+// Cancel cancels the subscription with specified error. If the subscription
+// got canceled for benign reason (e.g. on purpose), err should be
+// [ErrSubscriptionCanceled]. This error will be checked by the subscriber
+// later.
+//
+// If the subscription is already canceled or accepted, this method has no
+// effect.
+func (s *internalSubscription) Cancel(err error) {
+	s.once.Do(func() { 
+		s.err = err
+		close(s.cancelChannel)
+	})
+}
+
+// Error returns the error stored by the subscription. Must only be called after
+// waiting on the cancel channel.
+func (s *internalSubscription) Error() error {
+	return s.err
 }
 
 // IsActive returns true if the subscription is currently active, false otherwise.
-func (s *InternalSubscription) IsActive() bool {
+func (s *internalSubscription) IsActive() bool {
 	select {
 	case <-s.AcceptChannel():
 	case <-s.CancelChannel():

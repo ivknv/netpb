@@ -1,4 +1,4 @@
-package internal
+package broker
 
 import (
 	"fmt"
@@ -7,10 +7,10 @@ import (
 	"github.com/ivknv/netpb/pkg/types"
 )
 
-// StateTracker is a component of [ChunkBroker] that keeps track of the current
+// stateTracker is a component of [ChunkBroker] that keeps track of the current
 // state for each conversation replay and its stream slots, this includes basic
 // subscription management as well.
-type StateTracker struct {
+type stateTracker struct {
 	replayStates map[types.ConversationReplayID]*internalConversationState
 
 	// This an index of subscriptions that are looking for the first chunk
@@ -21,30 +21,30 @@ type StateTracker struct {
 }
 
 type internalConversationState struct {
-	Slots            map[types.Slot]*SlotState
+	Slots            map[types.Slot]*internalSlotState
 	PreviousSwitches map[types.SequenceNumber]struct{}
 }
 
 func newInternalConversationState() internalConversationState {
-	return internalConversationState{Slots: make(map[types.Slot]*SlotState)}
+	return internalConversationState{Slots: make(map[types.Slot]*internalSlotState)}
 }
 
-// SlotState represents the current state of a conversation replay's stream slot.
-type SlotState struct {
+// internalSlotState represents the current state of a conversation replay's stream slot.
+type internalSlotState struct {
 	CurrentHash     string                // Current stream hash (represents current state)
 	LastMsgNumber   int64                 // Last message number that was received
 	LastChunkNumber int64                 // Last chunk number that was received
-	Subscription    *InternalSubscription // Active subscription (nil if no active subscription)
+	Subscription    *internalSubscription // Active subscription (nil if no active subscription)
 }
 
-// NewSlotState creates a new [SlotState] instance.
-func NewSlotState() SlotState {
-	return SlotState{LastMsgNumber: -1}
+// newSlotState creates a new [internalSlotState] instance.
+func newSlotState() internalSlotState {
+	return internalSlotState{LastMsgNumber: -1}
 }
 
-// NewStateTracker creates a new [StateTracker] instance.
-func NewStateTracker() StateTracker {
-	return StateTracker{
+// newStateTracker creates a new [stateTracker] instance.
+func newStateTracker() stateTracker {
+	return stateTracker{
 		replayStates:   make(map[types.ConversationReplayID]*internalConversationState),
 		unassignedSubs: make(map[types.Slot]map[types.ConversationReplayID]struct{}),
 	}
@@ -52,7 +52,7 @@ func NewStateTracker() StateTracker {
 
 // GetSlotState returns a copy of the slot state for the given replay ID and
 // slot number. If the slot state does not exist, returns nil.
-func (t *StateTracker) GetSlotState(replayID types.ConversationReplayID, slot types.Slot) *SlotState {
+func (t *stateTracker) GetSlotState(replayID types.ConversationReplayID, slot types.Slot) *internalSlotState {
 	slotState := t.getSlotStateDirect(replayID, slot)
 	if slotState == nil {
 		return nil
@@ -64,7 +64,7 @@ func (t *StateTracker) GetSlotState(replayID types.ConversationReplayID, slot ty
 // HasSwitchedBefore returns true if replayID has previously been switched to
 // and had sequenceNumber assigned to. If so, conversation switching must not
 // be done with provided sequence number as it may cause a loop.
-func (t *StateTracker) HasSwitchedBefore(
+func (t *stateTracker) HasSwitchedBefore(
 	replayID types.ConversationReplayID,
 	sequenceNumber types.SequenceNumber,
 ) bool {
@@ -84,7 +84,7 @@ func (t *StateTracker) HasSwitchedBefore(
 // RecordSwitch records that a conversation switch has occurred that involves
 // replayID and sequenceNumber. This method should be used to avoid conversation
 // switching loops.
-func (t *StateTracker) RecordSwitch(replayID types.ConversationReplayID, sequenceNumber types.SequenceNumber) {
+func (t *stateTracker) RecordSwitch(replayID types.ConversationReplayID, sequenceNumber types.SequenceNumber) {
 	state, ok := t.replayStates[replayID]
 	if !ok {
 		panic(fmt.Errorf("replayID=%v does not exist", replayID))
@@ -98,7 +98,7 @@ func (t *StateTracker) RecordSwitch(replayID types.ConversationReplayID, sequenc
 }
 
 // TotalSubscriptionCount returns the total number of active subscriptions.
-func (t *StateTracker) TotalSubscriptionCount() int {
+func (t *stateTracker) TotalSubscriptionCount() int {
 	count := 0
 
 	for _, state := range t.replayStates {
@@ -114,8 +114,8 @@ func (t *StateTracker) TotalSubscriptionCount() int {
 
 // GetActiveSlots returns an iterator over all active slot states for a given
 // replay ID.
-func (t *StateTracker) GetActiveSlots(replayID types.ConversationReplayID) iter.Seq2[types.Slot, SlotState] {
-	return func(yield func(types.Slot, SlotState) bool) {
+func (t *stateTracker) GetActiveSlots(replayID types.ConversationReplayID) iter.Seq2[types.Slot, internalSlotState] {
+	return func(yield func(types.Slot, internalSlotState) bool) {
 		state, ok := t.replayStates[replayID]
 		if !ok {
 			return
@@ -133,11 +133,11 @@ func (t *StateTracker) GetActiveSlots(replayID types.ConversationReplayID) iter.
 // Old state is replaced with the result of calling the update function, which
 // must return the new modified state. Returns a copy of the new slot and
 // conversation states.
-func (t *StateTracker) UpdateSlot(
+func (t *stateTracker) UpdateSlot(
 	replayID types.ConversationReplayID,
 	slot types.Slot,
-	update func(currentState SlotState) SlotState,
-) *SlotState {
+	update func(currentState internalSlotState) internalSlotState,
+) *internalSlotState {
 	conversationState, ok := t.replayStates[replayID]
 	if !ok {
 		return nil
@@ -145,7 +145,7 @@ func (t *StateTracker) UpdateSlot(
 
 	oldState, ok := conversationState.Slots[slot]
 	if !ok {
-		oldState = new(NewSlotState())
+		oldState = new(newSlotState())
 	}
 
 	newState := update(*oldState)
@@ -173,7 +173,7 @@ func (t *StateTracker) UpdateSlot(
 }
 
 // AddConversation adds a new conversation replay and returns its ID.
-func (t *StateTracker) AddConversation() types.ConversationReplayID {
+func (t *stateTracker) AddConversation() types.ConversationReplayID {
 	t.lastReplayID++
 	t.replayStates[t.lastReplayID] = new(newInternalConversationState())
 
@@ -181,7 +181,7 @@ func (t *StateTracker) AddConversation() types.ConversationReplayID {
 }
 
 // DeleteConversation deletes all state associated with the specified replay ID.
-func (t *StateTracker) DeleteConversation(replayID types.ConversationReplayID) {
+func (t *stateTracker) DeleteConversation(replayID types.ConversationReplayID) {
 	state, ok := t.replayStates[replayID]
 	if !ok {
 		return
@@ -189,7 +189,7 @@ func (t *StateTracker) DeleteConversation(replayID types.ConversationReplayID) {
 
 	for slot, slotState := range state.Slots {
 		if slotState.Subscription != nil {
-			slotState.Subscription.Cancel()
+			slotState.Subscription.Cancel(ErrSubscriptionCanceled)
 		}
 
 		index, ok := t.unassignedSubs[slot]
@@ -209,7 +209,7 @@ func (t *StateTracker) DeleteConversation(replayID types.ConversationReplayID) {
 // on the subscription trigger and slot's current stream hash.
 // If successful, returns the matching replay ID and a copy of its slot state.
 // Otherwise, returns 0 and nil.
-func (t *StateTracker) FindSubscription(chunk *types.Chunk) (types.ConversationReplayID, *SlotState) {
+func (t *stateTracker) FindSubscription(chunk *types.Chunk) (types.ConversationReplayID, *internalSlotState) {
 	subsWithoutRoutes, ok := t.unassignedSubs[chunk.Slot]
 	if !ok {
 		return 0, nil
@@ -229,10 +229,10 @@ func (t *StateTracker) FindSubscription(chunk *types.Chunk) (types.ConversationR
 }
 
 // CancelSubscription cancels the subscription for the given replay ID and slot.
-func (t *StateTracker) CancelSubscription(
+func (t *stateTracker) CancelSubscription(
 	replayID types.ConversationReplayID,
 	slot types.Slot,
-	subscription *InternalSubscription,
+	subscription *internalSubscription,
 ) {
 	state, ok := t.replayStates[replayID]
 	if !ok {
@@ -246,12 +246,12 @@ func (t *StateTracker) CancelSubscription(
 
 	// Ensure we don't accidentally cancel a different subscription
 	if slotState.Subscription == subscription {
-		slotState.Subscription.Cancel()
+		slotState.Subscription.Cancel(ErrSubscriptionCanceled)
 		slotState.Subscription = nil
 	}
 }
 
-func (t *StateTracker) getSlotStateDirect(replayID types.ConversationReplayID, slot types.Slot) *SlotState {
+func (t *stateTracker) getSlotStateDirect(replayID types.ConversationReplayID, slot types.Slot) *internalSlotState {
 	state, ok := t.replayStates[replayID]
 	if !ok {
 		panic(fmt.Errorf("replayID=%v does not exist", replayID))

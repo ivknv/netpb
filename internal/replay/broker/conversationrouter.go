@@ -1,4 +1,4 @@
-package internal
+package broker
 
 import (
 	"errors"
@@ -6,17 +6,17 @@ import (
 	"github.com/ivknv/netpb/pkg/types"
 )
 
-// ConversationRouter is part of the [ChunkBroker] that is responsible for
+// conversationRouter is part of the [ChunkBroker] that is responsible for
 // routing chunks to the appropriate replay IDs based on chunk's conversation
 // IDs.
-type ConversationRouter struct {
+type conversationRouter struct {
 	routingTable        map[types.ConversationID]types.ConversationReplayID
 	reverseRoutingTable map[types.ConversationReplayID]types.ConversationID
 }
 
-// NewConversationRouter creates a new [ConversationRouter] instance
-func NewConversationRouter() ConversationRouter {
-	return ConversationRouter{
+// newConversationRouter creates a new [conversationRouter] instance
+func newConversationRouter() conversationRouter {
+	return conversationRouter{
 		routingTable:        make(map[types.ConversationID]types.ConversationReplayID),
 		reverseRoutingTable: make(map[types.ConversationReplayID]types.ConversationID),
 	}
@@ -24,20 +24,20 @@ func NewConversationRouter() ConversationRouter {
 
 // GetReplayID returns a replay ID that is assigned to the provided conversation ID.
 // If there is no associated replay ID, returns 0.
-func (r ConversationRouter) GetReplayID(conversationID types.ConversationID) types.ConversationReplayID {
+func (r conversationRouter) GetReplayID(conversationID types.ConversationID) types.ConversationReplayID {
 	return r.routingTable[conversationID]
 }
 
 // GetConversationID returns a conversation ID that is assigned to the provided
 // replay ID. If there is no associated conversation ID, returns 0.
-func (r ConversationRouter) GetConversationID(replayID types.ConversationReplayID) types.ConversationID {
+func (r conversationRouter) GetConversationID(replayID types.ConversationReplayID) types.ConversationID {
 	return r.reverseRoutingTable[replayID]
 }
 
 // SetRoute associates the provided replay and conversation IDs with each other.
 // Previous association is erased first (to maintain one-to-one mapping).
 // replay and conversation IDs must not be 0.
-func (r ConversationRouter) SetRoute(replayID types.ConversationReplayID, conversationID types.ConversationID) {
+func (r conversationRouter) SetRoute(replayID types.ConversationReplayID, conversationID types.ConversationID) {
 	if replayID == 0 {
 		panic(errors.New("replayID is 0"))
 	}
@@ -53,7 +53,7 @@ func (r ConversationRouter) SetRoute(replayID types.ConversationReplayID, conver
 
 // SwapRoutes swaps the routes for the two replay IDs. Both must be already
 // present in the routing tables.
-func (r ConversationRouter) SwapRoutes(replayID1 types.ConversationReplayID, replayID2 types.ConversationReplayID) {
+func (r conversationRouter) SwapRoutes(replayID1 types.ConversationReplayID, replayID2 types.ConversationReplayID) {
 	if replayID1 == 0 {
 		panic(errors.New("replayID1 is 0"))
 	}
@@ -80,7 +80,7 @@ func (r ConversationRouter) SwapRoutes(replayID1 types.ConversationReplayID, rep
 }
 
 // DeleteRoute deletes the route for the specified replay ID.
-func (r ConversationRouter) DeleteRoute(replayID types.ConversationReplayID) {
+func (r conversationRouter) DeleteRoute(replayID types.ConversationReplayID) {
 	delete(r.routingTable, r.GetConversationID(replayID))
 	delete(r.reverseRoutingTable, replayID)
 }
