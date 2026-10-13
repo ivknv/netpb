@@ -244,5 +244,5 @@ func (s *subscriptionImpl) Accept(ctx context.Context) error {
 }
 
 func (s *subscriptionImpl) Reject() {
-	s.broker.cancelSubscription(s.replayID, s.trigger.Slot, s.internalSubscription)
+	s.broker.cancelSubscription(s.replayID, s.trigger.Slot, s.internalSubscription, ErrSubscriptionCanceled)
 }

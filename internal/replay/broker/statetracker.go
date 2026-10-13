@@ -233,6 +233,7 @@ func (t *stateTracker) CancelSubscription(
 	replayID types.ConversationReplayID,
 	slot types.Slot,
 	subscription *internalSubscription,
+	cause error,
 ) {
 	state, ok := t.replayStates[replayID]
 	if !ok {
@@ -246,7 +247,7 @@ func (t *stateTracker) CancelSubscription(
 
 	// Ensure we don't accidentally cancel a different subscription
 	if slotState.Subscription == subscription {
-		slotState.Subscription.Cancel(ErrSubscriptionCanceled)
+		slotState.Subscription.Cancel(cause)
 		slotState.Subscription = nil
 	}
 }

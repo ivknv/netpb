@@ -199,6 +199,7 @@ func (b *ChunkBroker) publishChunk(ctx context.Context, chunk types.Chunk) error
 }
 
 func (b *ChunkBroker) publishChunkImpl(ctx context.Context, chunk types.Chunk) (bool, error) {
+outerLoop:
 	for {
 		var replayID types.ConversationReplayID
 		var slotState *internalSlotState
@@ -261,17 +262,23 @@ func (b *ChunkBroker) publishChunkImpl(ctx context.Context, chunk types.Chunk) (
 					// The "correct" chunk doesn't appear to exist, the mismatch
 					// cannot be resolved.
 
-					return false, fmt.Errorf(
-						"%w: broker could not find recipient for SequenceNumber=%v",
-						&UndeliverableChunkError{
-							ReplayID:          replayID,
-							Trigger:           sub.Trigger(),
-							CurrentHashes:     hashes,
-							MinSequenceNumber: minSequenceNumber,
-							Chunk:             &chunk,
-						},
-						chunk.SequenceNumber,
+					b.cancelSubscription(
+						replayID,
+						chunk.Slot,
+						sub,fmt.Errorf(
+							"%w: broker could not find recipient for SequenceNumber=%v",
+							&UndeliverableChunkError{
+								ReplayID:          replayID,
+								Trigger:           sub.Trigger(),
+								CurrentHashes:     hashes,
+								MinSequenceNumber: minSequenceNumber,
+								Chunk:             &chunk,
+							},
+							chunk.SequenceNumber,
+						),
 					)
+
+					continue outerLoop
 				}
 
 				var otherReplayID types.ConversationReplayID
@@ -347,16 +354,23 @@ func (b *ChunkBroker) publishChunkImpl(ctx context.Context, chunk types.Chunk) (
 				return false, nil
 			}
 		} else if routeMismatch {
-			return false, fmt.Errorf(
-				"%w: broker could not find recipient for SequenceNumber=%v because conversation switching is disabled",
-				&UndeliverableChunkError{
-					ReplayID:      replayID,
-					Trigger:       sub.Trigger(),
-					CurrentHashes: b.getCurrentHashes(replayID),
-					Chunk:         &chunk,
-				},
-				chunk.SequenceNumber,
+			b.cancelSubscription(
+				replayID,
+				chunk.Slot,
+				sub,
+				fmt.Errorf(
+					"%w: because conversation switching is disabled (SequenceNumber=%v)",
+					&UndeliverableChunkError{
+						ReplayID:      replayID,
+						Trigger:       sub.Trigger(),
+						CurrentHashes: b.getCurrentHashes(replayID),
+						Chunk:         &chunk,
+					},
+					chunk.SequenceNumber,
+				),
 			)
+
+			continue
 		}
 
 		if sub != nil {
@@ -435,11 +449,12 @@ func (b *ChunkBroker) cancelSubscription(
 	replayID types.ConversationReplayID,
 	slot types.Slot,
 	subscription *internalSubscription,
+	cause error,
 ) {
 	b.mutex.Lock()
 	defer b.mutex.Unlock()
 
-	b.stateTracker.CancelSubscription(replayID, slot, subscription)
+	b.stateTracker.CancelSubscription(replayID, slot, subscription, cause)
 }
 
 func (b *ChunkBroker) waitForSubscription(ctx context.Context) error {
