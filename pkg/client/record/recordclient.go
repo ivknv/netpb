@@ -81,9 +81,8 @@ func (client *RecordClient) StartSession(
 		return convertErrorObject(resp.JSON409)
 	} else {
 		return fmt.Errorf(
-			"StartRecordSession: %w: got unexpected status code %v",
-			ErrUnknown,
-			resp.StatusCode(),
+			"StartRecordSession: %w",
+			&UnexpectedStatusError{StatusCode: resp.StatusCode()},
 		)
 	}
 }
@@ -110,9 +109,8 @@ func (client *RecordClient) SavePlaybook(ctx context.Context, sessionKey types.R
 
 	if resp.StatusCode() != http.StatusNoContent {
 		return fmt.Errorf(
-			"RecordClient.Save: %w: got unexpected status code %v",
-			ErrUnknown,
-			resp.StatusCode(),
+			"RecordClient.Save: %w",
+			&UnexpectedStatusError{StatusCode: resp.StatusCode()},
 		)
 	}
 
@@ -136,9 +134,8 @@ func (client *RecordClient) CancelSession(ctx context.Context, sessionKey types.
 
 	if resp.StatusCode() != http.StatusNoContent {
 		return fmt.Errorf(
-			"RecordClient.Cancel %w: got unexpected status code %v",
-			ErrUnknown,
-			resp.StatusCode(),
+			"RecordClient.Cancel %w",
+			&UnexpectedStatusError{StatusCode: resp.StatusCode()},
 		)
 	}
 
@@ -171,9 +168,8 @@ func (client *RecordClient) StartNewConversation(ctx context.Context, sessionKey
 	}
 
 	return 0, fmt.Errorf(
-		"RecordClient.StartNewConversation: %w: got unexpected status code %v",
-		ErrUnknown,
-		resp.StatusCode(),
+		"RecordClient.StartNewConversation: %w",
+		&UnexpectedStatusError{StatusCode: resp.StatusCode()},
 	)
 }
 
@@ -214,9 +210,8 @@ func (client *RecordClient) DiscardConversation(
 	}
 
 	return fmt.Errorf(
-		"RecordClient.DiscardConversation: %w: got unexpected status code %v",
-		ErrUnknown,
-		resp.StatusCode(),
+		"RecordClient.DiscardConversation: %w",
+		&UnexpectedStatusError{StatusCode: resp.StatusCode()},
 	)
 }
 

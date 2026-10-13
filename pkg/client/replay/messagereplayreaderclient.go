@@ -88,9 +88,8 @@ func (client *MessageReplayReaderClient) Read(buf []byte) (int, error) {
 			}
 
 			return 0, fmt.Errorf(
-				"MessageReplayReaderClient.Read: %w: unexpected status code %v",
-				ErrUnknown,
-				resp.StatusCode,
+				"MessageReplayReaderClient.Read: %w",
+				&UnexpectedStatusError{StatusCode: resp.StatusCode},
 			)
 		}
 
@@ -167,9 +166,8 @@ func (client *MessageReplayReaderClient) CheckEOF() error {
 		}
 
 		return fmt.Errorf(
-			"MessageReplayReaderClient.CheckEOF: %w: unexpected status code %v",
-			ErrUnknown,
-			resp.StatusCode(),
+			"MessageReplayReaderClient.CheckEOF: %w",
+			&UnexpectedStatusError{StatusCode: resp.StatusCode()},
 		)
 	}
 
@@ -234,8 +232,7 @@ func (client *MessageReplayReaderClient) getSessionError() error {
 	}
 
 	return fmt.Errorf(
-		"MessageReplayReaderClient.getSessionError: %w: unexpected status code %v",
-		ErrUnknown,
-		resp.StatusCode(),
+		"MessageReplayReaderClient.getSessionError: %w",
+		&UnexpectedStatusError{StatusCode: resp.StatusCode()},
 	)
 }

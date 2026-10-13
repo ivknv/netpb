@@ -98,9 +98,8 @@ func (client *ReplayClient) StartSession(
 		return convertErrorObject(resp.JSON409)
 	} else {
 		return fmt.Errorf(
-			"ReplayClient.StartSession: %w: got unexpected status code %v",
-			ErrUnknown,
-			resp.StatusCode(),
+			"ReplayClient.StartSession: %w",
+			&UnexpectedStatusError{StatusCode: resp.StatusCode()},
 		)
 	}
 }
@@ -128,9 +127,8 @@ func (client *ReplayClient) EndSession(ctx context.Context, sessionKey types.Rep
 
 	if resp.StatusCode() != http.StatusNoContent {
 		return fmt.Errorf(
-			"ReplayClient.EndSession: %w: got unexpected status code %v",
-			ErrUnknown,
-			resp.StatusCode(),
+			"ReplayClient.EndSession: %w",
+			&UnexpectedStatusError{StatusCode: resp.StatusCode()},
 		)
 	}
 
@@ -154,9 +152,8 @@ func (client *ReplayClient) DeleteSession(ctx context.Context, sessionKey types.
 
 	if resp.StatusCode() != http.StatusNoContent {
 		return fmt.Errorf(
-			"ReplayClient.DeleteSession: %w: got unexpected status code %v",
-			ErrUnknown,
-			resp.StatusCode(),
+			"ReplayClient.DeleteSession: %w",
+			&UnexpectedStatusError{StatusCode: resp.StatusCode()},
 		)
 	}
 
@@ -181,9 +178,8 @@ func (client *ReplayClient) FailSession(ctx context.Context, sessionKey types.Re
 
 	if resp.StatusCode() != http.StatusNoContent {
 		return fmt.Errorf(
-			"ReplayClient.FailSession: %w: got unexpected status code %v",
-			ErrUnknown,
-			resp.StatusCode(),
+			"ReplayClient.FailSession: %w",
+			&UnexpectedStatusError{StatusCode: resp.StatusCode()},
 		)
 	}
 
@@ -238,9 +234,8 @@ func (client *ReplayClient) ReplayConversation(
 	}
 
 	return 0, fmt.Errorf(
-		"ReplayClient.ReplayConversation: %w: unexpected status code %v",
-		ErrUnknown,
-		resp.StatusCode(),
+		"ReplayClient.ReplayConversation: %w",
+		&UnexpectedStatusError{StatusCode: resp.StatusCode()},
 	)
 }
 

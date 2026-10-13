@@ -44,9 +44,6 @@ var (
 	// continued.
 	ErrRecordingFailed = errors.New("recording session failed")
 
-	// ErrUnknown means there was an unknown error (e.g. unexpected HTTP status code).
-	ErrUnknown = errors.New("unknown error")
-
 	// ErrInvalidPlaybookFilename means the provided playbook filename was invalid.
 	ErrInvalidPlaybookFilename = errors.New("invalid playbook filename")
 
@@ -57,11 +54,28 @@ var (
 	// ErrCannotCreatePlaybook means the playbook cannot be created due to a
 	// conflict.
 	ErrCannotCreatePlaybook = errors.New("cannot create playbook")
+
+	// ErrUnknown means the server returned an unknown error code.
+	ErrUnknown = errors.New("unknown record session error")
 )
+
+// UnexpectedStatusError is an error that is returned when the server returns
+// an unexpected status code.
+type UnexpectedStatusError struct {
+	StatusCode int // Returned HTTP status code
+}
+
+func (e UnexpectedStatusError) Error() string {
+	return fmt.Sprintf("unexpected status code %v", e.StatusCode)
+}
 
 // IsRecordError returns true if the provided error is a recording session
 // error and false otherwise.
 func IsRecordError(err error) bool {
+	if _, ok := errors.AsType[*UnexpectedStatusError](err); ok {
+		return true
+	}
+
 	return errors.Is(err, ErrSessionExists) ||
 		errors.Is(err, ErrSessionNotFound) ||
 		errors.Is(err, ErrConversationNotFound) ||

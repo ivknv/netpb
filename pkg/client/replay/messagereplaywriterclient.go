@@ -153,9 +153,8 @@ func (client *MessageReplayWriterClient) checkSendResult() error {
 
 	if result.Response.StatusCode() != http.StatusNoContent {
 		return fmt.Errorf(
-			"MessageReplayWriterClient.checkSendResult: %w: unexpected status code %v",
-			ErrUnknown,
-			result.Response.StatusCode(),
+			"MessageReplayWriterClient.checkSendResult: %w",
+			&UnexpectedStatusError{StatusCode: result.Response.StatusCode()},
 		)
 	}
 

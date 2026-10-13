@@ -71,9 +71,8 @@ func (client *MessageRecorderClient) Write(buf []byte) (int, error) {
 
 		if result.Response.StatusCode() != http.StatusCreated {
 			return n, fmt.Errorf(
-				"MessageRecorderClient.Write: %w: got unexpected status code %v",
-				ErrUnknown,
-				result.Response.StatusCode(),
+				"MessageRecorderClient.Write: %w",
+				&UnexpectedStatusError{StatusCode: result.Response.StatusCode()},
 			)
 		}
 	}
@@ -116,9 +115,8 @@ func (client *MessageRecorderClient) Close() error {
 
 		if result.Response.StatusCode() != http.StatusCreated {
 			return fmt.Errorf(
-				"MessageRecorderClient.Close: %w: got unexpected status code %v",
-				ErrUnknown,
-				result.Response.StatusCode(),
+				"MessageRecorderClient.Close: %w",
+				&UnexpectedStatusError{StatusCode: result.Response.StatusCode()},
 			)
 		}
 	}

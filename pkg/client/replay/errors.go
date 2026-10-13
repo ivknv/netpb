@@ -42,20 +42,34 @@ var (
 	// ErrReplayCanceled means the replay session has been canceled.
 	ErrReplayCanceled = errors.New("replay session was canceled")
 
-	// ErrUnknown means there was an unknown error (e.g. unexpected HTTP status code).
-	ErrUnknown = errors.New("unknown replay session error")
-
 	// ErrInvalidPlaybookFilename means the provided playbook filename was invalid.
 	ErrInvalidPlaybookFilename = errors.New("invalid playbook filename")
 
 	// ErrCannotOpenPlaybook means the requested playbook cannot be opened for
 	// the replay session.
 	ErrCannotOpenPlaybook = errors.New("cannot open the playbook")
+
+	// ErrUnknown means the server returned an unknown error code.
+	ErrUnknown = errors.New("unknown replay session error")
 )
+
+// UnexpectedStatusError is an error that is returned when the server returns
+// an unexpected status code.
+type UnexpectedStatusError struct {
+	StatusCode int // Returned HTTP status code
+}
+
+func (e *UnexpectedStatusError) Error() string {
+	return fmt.Sprintf("unexpected status code %v", e.StatusCode)
+}
 
 // IsReplayError returns true if the provided error is a replay session error
 // and false otherwise.
 func IsReplayError(err error) bool {
+	if _, ok := errors.AsType[*UnexpectedStatusError](err); ok {
+		return true
+	}
+
 	return errors.Is(err, ErrChunkMismatch) ||
 		errors.Is(err, ErrConversationNotFound) ||
 		errors.Is(err, ErrStreamNotFound) ||
