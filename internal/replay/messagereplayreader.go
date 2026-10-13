@@ -102,6 +102,16 @@ func (r *MessageReplayReader) Close() error {
 	return nil
 }
 
+// EndOfMessage returns true if the reader has hit the end of message, false
+// otherwise. This flag is not set until the first chunk in the message is
+// received from the broker.
+func (r *MessageReplayReader) EndOfMessage() bool {
+	r.state.parent.mutex.Lock()
+	defer r.state.parent.mutex.Unlock()
+
+	return r.state.endOfMessage
+}
+
 // EndOfStream returns true if the message marks the end of stream, false
 // otherwise. This flag is not set until the first chunk in the message is
 // received from the broker.

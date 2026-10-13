@@ -141,6 +141,9 @@ func (r *StreamReplay) WriteMessage(
 	}
 
 	if r.writerState == nil {
+		r.readerEndOfMessage.Store(false)
+		r.readerMsgPosition.Store(0)
+
 		r.writerState = &messageReplayWriterState{
 			parent:            r,
 			endOfStream:       endOfStream,
