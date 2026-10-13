@@ -110,7 +110,7 @@ func (s *subscriptionImpl) Wait(ctx context.Context, hedgeDelay time.Duration) (
 		s.result = &chunk
 		return &chunk, nil
 	case <-s.internalSubscription.CancelChannel():
-		return nil, fmt.Errorf("%w: subscription was canceled", ErrUndeliverable)
+		return nil, ErrSubscriptionCanceled
 	case <-internalCtx.Done():
 		wg.Wait()
 		if s.hedgeError != nil && ctx.Err() == nil {
@@ -171,7 +171,12 @@ func (s *subscriptionImpl) hedgeQuery(
 		} else if candidateChunk == nil {
 			err := fmt.Errorf(
 				"%w (replayID: %v, trigger: %+v, state: %v, minSequenceNumber: %v)",
-				ErrUndeliverable,
+				&UndeliverableChunkError{
+					ReplayID:          s.replayID,
+					Trigger:           s.trigger,
+					CurrentHashes:     state,
+					MinSequenceNumber: minSequenceNumber,
+				},
 				s.replayID,
 				s.trigger,
 				state,

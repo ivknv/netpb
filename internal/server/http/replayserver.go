@@ -98,7 +98,9 @@ func (s *replayServer) StartReplaySession(
 	var success bool
 
 	defer func() {
-		if success { return }
+		if success {
+			return
+		}
 
 		s.deleteSession(req.SessionKey)
 		if session != nil {
@@ -566,7 +568,7 @@ func (r *probeConversationResponse) VisitProbeConversationResponse(w http.Respon
 	iteration := func() error {
 		n, err := reader.Read(buf)
 		if err != nil {
-			if errors.Is(err, replay.ErrChunkMismatch) {
+			if _, ok := errors.AsType[*replay.ChunkMismatchError](err); ok {
 				r.conversationReplay.Abandon()
 				r.session.DeleteConversation(r.conversationReplay.Config().ReplayID)
 				return err
@@ -633,12 +635,12 @@ func (r *probeConversationResponse) VisitProbeConversationResponse(w http.Respon
 			}
 		}
 
-		if !errors.Is(err, replay.ErrChunkMismatch) {
+		if _, ok := errors.AsType[*replay.ChunkMismatchError](err); !ok {
 			r.session.Cancel(err)
 		}
 
 		if !wroteHeader {
-			if errors.Is(err, replay.ErrChunkMismatch) {
+			if _, ok := errors.AsType[*replay.ChunkMismatchError](err); !ok {
 				w.WriteHeader(204)
 				return nil
 			} else if replay.IsReplayError(err) {
@@ -806,10 +808,34 @@ func (s *replayServer) deleteSession(key commonapi.SessionKey) {
 }
 
 func convertReplayError(err error) commonapi.Error {
+	if e, ok := errors.AsType[*replay.ChunkMismatchError](err); ok {
+		errObj := commonapi.Error{
+			Code:              commonapi.ErrChunkMismatch,
+			Message:           err.Error(),
+			ReplayID:          new(int64(e.ReplayID)),
+			Slot:              new(commonapi.Slot(e.Slot)),
+			Sender:            new(commonapi.PeerName(e.Sender)),
+			Receiver:          new(commonapi.PeerName(e.Receiver)),
+			PreviousHash:      new(string(e.PreviousHash)),
+			MinSequenceNumber: new(int64(e.MinSequenceNumber)),
+		}
+
+		if e.DataInfo != nil {
+			buf := make([]byte, len(e.DataInfo.Data))
+			copy(buf, []byte(e.DataInfo.Data))
+			errObj.Data = &buf
+
+			errObj.Hash = new(e.DataInfo.Hash)
+			errObj.EndOfMessage = new(e.DataInfo.EndOfMessage)
+			errObj.EndOfStream = new(e.DataInfo.EndOfStream)
+			errObj.EndOfConversation = new(e.DataInfo.EndOfConversation)
+		}
+
+		return errObj
+	}
+
 	var code commonapi.ErrorCode
 	switch {
-	case errors.Is(err, replay.ErrChunkMismatch):
-		code = commonapi.ErrChunkMismatch
 	case errors.Is(err, replay.ErrSessionDone):
 		code = commonapi.ErrSessionDone
 	case errors.Is(err, replay.ErrStall):

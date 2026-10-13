@@ -148,8 +148,8 @@ func TestSubscriberHedgeWorks(t *testing.T) {
 		// Should fail immediately
 		_, err := subscription.Wait(ctx, 0)
 
-		if !errors.Is(err, ErrUndeliverable) {
-			t.Errorf("Wait: expected err=%v, got %v instead", ErrUndeliverable, err)
+		if _, ok := errors.AsType[*UndeliverableChunkError](err); !ok {
+			t.Errorf("Wait: expected UndeliverableChunkError, got %v instead", err)
 			return
 		}
 	})

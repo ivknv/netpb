@@ -31,7 +31,22 @@ func (w *MessageReplayWriter) Write(buf []byte) (int, error) {
 	defer w.state.parent.mutex.Unlock()
 
 	if w.state.endOfMessage {
-		return 0, ErrChunkMismatch
+		return 0, fmt.Errorf(
+			"%w: unexpected write past end of message",
+			&ChunkMismatchError{
+				ReplayID:     w.state.parent.config.ReplayID,
+				Slot:         w.state.currentChunk.Slot,
+				Sender:       types.Sender(w.state.parent.config.AgentRole),
+				Receiver:     types.Receiver(w.state.parent.config.ServerRole),
+				PreviousHash: w.state.parent.hash,
+				DataInfo:     &MismatchedDataInfo{
+					Data:              string(buf),
+					EndOfMessage:      true,
+					EndOfStream:       w.state.endOfStream,
+					EndOfConversation: w.state.endOfConversation,
+				},
+			},
+		)
 	}
 
 	return w.state.accumulator.Write(buf, w.onChunkAccumulated)
@@ -60,20 +75,17 @@ func (w *MessageReplayWriter) Close() error {
 }
 
 func (w *MessageReplayWriter) onChunkAccumulated(chunkData []byte, endOfMessage bool) error {
-	w.state.parent.hash = common.ComputeChunkHash(
-		w.state.parent.hash,
-		common.HashableChunk{
-			Slot:              w.state.parent.config.Slot,
-			Sender:            types.Sender(w.state.parent.config.AgentRole),
-			Receiver:          types.Receiver(w.state.parent.config.ServerRole),
-			Data:              string(chunkData),
-			EndOfMessage:      endOfMessage,
-			EndOfStream:       w.state.endOfStream,
-			EndOfConversation: w.state.endOfConversation,
-		},
-	)
+	hashableChunk := common.HashableChunk{
+		Slot:              w.state.parent.config.Slot,
+		Sender:            types.Sender(w.state.parent.config.AgentRole),
+		Receiver:          types.Receiver(w.state.parent.config.ServerRole),
+		Data:              string(chunkData),
+		EndOfMessage:      endOfMessage,
+		EndOfStream:       w.state.endOfStream,
+		EndOfConversation: w.state.endOfConversation,
+	}
 
-	if err := w.getNextChunk(w.state.parent.hash); err != nil {
+	if err := w.getNextChunk(hashableChunk); err != nil {
 		return err
 	}
 
@@ -116,19 +128,37 @@ func (w *MessageReplayWriter) ackChunk() error {
 	return nil
 }
 
-func (w *MessageReplayWriter) getNextChunk(streamHash string) error {
+func (w *MessageReplayWriter) getNextChunk(hashableChunk common.HashableChunk) (error) {
 	w.state.parent.deps.StallDeadline.Stall()
 	defer w.state.parent.deps.StallDeadline.Unstall()
 
-	trigger := broker.SubscriptionTrigger{Slot: w.state.parent.config.Slot, Hash: streamHash}
+	hash := common.ComputeChunkHash(w.state.parent.hash, hashableChunk)
+
+	trigger := broker.SubscriptionTrigger{Slot: w.state.parent.config.Slot, Hash: hash}
 	subscription := w.state.parent.deps.Subscriber.Subscribe(trigger)
 
 	chunk, err := subscription.Wait(w.ctx, w.queryDelay)
 	if err != nil {
 		subscription.Reject()
 
-		if errors.Is(err, broker.ErrUndeliverable) {
-			return fmt.Errorf("%w: %v", ErrChunkMismatch, err)
+		if e, ok := errors.AsType[*broker.UndeliverableChunkError](err); ok {
+			return fmt.Errorf(
+				"%w: sent chunk does not exist in the replay",
+				&ChunkMismatchError{
+					ReplayID:     e.ReplayID,
+					Slot:         e.Trigger.Slot,
+					Sender:       types.Sender(w.state.parent.config.AgentRole),
+					Receiver:     types.Receiver(w.state.parent.config.ServerRole),
+					PreviousHash: w.state.parent.hash,
+					DataInfo:     &MismatchedDataInfo{
+						Data:              hashableChunk.Data,
+						Hash:              hash,
+						EndOfMessage:      hashableChunk.EndOfMessage,
+						EndOfStream:       hashableChunk.EndOfStream,
+						EndOfConversation: hashableChunk.EndOfConversation,
+					},
+				},
+			)
 		}
 
 		return err
@@ -136,6 +166,7 @@ func (w *MessageReplayWriter) getNextChunk(streamHash string) error {
 
 	w.state.subscription = subscription
 	w.state.currentChunk = chunk
+	w.state.parent.hash = hash
 
 	return nil
 }

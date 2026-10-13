@@ -83,8 +83,45 @@ type ConversationID = int64
 
 // Error Object that contains an error code and description
 type Error struct {
-	Code    ErrorCode `json:"code"`
-	Message string    `json:"message"`
+	Code ErrorCode `json:"code"`
+
+	// Data Chunk's data that caused the error, only for ErrChunkMismatch.
+	Data *[]byte `json:"data,omitempty"`
+
+	// EndOfConversation Offending chunk's end of conversation flag, only for ErrChunkMismatch.
+	EndOfConversation *bool `json:"end_of_conversation,omitempty"`
+
+	// EndOfMessage Offending chunk's end of message flag, only for ErrChunkMismatch.
+	EndOfMessage *bool `json:"end_of_message,omitempty"`
+
+	// EndOfStream Offending chunk's end of stream flag, only for ErrChunkMismatch.
+	EndOfStream *bool `json:"end_of_stream,omitempty"`
+
+	// Hash Offending chunk's hash, only for ErrChunkMismatch.
+	Hash    *string `json:"hash,omitempty"`
+	Message string  `json:"message"`
+
+	// MinSequenceNumber Minimum sequence number that was required for the chunk, only for ErrChunkMismatch.
+	MinSequenceNumber *int64 `json:"min_sequence_number,omitempty"`
+
+	// PreviousHash Hash held by the slot that preceded the error, only for ErrChunkMismatch.
+	PreviousHash *string `json:"previous_hash,omitempty"`
+
+	// Receiver An arbitrary string that identifies the peer. It's often useful to
+	// include the protocol name in the string. The same peer name can be
+	// shared by many hosts/users/agents.
+	Receiver *PeerName `json:"receiver,omitempty"`
+
+	// ReplayID Affected conversation replay ID, only for ErrChunkMismatch.
+	ReplayID *int64 `json:"replayID,omitempty"`
+
+	// Sender An arbitrary string that identifies the peer. It's often useful to
+	// include the protocol name in the string. The same peer name can be
+	// shared by many hosts/users/agents.
+	Sender *PeerName `json:"sender,omitempty"`
+
+	// Slot Stream's slot number within a conversation
+	Slot *Slot `json:"slot,omitempty"`
 }
 
 // ErrorCode defines model for Error.Code.

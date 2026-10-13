@@ -2,6 +2,7 @@ package replay
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -94,7 +95,16 @@ func (r *StreamReplay) ReadMessage(
 	defer r.mutex.Unlock()
 
 	if r.writerState != nil {
-		return nil, ErrChunkMismatch
+		return nil, fmt.Errorf(
+			"%w: attempt to read message while a writer is active on the same stream",
+			&ChunkMismatchError{
+				ReplayID:     r.config.ReplayID,
+				Slot:         r.config.Slot,
+				Sender:       types.Sender(r.config.ServerRole),
+				Receiver:     types.Receiver(r.config.AgentRole),
+				PreviousHash: r.hash,
+			},
+		)
 	}
 
 	if r.readerState == nil {
@@ -137,7 +147,16 @@ func (r *StreamReplay) WriteMessage(
 	defer r.mutex.Unlock()
 
 	if r.readerState != nil {
-		return nil, ErrChunkMismatch
+		return nil, fmt.Errorf(
+			"%w: attempt to write message while a reader is active on the same stream",
+			&ChunkMismatchError{
+				ReplayID:     r.config.ReplayID,
+				Slot:         r.config.Slot,
+				Sender:       types.Sender(r.config.AgentRole),
+				Receiver:     types.Receiver(r.config.ServerRole),
+				PreviousHash: r.hash,
+			},
+		)
 	}
 
 	if r.writerState == nil {
@@ -151,7 +170,16 @@ func (r *StreamReplay) WriteMessage(
 			accumulator:       common.NewChunkAccumulator(r.config.ChunkSize),
 		}
 	} else if r.writerState.endOfStream != endOfStream || r.writerState.endOfConversation != endOfConversation {
-		return nil, ErrChunkMismatch
+		return nil, fmt.Errorf(
+			"%w: inconsistent parameters for StreamReplay.WriteMessage(), don't match existing writer",
+			&ChunkMismatchError{
+				ReplayID:     r.config.ReplayID,
+				Slot:         r.config.Slot,
+				Sender:       types.Sender(r.config.AgentRole),
+				Receiver:     types.Receiver(r.config.ServerRole),
+				PreviousHash: r.hash,
+			},
+		)
 	}
 
 	writer := &MessageReplayWriter{ctx: ctx, queryDelay: queryDelay, state: r.writerState}

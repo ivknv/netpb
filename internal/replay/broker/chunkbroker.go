@@ -262,7 +262,17 @@ func (b *ChunkBroker) publishChunkImpl(ctx context.Context, chunk types.Chunk) (
 					// The "correct" chunk doesn't appear to exist, the mismatch
 					// cannot be resolved.
 
-					return false, fmt.Errorf("%w: SequenceNumber=%v", ErrUndeliverable, chunk.SequenceNumber)
+					return false, fmt.Errorf(
+						"%w: broker could not find recipient for SequenceNumber=%v",
+						&UndeliverableChunkError{
+							ReplayID:          replayID,
+							Trigger:           sub.Trigger(),
+							CurrentHashes:     hashes,
+							MinSequenceNumber: minSequenceNumber,
+							Chunk:             &chunk,
+						},
+						chunk.SequenceNumber,
+					)
 				}
 
 				var otherReplayID types.ConversationReplayID
@@ -338,7 +348,16 @@ func (b *ChunkBroker) publishChunkImpl(ctx context.Context, chunk types.Chunk) (
 				return false, nil
 			}
 		} else if routeMismatch {
-			return false, fmt.Errorf("%w: SequenceNumber=%v", ErrUndeliverable, chunk.SequenceNumber)
+			return false, fmt.Errorf(
+				"%w: broker could not find recipient for SequenceNumber=%v because conversation switching is disabled",
+				&UndeliverableChunkError{
+					ReplayID:      replayID,
+					Trigger:       sub.Trigger(),
+					CurrentHashes: b.getCurrentHashes(replayID),
+					Chunk:         &chunk,
+				},
+				chunk.SequenceNumber,
+			)
 		}
 
 		if sub != nil {

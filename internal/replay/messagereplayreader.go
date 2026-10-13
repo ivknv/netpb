@@ -88,7 +88,21 @@ func (r *MessageReplayReader) Close() error {
 	defer r.state.parent.mutex.Unlock()
 
 	if !r.state.endOfMessage {
-		return ErrChunkMismatch
+		chunk := r.state.currentChunk
+		if chunk != nil {
+			chunk = new(*chunk)
+		}
+
+		return fmt.Errorf(
+			"%w: attempt to close undrained reader",
+			&ChunkMismatchError{
+				ReplayID:     r.state.parent.config.ReplayID,
+				Slot:         r.state.currentChunk.Slot,
+				Sender:       types.Sender(r.state.parent.config.ServerRole),
+				Receiver:     types.Receiver(r.state.parent.config.AgentRole),
+				PreviousHash: r.state.parent.hash,
+			},
+		)
 	}
 
 	if r.state.subscription != nil {
@@ -168,8 +182,18 @@ func (r *MessageReplayReader) getNextChunk() error {
 	chunk, err := subscription.Wait(r.ctx, r.queryDelay)
 	if err != nil {
 		subscription.Reject()
-		if errors.Is(err, broker.ErrUndeliverable) {
-			return fmt.Errorf("%w: %v", ErrChunkMismatch, err)
+		if e, ok := errors.AsType[*broker.UndeliverableChunkError](err); ok {
+			return fmt.Errorf(
+				"%w: %v",
+				&ChunkMismatchError{
+					ReplayID:     e.ReplayID,
+					Slot:         e.Trigger.Slot,
+					Sender:       types.Sender(r.state.parent.config.ServerRole),
+					Receiver:     types.Receiver(r.state.parent.config.AgentRole),
+					PreviousHash: r.state.parent.hash,
+				},
+				err,
+			)
 		}
 
 		return err

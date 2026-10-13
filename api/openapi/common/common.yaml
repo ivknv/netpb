@@ -82,6 +82,43 @@ components:
             - ErrStreamFinalized
             - ErrConversationFinalized
             - ErrConversationNotEmpty
+        replayID:
+          description: Affected conversation replay ID, only for ErrChunkMismatch.
+          type: integer
+          format: int64
+        slot:
+          description: Affected stream's slot number, only for ErrChunkMismatch.
+          $ref: "#/components/schemas/Slot"
+        sender:
+          description: Affected message's sender peer name, only for ErrChunkMismatch.
+          $ref: "#/components/schemas/PeerName"
+        receiver:
+          description: Affected message's receiver peer name, only for ErrChunkMismatch.
+          $ref: "#/components/schemas/PeerName"
+        previous_hash:
+          description: Hash held by the slot that preceded the error, only for ErrChunkMismatch.
+          type: string
+        min_sequence_number:
+          description: Minimum sequence number that was required for the chunk, only for ErrChunkMismatch.
+          type: integer
+          format: int64
+        data:
+          description: Chunk's data that caused the error, only for ErrChunkMismatch.
+          type: string
+          format: byte
+        hash:
+          description: Offending chunk's hash, only for ErrChunkMismatch.
+          type: string
+        end_of_message:
+          description: Offending chunk's end of message flag, only for ErrChunkMismatch.
+          type: boolean
+        end_of_stream:
+          description: Offending chunk's end of stream flag, only for ErrChunkMismatch.
+          type: boolean
+        end_of_conversation:
+          description: Offending chunk's end of conversation flag, only for ErrChunkMismatch.
+          type: boolean
+
       example:
         message: Invalid playbook filename
         code: ErrInvalidPlaybookFilename
