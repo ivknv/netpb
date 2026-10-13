@@ -145,10 +145,6 @@ func convertErrorObject(errobj *commonapi.Error) error {
 
 	switch errobj.Code {
 	case commonapi.ErrChunkMismatch:
-		return fmt.Errorf("%w: %w", ErrChunkMismatch, errobj.Message)
-	case commonapi.ErrSessionExists:
-		return fmt.Errorf("%w: %v", ErrSessionExists, errobj.Message)
-	case commonapi.ErrSessionNotFound:
 		err := &ChunkMismatchError{}
 		if errobj.ReplayID != nil {
 			err.ReplayID = types.ConversationReplayID(*errobj.ReplayID)
@@ -196,6 +192,10 @@ func convertErrorObject(errobj *commonapi.Error) error {
 		}
 
 		return fmt.Errorf("%w: %v", err, errobj.Message)
+	case commonapi.ErrSessionExists:
+		return fmt.Errorf("%w: %v", ErrSessionExists, errobj.Message)
+	case commonapi.ErrSessionNotFound:
+		return fmt.Errorf("%w: %v", ErrSessionNotFound, errobj.Message)
 	case commonapi.ErrConversationNotFound:
 		return fmt.Errorf("%w: %v", ErrConversationNotFound, errobj.Message)
 	case commonapi.ErrStreamNotFound:
