@@ -125,7 +125,7 @@ func (s *ReplaySession) Start(startCtx context.Context, sessionCtx context.Conte
 	s.finalSequenceNumber = finalSequenceNumber
 	if finalSequenceNumber == 0 {
 		s.done.Store(true)
-		s.Cancel(nil)
+		s.Cancel(ErrSessionDone)
 
 		s.config.Logger.Debug("Playbook is empty, nothing to replay")
 		return nil
@@ -138,7 +138,7 @@ func (s *ReplaySession) Start(startCtx context.Context, sessionCtx context.Conte
 				s.Cancel(fmt.Errorf("panic: %v\n%s", err, debug.Stack()))
 			}
 
-			if ctx.Err() != nil && !errors.Is(context.Cause(ctx), context.Canceled) {
+			if ctx.Err() != nil && !errors.Is(context.Cause(ctx), ErrSessionDone) {
 				s.config.Logger.Error("Context error", "cause", context.Cause(ctx))
 			}
 
@@ -172,6 +172,10 @@ func (s *ReplaySession) Cancel(cause error) {
 	}
 
 	if s.Context().Err() == nil {
+		if cause == nil {
+			cause = context.Canceled
+		}
+
 		s.config.Logger.Info("Cancelling context", "cause", cause)
 		s.cancel(cause)
 	}
@@ -182,7 +186,12 @@ func (s *ReplaySession) Cancel(cause error) {
 func (s *ReplaySession) Close() error {
 	s.config.Logger.Info("Closing replay session")
 
-	s.Cancel(nil)
+	if s.done.Load() {
+		s.Cancel(ErrSessionDone)
+	} else {
+		s.Cancel(ErrCanceled)
+	}
+
 	s.Wait()
 
 	s.cleanupReplays()
@@ -215,7 +224,7 @@ func (s *ReplaySession) IsDone() bool {
 //
 // Possible errors:
 //   - [ErrSessionDone] when session is already done
-//   - session-wide errors
+//   - context errors.
 //
 // On success, returns a new [ConversationReplay] instance.
 func (s *ReplaySession) BeginConversation(agentRole types.AgentRole, serverRole types.ServerRole) (*ConversationReplay, error) {
@@ -227,7 +236,7 @@ func (s *ReplaySession) BeginConversation(agentRole types.AgentRole, serverRole 
 	}
 
 	if s.ctx.Err() != nil {
-		return nil, context.Cause(s.ctx)
+		return nil, s.ctx.Err()
 	}
 
 	sub := s.broker.NewSubscriber()
@@ -336,7 +345,7 @@ func (s *ReplaySession) dispatchLoop(ctx context.Context) error {
 		}
 	}
 
-	return nil
+	return ErrSessionDone
 }
 
 func (s *ReplaySession) cleanupReplays() {
