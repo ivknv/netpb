@@ -222,6 +222,19 @@ func (s *subscriptionImpl) Accept(ctx context.Context) error {
 	case <-s.internalSubscription.CancelChannel():
 		return ErrSubscriptionCanceled
 	case <-ctx.Done():
+		// Handle possible race condition: context.Done() case might fire even
+		// if AckChannel()/CancelChannel() was first. In that case, returning
+		// context error would be incorrect - operation has completed (or
+		// subscription got explicitly canceled) and context cancellation had
+		// no effect on it.
+		select {
+		case <-s.internalSubscription.AckChannel():
+			return nil
+		case <-s.internalSubscription.CancelChannel():
+			return ErrSubscriptionCanceled
+		default:
+		}
+
 		return ctx.Err()
 	}
 }
