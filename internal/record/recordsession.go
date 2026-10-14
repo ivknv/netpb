@@ -5,6 +5,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/ivknv/netpb/internal/playbookstore"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
@@ -12,14 +13,14 @@ import (
 // use.
 type RecordSession struct {
 	mutex              sync.Mutex
-	output             RecordOutput
+	output             playbookstore.RecordOutput
 	lastSequenceNumber atomic.Int64
 	lastConversationID atomic.Int64
 	conversations      map[types.ConversationID]*RecordedConversation
 }
 
 // NewRecordSession creates a new recording session with specified output.
-func NewRecordSession(output RecordOutput) *RecordSession {
+func NewRecordSession(output playbookstore.RecordOutput) *RecordSession {
 	return &RecordSession{
 		output:        output,
 		conversations: make(map[types.ConversationID]*RecordedConversation),

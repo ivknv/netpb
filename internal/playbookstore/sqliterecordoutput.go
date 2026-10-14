@@ -1,4 +1,4 @@
-package record
+package playbookstore
 
 import (
 	"context"

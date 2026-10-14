@@ -7,7 +7,7 @@ import (
 	"net"
 	"os"
 
-	config "github.com/ivknv/netpb/internal/server/config"
+	"github.com/ivknv/netpb/internal/playbookstore"
 	httpserver "github.com/ivknv/netpb/internal/server/http"
 	"github.com/ivknv/netpb/internal/sessionstore"
 	"github.com/lmittmann/tint"
@@ -26,12 +26,9 @@ func serve(listenAddress string, port int, outputDir string) {
 		os.Exit(1)
 	}
 
-	config := config.ServerConfig{
-		PlaybookDirectoryPath: outputDir,
-		Logger:                logger,
-	}
 	sessionStore := sessionstore.NewSessionStore()
-	server := httpserver.NewServer(sessionStore, config)
+	playbookStore := playbookstore.NewSQLitePlaybookStore(outputDir)
+	server := httpserver.NewServer(playbookStore, sessionStore, logger)
 
 	if err := server.Serve(listener); err != nil {
 		logger.Error(fmt.Sprintf("netpb.Server.Serve(): %v\n", err))

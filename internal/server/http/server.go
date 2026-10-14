@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/ivknv/netpb/internal/server/config"
+	"github.com/ivknv/netpb/internal/playbookstore"
 	"github.com/ivknv/netpb/internal/sessionstore"
 	commonapi "github.com/ivknv/netpb/pkg/api/openapi/common"
 	recordapi "github.com/ivknv/netpb/pkg/api/openapi/record/server"
@@ -24,9 +24,13 @@ type Server struct {
 	replaySrv *replayServer
 }
 
-func NewServer(sessionStore *sessionstore.SessionStore, config config.ServerConfig) *Server {
-	recordSrv := newRecordServer(sessionStore, config.PlaybookDirectoryPath)
-	replaySrv := newReplayServer(sessionStore, config.PlaybookDirectoryPath, config.Logger)
+func NewServer(
+	playbookStore playbookstore.PlaybookStore,
+	sessionStore *sessionstore.SessionStore,
+	logger *slog.Logger,
+) *Server {
+	recordSrv := newRecordServer(playbookStore, sessionStore)
+	replaySrv := newReplayServer(playbookStore, sessionStore, logger)
 
 	strictRecordHandler := recordapi.NewStrictHandler(recordSrv, nil)
 	strictReplayHandler := replayapi.NewStrictHandler(replaySrv, nil)
@@ -52,11 +56,11 @@ func NewServer(sessionStore *sessionstore.SessionStore, config config.ServerConf
 		BaseRouter:       mux,
 	})
 
-	handler := loggingMiddleware(mux, config.Logger)
+	handler := loggingMiddleware(mux, logger)
 
 	server := Server{
 		server:    http.Server{Handler: handler},
-		logger:    config.Logger,
+		logger:    logger,
 		recordSrv: recordSrv,
 		replaySrv: replaySrv,
 	}

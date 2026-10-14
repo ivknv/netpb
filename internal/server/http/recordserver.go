@@ -5,9 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
-	"path"
 
+	"github.com/ivknv/netpb/internal/playbookstore"
 	"github.com/ivknv/netpb/internal/record"
 	"github.com/ivknv/netpb/internal/sessionstore"
 	commonapi "github.com/ivknv/netpb/pkg/api/openapi/common"
@@ -16,8 +15,8 @@ import (
 )
 
 type recordServer struct {
-	playbookDirectoryPath string
-	store                 *sessionstore.SessionStore
+	playbooks playbookstore.PlaybookStore
+	sessions  *sessionstore.SessionStore
 }
 
 var _ recordapi.StrictServerInterface = (*recordServer)(nil)
@@ -26,10 +25,13 @@ var _ recordapi.StrictServerInterface = (*recordServer)(nil)
 // explicit chunk size is configured.
 const defaultRecordChunkSize int = 32 * 1024
 
-func newRecordServer(sessionStore *sessionstore.SessionStore, playbookDirectoryPath string) *recordServer {
+func newRecordServer(
+	playbookStore playbookstore.PlaybookStore,
+	sessionStore *sessionstore.SessionStore,
+) *recordServer {
 	return &recordServer{
-		playbookDirectoryPath: playbookDirectoryPath,
-		store:                 sessionStore,
+		playbooks: playbookStore,
+		sessions:  sessionStore,
 	}
 }
 
@@ -37,16 +39,9 @@ func (s *recordServer) StartRecordSession(
 	ctx context.Context,
 	req recordapi.StartRecordSessionRequestObject,
 ) (recordapi.StartRecordSessionResponseObject, error) {
-	if errObj := validatePlaybookName(req.Params.PlaybookName); errObj != nil {
-		return recordapi.StartRecordSession400JSONResponse(*errObj), nil
-	}
-
 	if errObj := validateSessionKey(req.SessionKey); errObj != nil {
 		return recordapi.StartRecordSession400JSONResponse(*errObj), nil
 	}
-
-	dbPath := path.Join(s.playbookDirectoryPath, req.Params.PlaybookName)
-	dbUri := fmt.Sprintf("file:%s?mode=rwc&_pragma=journal_mode(WAL)&_pragma=synchronous(normal)", url.QueryEscape(dbPath))
 
 	chunkSize := defaultRecordChunkSize
 	if req.Params.ChunkSize != nil && *req.Params.ChunkSize > 0 {
@@ -62,30 +57,37 @@ func (s *recordServer) StartRecordSession(
 		}, nil
 	}
 
-	if !s.store.ReserveRecordSessionKey(sessionKey) {
+	if !s.sessions.ReserveRecordSessionKey(sessionKey) {
 		return handleConflict()
 	}
 
 	var success bool
 	defer func() {
 		if !success {
-			_ = s.store.ReleaseRecordSessionKey(sessionKey)
+			_ = s.sessions.ReleaseRecordSessionKey(sessionKey)
 		}
 	}()
 
-	output, err := record.NewSQLiteRecordOutput(ctx, dbUri, chunkSize)
-	if err != nil {
-		if errors.Is(err, record.ErrCannotCreatePlaybook) {
-			return recordapi.StartRecordSession409JSONResponse{
-				Code:    commonapi.ErrCannotCreatePlaybook,
-				Message: fmt.Sprintf("Cannot create playbook %v", req.Params.PlaybookName),
-			}, nil
-		}
-
+	output, err := s.playbooks.OpenForRecording(
+		ctx,
+		types.PlaybookName(req.Params.PlaybookName),
+		chunkSize,
+	)
+	if errors.Is(err, playbookstore.ErrCannotCreatePlaybook) {
+		return recordapi.StartRecordSession409JSONResponse{
+			Code:    commonapi.ErrCannotCreatePlaybook,
+			Message: fmt.Sprintf("Cannot create playbook %q", req.Params.PlaybookName),
+		}, nil
+	} else if errors.Is(err, playbookstore.ErrInvalidPlaybookName) {
+		return recordapi.StartRecordSession400JSONResponse{
+			Code:    commonapi.ErrInvalidPlaybookFilename,
+			Message: fmt.Sprintf("Invalid playbook filename: %q", req.Params.PlaybookName),
+		}, nil
+	} else if err != nil {
 		return nil, err
 	}
 
-	if !s.store.AddRecordSession(sessionKey, record.NewRecordSession(output)) {
+	if !s.sessions.AddRecordSession(sessionKey, record.NewRecordSession(output)) {
 		return handleConflict()
 	}
 	success = true
@@ -98,7 +100,7 @@ func (s *recordServer) DeleteRecordSession(
 	req recordapi.DeleteRecordSessionRequestObject,
 ) (recordapi.DeleteRecordSessionResponseObject, error) {
 	sessionKey := types.RecordSessionKey(req.SessionKey)
-	session := s.store.GetRecordSession(sessionKey)
+	session := s.sessions.GetRecordSession(sessionKey)
 	if session == nil {
 		return recordapi.DeleteRecordSession404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
@@ -107,7 +109,7 @@ func (s *recordServer) DeleteRecordSession(
 	}
 
 	err := session.Close()
-	s.store.DeleteRecordSession(sessionKey)
+	s.sessions.DeleteRecordSession(sessionKey)
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +122,7 @@ func (s *recordServer) SavePlaybook(
 	req recordapi.SavePlaybookRequestObject,
 ) (recordapi.SavePlaybookResponseObject, error) {
 	sessionKey := types.RecordSessionKey(req.SessionKey)
-	session := s.store.GetRecordSession(sessionKey)
+	session := s.sessions.GetRecordSession(sessionKey)
 	if session == nil {
 		return recordapi.SavePlaybook404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
@@ -137,7 +139,7 @@ func (s *recordServer) SavePlaybook(
 	}
 
 	err := session.Close()
-	s.store.DeleteRecordSession(sessionKey)
+	s.sessions.DeleteRecordSession(sessionKey)
 	if err != nil {
 		return nil, err
 	}
@@ -149,7 +151,7 @@ func (s *recordServer) StartConversation(
 	ctx context.Context,
 	req recordapi.StartConversationRequestObject,
 ) (recordapi.StartConversationResponseObject, error) {
-	session := s.store.GetRecordSession(types.RecordSessionKey(req.SessionKey))
+	session := s.sessions.GetRecordSession(types.RecordSessionKey(req.SessionKey))
 	if session == nil {
 		return recordapi.StartConversation404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
@@ -173,7 +175,7 @@ func (s *recordServer) RecordMessage(
 		return recordapi.RecordMessage400JSONResponse(*errObj), nil
 	}
 
-	session := s.store.GetRecordSession(types.RecordSessionKey(req.SessionKey))
+	session := s.sessions.GetRecordSession(types.RecordSessionKey(req.SessionKey))
 	if session == nil {
 		return recordapi.RecordMessage404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
@@ -258,7 +260,7 @@ func (s *recordServer) DiscardRecordedConversation(
 	ctx context.Context,
 	req recordapi.DiscardRecordedConversationRequestObject,
 ) (recordapi.DiscardRecordedConversationResponseObject, error) {
-	session := s.store.GetRecordSession(types.RecordSessionKey(req.SessionKey))
+	session := s.sessions.GetRecordSession(types.RecordSessionKey(req.SessionKey))
 	if session == nil {
 		return recordapi.DiscardRecordedConversation404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,

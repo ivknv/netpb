@@ -10,10 +10,6 @@ var (
 	ErrSessionDone = errors.New("replay session is already done")
 	ErrStall       = errors.New("replay session has stalled")
 	ErrCanceled    = errors.New("replay session has been cancelled")
-
-	// ErrCannotOpenPlaybook is returned when a playbook ([ReplayInput]) cannot
-	// be opened.
-	ErrCannotOpenPlaybook = errors.New("cannot open playbook")
 )
 
 // MismatchedDataInfo groups information about the mismatch chunk data.

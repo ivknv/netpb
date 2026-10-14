@@ -9,11 +9,10 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/url"
-	"path"
 	"strconv"
 	"time"
 
+	"github.com/ivknv/netpb/internal/playbookstore"
 	"github.com/ivknv/netpb/internal/replay"
 	"github.com/ivknv/netpb/internal/sessionstore"
 	commonapi "github.com/ivknv/netpb/pkg/api/openapi/common"
@@ -22,22 +21,22 @@ import (
 )
 
 type replayServer struct {
-	playbookDirectoryPath string
-	store                 *sessionstore.SessionStore
-	logger                *slog.Logger
+	playbooks playbookstore.PlaybookStore
+	sessions  *sessionstore.SessionStore
+	logger    *slog.Logger
 }
 
 var _ replayapi.StrictServerInterface = (*replayServer)(nil)
 
 func newReplayServer(
+	playbookStore playbookstore.PlaybookStore,
 	sessionStore *sessionstore.SessionStore,
-	playbookDirectoryPath string,
 	logger *slog.Logger,
 ) *replayServer {
 	return &replayServer{
-		playbookDirectoryPath: playbookDirectoryPath,
-		store:                 sessionStore,
-		logger:                logger,
+		playbooks: playbookStore,
+		sessions:  sessionStore,
+		logger:    logger,
 	}
 }
 
@@ -45,10 +44,6 @@ func (s *replayServer) StartReplaySession(
 	ctx context.Context,
 	req replayapi.StartReplaySessionRequestObject,
 ) (replayapi.StartReplaySessionResponseObject, error) {
-	if errObj := validatePlaybookName(req.Params.PlaybookName); errObj != nil {
-		return replayapi.StartReplaySession400JSONResponse(*errObj), nil
-	}
-
 	var stallTimeout time.Duration
 	if req.Params.StallTimeoutMs != nil {
 		stallTimeout = time.Millisecond * time.Duration(*req.Params.StallTimeoutMs)
@@ -68,9 +63,6 @@ func (s *replayServer) StartReplaySession(
 		queryDelay = 50 * time.Millisecond
 	}
 
-	dbPath := path.Join(s.playbookDirectoryPath, req.Params.PlaybookName)
-	dbUri := fmt.Sprintf("file:%s?mode=ro&_pragma=journal_mode(WAL)&_pragma=synchronous(normal)", url.QueryEscape(dbPath))
-
 	sessionKey := types.ReplaySessionKey(req.SessionKey)
 
 	handleConflict := func() (replayapi.StartReplaySessionResponseObject, error) {
@@ -80,7 +72,7 @@ func (s *replayServer) StartReplaySession(
 		}, nil
 	}
 
-	if !s.store.ReserveReplaySessionKey(sessionKey) {
+	if !s.sessions.ReserveReplaySessionKey(sessionKey) {
 		return handleConflict()
 	}
 
@@ -92,17 +84,22 @@ func (s *replayServer) StartReplaySession(
 			return
 		}
 
-		_ = s.store.ReleaseReplaySessionKey(sessionKey)
+		_ = s.sessions.ReleaseReplaySessionKey(sessionKey)
 		if session != nil {
 			_ = session.Close()
 		}
 	}()
 
-	playbook, err := replay.NewSQLiteReplayInput(ctx, dbUri)
-	if errors.Is(err, replay.ErrCannotOpenPlaybook) {
+	playbook, err := s.playbooks.OpenForReplay(ctx, types.PlaybookName(req.Params.PlaybookName))
+	if errors.Is(err, playbookstore.ErrCannotOpenPlaybook) {
 		return replayapi.StartReplaySession404JSONResponse{
 			Code:    commonapi.ErrCannotOpenPlaybook,
-			Message: err.Error(),
+			Message: fmt.Sprintf("Cannot open playbook %q", req.Params.PlaybookName),
+		}, nil
+	} else if errors.Is(err, playbookstore.ErrInvalidPlaybookName) {
+		return replayapi.StartReplaySession400JSONResponse{
+			Code:    commonapi.ErrInvalidPlaybookFilename,
+			Message: fmt.Sprintf("Invalid playbook filename: %q", req.Params.PlaybookName),
 		}, nil
 	} else if err != nil {
 		return nil, err
@@ -121,7 +118,7 @@ func (s *replayServer) StartReplaySession(
 		return nil, err
 	}
 
-	if !s.store.AddReplaySession(sessionKey, session) {
+	if !s.sessions.AddReplaySession(sessionKey, session) {
 		return handleConflict()
 	}
 
@@ -135,7 +132,7 @@ func (s *replayServer) EndReplaySession(
 	req replayapi.EndReplaySessionRequestObject,
 ) (replayapi.EndReplaySessionResponseObject, error) {
 	sessionKey := types.ReplaySessionKey(req.SessionKey)
-	session := s.store.GetReplaySession(sessionKey)
+	session := s.sessions.GetReplaySession(sessionKey)
 	if session == nil {
 		return replayapi.EndReplaySession404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
@@ -154,7 +151,7 @@ func (s *replayServer) EndReplaySession(
 		return nil, err
 	}
 
-	s.store.DeleteReplaySession(sessionKey)
+	s.sessions.DeleteReplaySession(sessionKey)
 
 	return replayapi.EndReplaySession204Response{}, nil
 }
@@ -164,7 +161,7 @@ func (s *replayServer) DeleteReplaySession(
 	req replayapi.DeleteReplaySessionRequestObject,
 ) (replayapi.DeleteReplaySessionResponseObject, error) {
 	sessionKey := types.ReplaySessionKey(req.SessionKey)
-	session := s.store.GetReplaySession(sessionKey)
+	session := s.sessions.GetReplaySession(sessionKey)
 	if session == nil {
 		return replayapi.DeleteReplaySession404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
@@ -178,7 +175,7 @@ func (s *replayServer) DeleteReplaySession(
 		return nil, err
 	}
 
-	s.store.DeleteReplaySession(sessionKey)
+	s.sessions.DeleteReplaySession(sessionKey)
 
 	return replayapi.DeleteReplaySession204Response{}, nil
 }
@@ -187,7 +184,7 @@ func (s *replayServer) FailReplaySession(
 	ctx context.Context,
 	req replayapi.FailReplaySessionRequestObject,
 ) (replayapi.FailReplaySessionResponseObject, error) {
-	session := s.store.GetReplaySession(types.ReplaySessionKey(req.SessionKey))
+	session := s.sessions.GetReplaySession(types.ReplaySessionKey(req.SessionKey))
 	if session == nil {
 		return replayapi.FailReplaySession404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
@@ -211,7 +208,7 @@ func (s *replayServer) GetReplaySessionStatus(
 	ctx context.Context,
 	req replayapi.GetReplaySessionStatusRequestObject,
 ) (replayapi.GetReplaySessionStatusResponseObject, error) {
-	session := s.store.GetReplaySession(types.ReplaySessionKey(req.SessionKey))
+	session := s.sessions.GetReplaySession(types.ReplaySessionKey(req.SessionKey))
 	if session == nil {
 		return replayapi.GetReplaySessionStatus404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
@@ -258,7 +255,7 @@ func (s *replayServer) ReplayConversation(
 		return replayapi.ReplayConversation400JSONResponse(*errObj), nil
 	}
 
-	session := s.store.GetReplaySession(types.ReplaySessionKey(req.SessionKey))
+	session := s.sessions.GetReplaySession(types.ReplaySessionKey(req.SessionKey))
 	if session == nil {
 		return replayapi.ReplayConversation404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
@@ -289,7 +286,7 @@ func (s *replayServer) DeleteConversationReplay(
 	ctx context.Context,
 	req replayapi.DeleteConversationReplayRequestObject,
 ) (replayapi.DeleteConversationReplayResponseObject, error) {
-	session := s.store.GetReplaySession(types.ReplaySessionKey(req.SessionKey))
+	session := s.sessions.GetReplaySession(types.ReplaySessionKey(req.SessionKey))
 	if session == nil {
 		return replayapi.DeleteConversationReplay404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
@@ -316,7 +313,7 @@ func (s *replayServer) SendMessage(
 	ctx context.Context,
 	req replayapi.SendMessageRequestObject,
 ) (replayapi.SendMessageResponseObject, error) {
-	session := s.store.GetReplaySession(types.ReplaySessionKey(req.SessionKey))
+	session := s.sessions.GetReplaySession(types.ReplaySessionKey(req.SessionKey))
 	if session == nil {
 		return replayapi.SendMessage404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
@@ -495,7 +492,7 @@ func (s *replayServer) ReceiveMessage(
 	ctx context.Context,
 	req replayapi.ReceiveMessageRequestObject,
 ) (replayapi.ReceiveMessageResponseObject, error) {
-	session := s.store.GetReplaySession(types.ReplaySessionKey(req.SessionKey))
+	session := s.sessions.GetReplaySession(types.ReplaySessionKey(req.SessionKey))
 	if session == nil {
 		return replayapi.ReceiveMessage404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
@@ -671,7 +668,7 @@ func (s *replayServer) ProbeConversation(
 		return replayapi.ProbeConversation400JSONResponse(*errObj), nil
 	}
 
-	session := s.store.GetReplaySession(types.ReplaySessionKey(req.SessionKey))
+	session := s.sessions.GetReplaySession(types.ReplaySessionKey(req.SessionKey))
 	if session == nil {
 		return replayapi.ProbeConversation404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
@@ -733,7 +730,7 @@ func (s *replayServer) GetStreamReaderStatus(
 	ctx context.Context,
 	req replayapi.GetStreamReaderStatusRequestObject,
 ) (replayapi.GetStreamReaderStatusResponseObject, error) {
-	session := s.store.GetReplaySession(types.ReplaySessionKey(req.SessionKey))
+	session := s.sessions.GetReplaySession(types.ReplaySessionKey(req.SessionKey))
 	if session == nil {
 		return replayapi.GetStreamReaderStatus404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,

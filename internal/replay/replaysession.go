@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ivknv/netpb/internal/playbookstore"
 	"github.com/ivknv/netpb/internal/replay/broker"
 	"github.com/ivknv/netpb/internal/replay/stalldeadline"
 	"github.com/ivknv/netpb/pkg/types"
@@ -47,7 +48,7 @@ type ReplaySession struct {
 	sequenceNumber      atomic.Int64
 	finalSequenceNumber types.SequenceNumber
 
-	playbook ReplayInput
+	playbook playbookstore.ReplayInput
 }
 
 // Configuration for [ReplaySession].
@@ -73,7 +74,7 @@ type ReplaySessionConfig struct {
 // NewReplaySession creates a new replay session with the provided playbook and
 // configuration.
 func NewReplaySession(
-	playbook ReplayInput,
+	playbook playbookstore.ReplayInput,
 	config ReplaySessionConfig,
 ) *ReplaySession {
 	session := ReplaySession{

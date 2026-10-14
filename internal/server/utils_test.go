@@ -8,7 +8,7 @@ import (
 	"os"
 	"testing"
 
-	config "github.com/ivknv/netpb/internal/server/config"
+	"github.com/ivknv/netpb/internal/playbookstore"
 	httpserver "github.com/ivknv/netpb/internal/server/http"
 	"github.com/ivknv/netpb/internal/sessionstore"
 	"github.com/ivknv/netpb/pkg/database"
@@ -43,18 +43,16 @@ func createSessionDB(dsn string, chunkSize int, chunks []types.Chunk) error {
 func setupTestServer(t *testing.T, tmpDir string) http.Transport {
 	t.Helper()
 
-	config := config.ServerConfig{
-		PlaybookDirectoryPath: tmpDir,
-		Logger: slog.New(
-			tint.NewHandler(
-				os.Stdout,
-				&tint.Options{Level: slog.LevelError, AddSource: true},
-			),
+	logger := slog.New(
+		tint.NewHandler(
+			os.Stdout,
+			&tint.Options{Level: slog.LevelError, AddSource: true},
 		),
-	}
+	)
 
+	playbookStore := playbookstore.NewSQLitePlaybookStore(tmpDir)
 	sessionStore := sessionstore.NewSessionStore()
-	server := httpserver.NewServer(sessionStore, config)
+	server := httpserver.NewServer(playbookStore, sessionStore, logger)
 
 	socket, err := os.CreateTemp("", "netpb-test-server-*.sock")
 	if err != nil {

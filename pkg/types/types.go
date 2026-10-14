@@ -1,5 +1,8 @@
 package types
 
+// PlaybookName is a string that identifies a playbook.
+type PlaybookName string
+
 // Record session key
 type RecordSessionKey string
 
