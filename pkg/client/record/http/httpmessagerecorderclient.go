@@ -1,4 +1,4 @@
-package record
+package http
 
 import (
 	"context"
@@ -12,12 +12,13 @@ import (
 
 	commonapi "github.com/ivknv/netpb/pkg/api/openapi/common"
 	recordapi "github.com/ivknv/netpb/pkg/api/openapi/record/client"
+	"github.com/ivknv/netpb/pkg/client/record"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
 // High-level client for recording an individual message within a stream.
 // Implements an [io.Writer]-like interface.
-type MessageRecorderClient struct {
+type HTTPMessageRecorderClient struct {
 	ctx               context.Context
 	pipeWriter        *io.PipeWriter
 	result            atomic.Pointer[recordMessageResult]
@@ -32,17 +33,7 @@ type MessageRecorderClient struct {
 	endOfConversation bool
 }
 
-// Write records the message data.
-// On success, returns the number of written bytes.
-//
-// Possible error codes:
-//   - [ErrSessionNotFound] if the recording session is not found.
-//   - [ErrConversationNotFound] if the conversation is not found.
-//   - [ErrConversationFinalized] if the conversation has already been finalized.
-//   - [ErrUnfinishedMessage] if there was a previous unfinished message.
-//   - [ErrUnfinishedStreams] if there were other unfinished streams (when
-//     [RecordMessageParams.EndOfConversation] is set to true).
-func (client *MessageRecorderClient) Write(buf []byte) (int, error) {
+func (client *HTTPMessageRecorderClient) Write(buf []byte) (int, error) {
 	if client.pipeWriter == nil {
 		client.startUpload(client.ctx)
 	}
@@ -72,7 +63,7 @@ func (client *MessageRecorderClient) Write(buf []byte) (int, error) {
 		if result.Response.StatusCode() != http.StatusCreated {
 			return n, fmt.Errorf(
 				"MessageRecorderClient.Write: %w",
-				&UnexpectedStatusError{StatusCode: result.Response.StatusCode()},
+				&record.UnexpectedStatusError{StatusCode: result.Response.StatusCode()},
 			)
 		}
 	}
@@ -80,17 +71,7 @@ func (client *MessageRecorderClient) Write(buf []byte) (int, error) {
 	return n, nil
 }
 
-// Close ends the message. After the remaining data is fully sent, the message
-// writer is closed.
-//
-// Possible error codes:
-//   - [ErrSessionNotFound] if the recording session is not found.
-//   - [ErrConversationNotFound] if the conversation is not found.
-//   - [ErrConversationFinalized] if the conversation has already been finalized.
-//   - [ErrUnfinishedMessage] if there was a previous unfinished message.
-//   - [ErrUnfinishedStreams] if there were other unfinished streams (when
-//     [RecordMessageParams.EndOfConversation] is set to true).
-func (client *MessageRecorderClient) Close() error {
+func (client *HTTPMessageRecorderClient) Close() error {
 	closeErr := client.pipeWriter.Close()
 	client.wg.Wait()
 
@@ -116,7 +97,7 @@ func (client *MessageRecorderClient) Close() error {
 		if result.Response.StatusCode() != http.StatusCreated {
 			return fmt.Errorf(
 				"MessageRecorderClient.Close: %w",
-				&UnexpectedStatusError{StatusCode: result.Response.StatusCode()},
+				&record.UnexpectedStatusError{StatusCode: result.Response.StatusCode()},
 			)
 		}
 	}
@@ -124,7 +105,7 @@ func (client *MessageRecorderClient) Close() error {
 	return closeErr
 }
 
-func (client *MessageRecorderClient) startUpload(ctx context.Context) {
+func (client *HTTPMessageRecorderClient) startUpload(ctx context.Context) {
 	if client.pipeWriter != nil {
 		panic(errors.New("attempt to call MessageRecorderClient.startUpload() while a previous upload did not finish"))
 	}

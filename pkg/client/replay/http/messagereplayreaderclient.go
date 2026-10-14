@@ -1,4 +1,4 @@
-package replay
+package http
 
 import (
 	"context"
@@ -9,12 +9,13 @@ import (
 
 	commonapi "github.com/ivknv/netpb/pkg/api/openapi/common"
 	replayapi "github.com/ivknv/netpb/pkg/api/openapi/replay/client"
+	"github.com/ivknv/netpb/pkg/client/replay"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
-// MessageReplayReaderClient implements [io.ReadCloser] interface for reading
+// HTTPMessageReplayReaderClient implements [io.ReadCloser] interface for reading
 // message replay.
-type MessageReplayReaderClient struct {
+type HTTPMessageReplayReaderClient struct {
 	ctx                  context.Context
 	httpClient           *replayapi.ClientWithResponses
 	sessionKey           types.ReplaySessionKey
@@ -39,7 +40,7 @@ type MessageReplayReaderClient struct {
 //   - [ErrReplayStalled] if the replay session stalls while waiting for the next chunk.
 //   - [ErrSessionNotFound] if the replay session is not found.
 //   - [ErrConversationNotFound] if the conversation replay is not found.
-func (client *MessageReplayReaderClient) Read(buf []byte) (int, error) {
+func (client *HTTPMessageReplayReaderClient) Read(buf []byte) (int, error) {
 	if client.closed {
 		return 0, io.EOF
 	}
@@ -89,7 +90,7 @@ func (client *MessageReplayReaderClient) Read(buf []byte) (int, error) {
 
 			return 0, fmt.Errorf(
 				"MessageReplayReaderClient.Read: %w",
-				&UnexpectedStatusError{StatusCode: resp.StatusCode},
+				&replay.UnexpectedStatusError{StatusCode: resp.StatusCode},
 			)
 		}
 
@@ -122,7 +123,7 @@ func (client *MessageReplayReaderClient) Read(buf []byte) (int, error) {
 // needed for normal uses.
 //
 // Note that there is no practical reason to call this method after
-// [MessageReplayReaderClient.Read] has already returned [io.EOF] or the stream replay
+// [HTTPMessageReplayReaderClient.Read] has already returned [io.EOF] or the stream replay
 // has been closed.
 //
 // If the current message has been fully read, returns [io.EOF]. Otherwise,
@@ -133,7 +134,7 @@ func (client *MessageReplayReaderClient) Read(buf []byte) (int, error) {
 //   - [ErrSessionNotFound] if the replay session is not found.
 //   - [ErrConversationNotFound] if the conversation does not exist.
 //   - [ErrStreamNotFound] if the stream does not exist.
-func (client *MessageReplayReaderClient) CheckEOF() error {
+func (client *HTTPMessageReplayReaderClient) CheckEOF() error {
 	if client.closed {
 		return io.EOF
 	}
@@ -167,7 +168,7 @@ func (client *MessageReplayReaderClient) CheckEOF() error {
 
 		return fmt.Errorf(
 			"MessageReplayReaderClient.CheckEOF: %w",
-			&UnexpectedStatusError{StatusCode: resp.StatusCode()},
+			&replay.UnexpectedStatusError{StatusCode: resp.StatusCode()},
 		)
 	}
 
@@ -176,13 +177,13 @@ func (client *MessageReplayReaderClient) CheckEOF() error {
 
 // EndOfStream returns true if the current/last read message marks end of the
 // stream.
-func (client *MessageReplayReaderClient) EndOfStream() bool {
+func (client *HTTPMessageReplayReaderClient) EndOfStream() bool {
 	return client.endOfStream
 }
 
 // EndOfConversation returns true if the current/last read message marks end of
 // the conversation.
-func (client *MessageReplayReaderClient) EndOfConversation() bool {
+func (client *HTTPMessageReplayReaderClient) EndOfConversation() bool {
 	return client.endOfConversation
 }
 
@@ -191,7 +192,7 @@ func (client *MessageReplayReaderClient) EndOfConversation() bool {
 // after fully reading the message.
 //
 // If the message data was not fully read, returns [io.ErrUnexpectedEOF].
-func (client *MessageReplayReaderClient) Close() error {
+func (client *HTTPMessageReplayReaderClient) Close() error {
 	defer func() { client.closed = true }()
 
 	if client.recvResult != nil {
@@ -214,7 +215,7 @@ func (client *MessageReplayReaderClient) Close() error {
 	return nil
 }
 
-func (client *MessageReplayReaderClient) getSessionError() error {
+func (client *HTTPMessageReplayReaderClient) getSessionError() error {
 	resp, err := client.httpClient.GetReplaySessionStatusWithResponse(
 		client.ctx,
 		commonapi.SessionKey(client.sessionKey),
@@ -233,6 +234,6 @@ func (client *MessageReplayReaderClient) getSessionError() error {
 
 	return fmt.Errorf(
 		"MessageReplayReaderClient.getSessionError: %w",
-		&UnexpectedStatusError{StatusCode: resp.StatusCode()},
+		&replay.UnexpectedStatusError{StatusCode: resp.StatusCode()},
 	)
 }

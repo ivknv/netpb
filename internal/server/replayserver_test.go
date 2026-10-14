@@ -18,6 +18,7 @@ import (
 	"github.com/ivknv/netpb/internal/replay/testplaybooks"
 	"github.com/ivknv/netpb/internal/replay/testplaybooks/playbookgenerator"
 	"github.com/ivknv/netpb/pkg/client/replay"
+	httpreplay "github.com/ivknv/netpb/pkg/client/replay/http"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
@@ -310,7 +311,7 @@ func runReplay(config replayConfig, t *testing.T) {
 	}
 
 	httpClient := http.Client{Transport: config.transport}
-	replayClient := replay.NewReplayClient("http://localhost", &httpClient)
+	replayClient := httpreplay.NewHTTPReplayClient("http://localhost", &httpClient)
 	err := replayClient.StartSession(
 		context.Background(),
 		config.sessionKey,
@@ -355,8 +356,8 @@ func runReplay(config replayConfig, t *testing.T) {
 		mutex := sync.Mutex{}
 
 		type handlerState struct {
-			reader *replay.MessageReplayReaderClient
-			writer *replay.MessageReplayWriterClient
+			reader replay.MessageReplayReaderClient
+			writer replay.MessageReplayWriterClient
 			hash   string
 		}
 

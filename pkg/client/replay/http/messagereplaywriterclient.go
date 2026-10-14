@@ -1,4 +1,4 @@
-package replay
+package http
 
 import (
 	"context"
@@ -12,12 +12,13 @@ import (
 
 	commonapi "github.com/ivknv/netpb/pkg/api/openapi/common"
 	replayapi "github.com/ivknv/netpb/pkg/api/openapi/replay/client"
+	"github.com/ivknv/netpb/pkg/client/replay"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
-// MessageReplayWriterClient is an implementation of [io.WriteCloser] that
+// HTTPMessageReplayWriterClient is an implementation of [io.WriteCloser] that
 // allows writing a message within a replay session.
-type MessageReplayWriterClient struct {
+type HTTPMessageReplayWriterClient struct {
 	ctx                  context.Context
 	httpClient           *replayapi.ClientWithResponses
 	sessionKey           types.ReplaySessionKey
@@ -40,7 +41,7 @@ type MessageReplayWriterClient struct {
 //   - [ErrReplayStalled] if the replay session stalls while waiting for the next chunk.
 //   - [ErrSessionNotFound] if replay session is not found.
 //   - [ErrConversationNotFound] if the conversation replay is not found.
-func (client *MessageReplayWriterClient) Write(buf []byte) (int, error) {
+func (client *HTTPMessageReplayWriterClient) Write(buf []byte) (int, error) {
 	if err := client.checkSendResult(); err != nil {
 		return 0, err
 	}
@@ -93,7 +94,7 @@ func (client *MessageReplayWriterClient) Write(buf []byte) (int, error) {
 //   - [ErrReplayStalled] if the replay session stalls while waiting for the next chunk.
 //   - [ErrSessionNotFound] if replay session is not found.
 //   - [ErrConversationNotFound] if the conversation replay is not found.
-func (client *MessageReplayWriterClient) Close() error {
+func (client *HTTPMessageReplayWriterClient) Close() error {
 	if client.writer != nil {
 		if err := client.writer.Close(); err != nil {
 			return err
@@ -112,17 +113,17 @@ func (client *MessageReplayWriterClient) Close() error {
 }
 
 // EndOfStream returns true if the message marks end of the stream.
-func (client *MessageReplayWriterClient) EndOfStream() bool {
+func (client *HTTPMessageReplayWriterClient) EndOfStream() bool {
 	return client.endOfStream
 }
 
 // EndOfConversation returns true if the message marks end of the
 // conversation.
-func (client *MessageReplayWriterClient) EndOfConversation() bool {
+func (client *HTTPMessageReplayWriterClient) EndOfConversation() bool {
 	return client.endOfConversation
 }
 
-func (client *MessageReplayWriterClient) checkSendResult() error {
+func (client *HTTPMessageReplayWriterClient) checkSendResult() error {
 	result := client.sendResult.Load()
 	if result == nil {
 		return nil
@@ -154,7 +155,7 @@ func (client *MessageReplayWriterClient) checkSendResult() error {
 	if result.Response.StatusCode() != http.StatusNoContent {
 		return fmt.Errorf(
 			"MessageReplayWriterClient.checkSendResult: %w",
-			&UnexpectedStatusError{StatusCode: result.Response.StatusCode()},
+			&replay.UnexpectedStatusError{StatusCode: result.Response.StatusCode()},
 		)
 	}
 

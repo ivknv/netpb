@@ -9,6 +9,7 @@ import (
 
 	"github.com/ivknv/netpb/internal/replay/testplaybooks"
 	"github.com/ivknv/netpb/pkg/client/record"
+	httprecord "github.com/ivknv/netpb/pkg/client/record/http"
 	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
 )
@@ -28,7 +29,7 @@ func TestRecordServer(t *testing.T) {
 			t.Parallel()
 
 			dbName := fmt.Sprintf("test-session-%d.db", i)
-			recordClient := record.NewRecordClient(addr, &httpClient)
+			recordClient := httprecord.NewHTTPRecordClient(addr, &httpClient)
 			sessionKey := types.RecordSessionKey(fmt.Sprintf("test-%d", i))
 
 			err := recordClient.StartSession(
@@ -90,7 +91,7 @@ func runRecordTest(
 	t *testing.T,
 	ctx context.Context,
 	playbook []types.Chunk,
-	recordClient *record.RecordClient,
+	recordClient record.RecordClient,
 	sessionKey types.RecordSessionKey,
 ) {
 	type streamKey struct {
@@ -98,7 +99,7 @@ func runRecordTest(
 		slot           types.Slot
 	}
 
-	msgClients := map[streamKey]*record.MessageRecorderClient{}
+	msgClients := map[streamKey]record.MessageRecorderClient{}
 	activeConversations := map[types.ConversationID]struct{}{}
 
 	for _, chunk := range playbook {

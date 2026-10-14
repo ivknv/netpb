@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 
-	commonapi "github.com/ivknv/netpb/pkg/api/openapi/common"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
@@ -132,85 +131,4 @@ func IsReplayError(err error) bool {
 		errors.Is(err, ErrUnknown) ||
 		errors.Is(err, ErrInvalidPlaybookFilename) ||
 		errors.Is(err, ErrCannotOpenPlaybook)
-}
-
-func convertErrorObject(errobj *commonapi.Error) error {
-	if errobj == nil {
-		return nil
-	}
-
-	switch errobj.Code {
-	case commonapi.ErrChunkMismatch:
-		err := &ChunkMismatchError{}
-		if errobj.ReplayId != nil {
-			err.ReplayID = types.ConversationReplayID(*errobj.ReplayId)
-		}
-
-		if errobj.Slot != nil {
-			err.Slot = types.Slot(*errobj.Slot)
-		}
-
-		if errobj.Sender != nil {
-			err.Sender = types.Sender(*errobj.Sender)
-		}
-
-		if errobj.Receiver != nil {
-			err.Receiver = types.Receiver(*errobj.Receiver)
-		}
-
-		if errobj.PreviousHash != nil {
-			err.PreviousHash = *errobj.PreviousHash
-		}
-
-		if errobj.MinSequenceNumber != nil {
-			err.MinSequenceNumber = types.SequenceNumber(*errobj.MinSequenceNumber)
-		}
-
-		if errobj.Data != nil {
-			err.DataInfo = &MismatchedDataInfo{}
-			err.DataInfo.Data = string(*errobj.Data)
-
-			if errobj.Hash != nil {
-				err.DataInfo.Hash = *errobj.Hash
-			}
-
-			if errobj.EndOfMessage != nil {
-				err.DataInfo.EndOfMessage = *errobj.EndOfMessage
-			}
-
-			if errobj.EndOfStream != nil {
-				err.DataInfo.EndOfStream = *errobj.EndOfStream
-			}
-
-			if errobj.EndOfConversation != nil {
-				err.DataInfo.EndOfConversation = *errobj.EndOfConversation
-			}
-		}
-
-		return fmt.Errorf("%w: %v", err, errobj.Message)
-	case commonapi.ErrSessionExists:
-		return fmt.Errorf("%w: %v", ErrSessionExists, errobj.Message)
-	case commonapi.ErrSessionNotFound:
-		return fmt.Errorf("%w: %v", ErrSessionNotFound, errobj.Message)
-	case commonapi.ErrConversationNotFound:
-		return fmt.Errorf("%w: %v", ErrConversationNotFound, errobj.Message)
-	case commonapi.ErrStreamNotFound:
-		return fmt.Errorf("%w: %v", ErrStreamNotFound, errobj.Message)
-	case commonapi.ErrSessionNotDone:
-		return fmt.Errorf("%w: %v", ErrReplayNotDone, errobj.Message)
-	case commonapi.ErrSessionDone:
-		return fmt.Errorf("%w: %v", ErrReplayDone, errobj.Message)
-	case commonapi.ErrStall:
-		return fmt.Errorf("%w: %v", ErrReplayStalled, errobj.Message)
-	case commonapi.ErrCanceled:
-		return fmt.Errorf("%w: %v", ErrReplayCanceled, errobj.Message)
-	case commonapi.ErrFailed:
-		return fmt.Errorf("%w: %v", ErrReplayFailed, errobj.Message)
-	case commonapi.ErrInvalidPlaybookFilename:
-		return fmt.Errorf("%w: %v", ErrInvalidPlaybookFilename, errobj.Message)
-	case commonapi.ErrCannotOpenPlaybook:
-		return fmt.Errorf("%w: %v", ErrCannotOpenPlaybook, errobj.Message)
-	default:
-		return fmt.Errorf("%w: %v", ErrUnknown, errobj.Message)
-	}
 }

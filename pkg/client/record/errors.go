@@ -3,8 +3,6 @@ package record
 import (
 	"errors"
 	"fmt"
-
-	commonapi "github.com/ivknv/netpb/pkg/api/openapi/common"
 )
 
 var (
@@ -90,41 +88,4 @@ func IsRecordError(err error) bool {
 		errors.Is(err, ErrInvalidPlaybookFilename) ||
 		errors.Is(err, ErrConversationNotEmpty) ||
 		errors.Is(err, ErrCannotCreatePlaybook)
-}
-
-func convertErrorObject(errobj *commonapi.Error) error {
-	if errobj == nil {
-		return nil
-	}
-
-	switch errobj.Code {
-	case commonapi.ErrSessionNotFound:
-		return fmt.Errorf("%w: %v", ErrSessionNotFound, errobj.Message)
-	case commonapi.ErrSessionExists:
-		return fmt.Errorf("%w: %v", ErrSessionExists, errobj.Message)
-	case commonapi.ErrConversationNotFound:
-		return fmt.Errorf("%w: %v", ErrConversationNotFound, errobj.Message)
-	case commonapi.ErrFailed:
-		return fmt.Errorf("%w: %v", ErrRecordingFailed, errobj.Message)
-	case commonapi.ErrConflict:
-		return fmt.Errorf("%w: %v", ErrConflict, errobj.Message)
-	case commonapi.ErrUnfinishedMessage:
-		return fmt.Errorf("%w: %v", ErrUnfinishedMessage, errobj.Message)
-	case commonapi.ErrUnfinishedConversations:
-		return fmt.Errorf("%w: %v", ErrUnfinishedConversations, errobj.Message)
-	case commonapi.ErrUnfinishedStreams:
-		return fmt.Errorf("%w: %v", ErrUnfinishedStreams, errobj.Message)
-	case commonapi.ErrStreamFinalized:
-		return fmt.Errorf("%w: %v", ErrStreamFinalized, errobj.Message)
-	case commonapi.ErrConversationFinalized:
-		return fmt.Errorf("%w: %v", ErrConversationFinalized, errobj.Message)
-	case commonapi.ErrInvalidPlaybookFilename:
-		return fmt.Errorf("%w: %v", ErrInvalidPlaybookFilename, errobj.Message)
-	case commonapi.ErrConversationNotEmpty:
-		return fmt.Errorf("%w: %v", ErrConversationNotEmpty, errobj.Message)
-	case commonapi.ErrCannotCreatePlaybook:
-		return fmt.Errorf("%w: %v", ErrCannotCreatePlaybook, errobj.Message)
-	default:
-		return fmt.Errorf("%w: %v", ErrUnknown, errobj.Message)
-	}
 }
