@@ -9,6 +9,7 @@ import (
 
 	config "github.com/ivknv/netpb/internal/server/config"
 	httpserver "github.com/ivknv/netpb/internal/server/http"
+	"github.com/ivknv/netpb/internal/sessionstore"
 	"github.com/lmittmann/tint"
 
 	"github.com/urfave/cli/v3"
@@ -29,10 +30,12 @@ func serve(listenAddress string, port int, outputDir string) {
 		PlaybookDirectoryPath: outputDir,
 		Logger:                logger,
 	}
-	server := httpserver.NewServer(config)
+	sessionStore := sessionstore.NewSessionStore()
+	server := httpserver.NewServer(sessionStore, config)
 
 	if err := server.Serve(listener); err != nil {
 		logger.Error(fmt.Sprintf("netpb.Server.Serve(): %v\n", err))
+		_ = sessionStore.Close()
 		os.Exit(1)
 	}
 }

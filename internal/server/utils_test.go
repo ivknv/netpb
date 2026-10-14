@@ -10,6 +10,7 @@ import (
 
 	config "github.com/ivknv/netpb/internal/server/config"
 	httpserver "github.com/ivknv/netpb/internal/server/http"
+	"github.com/ivknv/netpb/internal/sessionstore"
 	"github.com/ivknv/netpb/pkg/database"
 	"github.com/ivknv/netpb/pkg/types"
 	"github.com/lmittmann/tint"
@@ -52,7 +53,8 @@ func setupTestServer(t *testing.T, tmpDir string) http.Transport {
 		),
 	}
 
-	server := httpserver.NewServer(config)
+	sessionStore := sessionstore.NewSessionStore()
+	server := httpserver.NewServer(sessionStore, config)
 
 	socket, err := os.CreateTemp("", "netpb-test-server-*.sock")
 	if err != nil {
@@ -70,6 +72,7 @@ func setupTestServer(t *testing.T, tmpDir string) http.Transport {
 	t.Cleanup(func() {
 		_ = server.Close()
 		_ = listener.Close()
+		_ = sessionStore.Close()
 
 		_ = socket.Close()
 		_ = os.Remove(socket.Name())

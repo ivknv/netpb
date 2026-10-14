@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ivknv/netpb/internal/server/config"
+	"github.com/ivknv/netpb/internal/sessionstore"
 	commonapi "github.com/ivknv/netpb/pkg/api/openapi/common"
 	recordapi "github.com/ivknv/netpb/pkg/api/openapi/record/server"
 	replayapi "github.com/ivknv/netpb/pkg/api/openapi/replay/server"
@@ -23,16 +24,16 @@ type Server struct {
 	replaySrv *replayServer
 }
 
-func NewServer(config config.ServerConfig) *Server {
-	recordSrv := newRecordServer(config.PlaybookDirectoryPath)
-	replaySrv := newReplayServer(config.PlaybookDirectoryPath, config.Logger)
+func NewServer(sessionStore *sessionstore.SessionStore, config config.ServerConfig) *Server {
+	recordSrv := newRecordServer(sessionStore, config.PlaybookDirectoryPath)
+	replaySrv := newReplayServer(sessionStore, config.PlaybookDirectoryPath, config.Logger)
 
 	strictRecordHandler := recordapi.NewStrictHandler(recordSrv, nil)
 	strictReplayHandler := replayapi.NewStrictHandler(replaySrv, nil)
 
 	mux := http.NewServeMux()
 
-	errorHandler := func(w http.ResponseWriter, r *http.Request, err error) {
+	requestErrorHandler := func(w http.ResponseWriter, r *http.Request, err error) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
 		_ = json.NewEncoder(w).Encode(map[string]string{
@@ -42,12 +43,12 @@ func NewServer(config config.ServerConfig) *Server {
 	}
 
 	recordapi.HandlerWithOptions(strictRecordHandler, recordapi.StdHTTPServerOptions{
-		ErrorHandlerFunc: errorHandler,
+		ErrorHandlerFunc: requestErrorHandler,
 		BaseRouter:       mux,
 	})
 
 	replayapi.HandlerWithOptions(strictReplayHandler, replayapi.StdHTTPServerOptions{
-		ErrorHandlerFunc: errorHandler,
+		ErrorHandlerFunc: requestErrorHandler,
 		BaseRouter:       mux,
 	})
 
@@ -81,17 +82,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 }
 
 func (s *Server) Close() error {
-	firstErr := s.server.Close()
-
-	if err := s.recordSrv.Close(); err != nil && firstErr == nil {
-		firstErr = err
-	}
-
-	if err := s.replaySrv.Close(); err != nil && firstErr == nil {
-		firstErr = err
-	}
-
-	return firstErr
+	return s.server.Close()
 }
 
 type statusRecorder struct {

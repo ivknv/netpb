@@ -12,10 +12,10 @@ import (
 	"net/url"
 	"path"
 	"strconv"
-	"sync"
 	"time"
 
 	"github.com/ivknv/netpb/internal/replay"
+	"github.com/ivknv/netpb/internal/sessionstore"
 	commonapi "github.com/ivknv/netpb/pkg/api/openapi/common"
 	replayapi "github.com/ivknv/netpb/pkg/api/openapi/replay/server"
 	"github.com/ivknv/netpb/pkg/types"
@@ -23,38 +23,22 @@ import (
 
 type replayServer struct {
 	playbookDirectoryPath string
-	mutex                 sync.Mutex
-	replaySessions        map[commonapi.SessionKey]*replay.ReplaySession
+	store                 *sessionstore.SessionStore
 	logger                *slog.Logger
 }
 
 var _ replayapi.StrictServerInterface = (*replayServer)(nil)
 
-func newReplayServer(playbookDirectoryPath string, logger *slog.Logger) *replayServer {
+func newReplayServer(
+	sessionStore *sessionstore.SessionStore,
+	playbookDirectoryPath string,
+	logger *slog.Logger,
+) *replayServer {
 	return &replayServer{
 		playbookDirectoryPath: playbookDirectoryPath,
-		replaySessions:        make(map[commonapi.SessionKey]*replay.ReplaySession),
+		store:                 sessionStore,
 		logger:                logger,
 	}
-}
-
-func (s *replayServer) Close() error {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
-	var firstErr error
-	for sessionID, session := range s.replaySessions {
-		if session != nil {
-			err := session.Close()
-			if firstErr == nil && err != nil {
-				firstErr = err
-			}
-		}
-
-		delete(s.replaySessions, sessionID)
-	}
-
-	return firstErr
 }
 
 func (s *replayServer) StartReplaySession(
@@ -87,11 +71,17 @@ func (s *replayServer) StartReplaySession(
 	dbPath := path.Join(s.playbookDirectoryPath, req.Params.PlaybookName)
 	dbUri := fmt.Sprintf("file:%s?mode=ro&_pragma=journal_mode(WAL)&_pragma=synchronous(normal)", url.QueryEscape(dbPath))
 
-	if !s.reserveSessionKey(req.SessionKey) {
+	sessionKey := types.ReplaySessionKey(req.SessionKey)
+
+	handleConflict := func() (replayapi.StartReplaySessionResponseObject, error) {
 		return replayapi.StartReplaySession409JSONResponse{
 			Code:    commonapi.ErrSessionExists,
-			Message: "Replay session already exists",
+			Message: fmt.Sprintf("Replay session %q already exists", sessionKey),
 		}, nil
+	}
+
+	if !s.store.ReserveReplaySessionKey(sessionKey) {
+		return handleConflict()
 	}
 
 	var session *replay.ReplaySession
@@ -102,7 +92,7 @@ func (s *replayServer) StartReplaySession(
 			return
 		}
 
-		s.deleteSession(req.SessionKey)
+		_ = s.store.ReleaseReplaySessionKey(sessionKey)
 		if session != nil {
 			_ = session.Close()
 		}
@@ -131,7 +121,10 @@ func (s *replayServer) StartReplaySession(
 		return nil, err
 	}
 
-	s.setSession(req.SessionKey, session)
+	if !s.store.AddReplaySession(sessionKey, session) {
+		return handleConflict()
+	}
+
 	success = true
 
 	return replayapi.StartReplaySession201Response{}, nil
@@ -141,7 +134,8 @@ func (s *replayServer) EndReplaySession(
 	ctx context.Context,
 	req replayapi.EndReplaySessionRequestObject,
 ) (replayapi.EndReplaySessionResponseObject, error) {
-	session := s.getSession(req.SessionKey)
+	sessionKey := types.ReplaySessionKey(req.SessionKey)
+	session := s.store.GetReplaySession(sessionKey)
 	if session == nil {
 		return replayapi.EndReplaySession404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
@@ -160,7 +154,7 @@ func (s *replayServer) EndReplaySession(
 		return nil, err
 	}
 
-	s.deleteSession(req.SessionKey)
+	s.store.DeleteReplaySession(sessionKey)
 
 	return replayapi.EndReplaySession204Response{}, nil
 }
@@ -169,7 +163,8 @@ func (s *replayServer) DeleteReplaySession(
 	ctx context.Context,
 	req replayapi.DeleteReplaySessionRequestObject,
 ) (replayapi.DeleteReplaySessionResponseObject, error) {
-	session := s.getSession(req.SessionKey)
+	sessionKey := types.ReplaySessionKey(req.SessionKey)
+	session := s.store.GetReplaySession(sessionKey)
 	if session == nil {
 		return replayapi.DeleteReplaySession404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
@@ -183,7 +178,7 @@ func (s *replayServer) DeleteReplaySession(
 		return nil, err
 	}
 
-	s.deleteSession(req.SessionKey)
+	s.store.DeleteReplaySession(sessionKey)
 
 	return replayapi.DeleteReplaySession204Response{}, nil
 }
@@ -192,7 +187,7 @@ func (s *replayServer) FailReplaySession(
 	ctx context.Context,
 	req replayapi.FailReplaySessionRequestObject,
 ) (replayapi.FailReplaySessionResponseObject, error) {
-	session := s.getSession(req.SessionKey)
+	session := s.store.GetReplaySession(types.ReplaySessionKey(req.SessionKey))
 	if session == nil {
 		return replayapi.FailReplaySession404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
@@ -216,7 +211,7 @@ func (s *replayServer) GetReplaySessionStatus(
 	ctx context.Context,
 	req replayapi.GetReplaySessionStatusRequestObject,
 ) (replayapi.GetReplaySessionStatusResponseObject, error) {
-	session := s.getSession(req.SessionKey)
+	session := s.store.GetReplaySession(types.ReplaySessionKey(req.SessionKey))
 	if session == nil {
 		return replayapi.GetReplaySessionStatus404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
@@ -263,7 +258,7 @@ func (s *replayServer) ReplayConversation(
 		return replayapi.ReplayConversation400JSONResponse(*errObj), nil
 	}
 
-	session := s.getSession(req.SessionKey)
+	session := s.store.GetReplaySession(types.ReplaySessionKey(req.SessionKey))
 	if session == nil {
 		return replayapi.ReplayConversation404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
@@ -294,7 +289,7 @@ func (s *replayServer) DeleteConversationReplay(
 	ctx context.Context,
 	req replayapi.DeleteConversationReplayRequestObject,
 ) (replayapi.DeleteConversationReplayResponseObject, error) {
-	session := s.getSession(req.SessionKey)
+	session := s.store.GetReplaySession(types.ReplaySessionKey(req.SessionKey))
 	if session == nil {
 		return replayapi.DeleteConversationReplay404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
@@ -321,7 +316,7 @@ func (s *replayServer) SendMessage(
 	ctx context.Context,
 	req replayapi.SendMessageRequestObject,
 ) (replayapi.SendMessageResponseObject, error) {
-	session := s.getSession(req.SessionKey)
+	session := s.store.GetReplaySession(types.ReplaySessionKey(req.SessionKey))
 	if session == nil {
 		return replayapi.SendMessage404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
@@ -500,7 +495,7 @@ func (s *replayServer) ReceiveMessage(
 	ctx context.Context,
 	req replayapi.ReceiveMessageRequestObject,
 ) (replayapi.ReceiveMessageResponseObject, error) {
-	session := s.getSession(req.SessionKey)
+	session := s.store.GetReplaySession(types.ReplaySessionKey(req.SessionKey))
 	if session == nil {
 		return replayapi.ReceiveMessage404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
@@ -676,7 +671,7 @@ func (s *replayServer) ProbeConversation(
 		return replayapi.ProbeConversation400JSONResponse(*errObj), nil
 	}
 
-	session := s.getSession(req.SessionKey)
+	session := s.store.GetReplaySession(types.ReplaySessionKey(req.SessionKey))
 	if session == nil {
 		return replayapi.ProbeConversation404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
@@ -738,7 +733,7 @@ func (s *replayServer) GetStreamReaderStatus(
 	ctx context.Context,
 	req replayapi.GetStreamReaderStatusRequestObject,
 ) (replayapi.GetStreamReaderStatusResponseObject, error) {
-	session := s.getSession(req.SessionKey)
+	session := s.store.GetReplaySession(types.ReplaySessionKey(req.SessionKey))
 	if session == nil {
 		return replayapi.GetStreamReaderStatus404JSONResponse{
 			Code:    commonapi.ErrSessionNotFound,
@@ -768,43 +763,6 @@ func (s *replayServer) GetStreamReaderStatus(
 		EndOfMessage: status.EndOfMessage,
 		Position:     status.Position,
 	}, nil
-}
-
-func (s *replayServer) setSession(key commonapi.SessionKey, session *replay.ReplaySession) {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
-	s.replaySessions[key] = session
-}
-
-func (s *replayServer) reserveSessionKey(key commonapi.SessionKey) bool {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
-	if _, ok := s.replaySessions[key]; ok {
-		return false
-	}
-
-	s.replaySessions[key] = nil
-	return true
-}
-
-func (s *replayServer) getSession(key commonapi.SessionKey) *replay.ReplaySession {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
-	if session, ok := s.replaySessions[key]; ok {
-		return session
-	}
-
-	return nil
-}
-
-func (s *replayServer) deleteSession(key commonapi.SessionKey) {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
-	delete(s.replaySessions, key)
 }
 
 func convertReplayError(err error) commonapi.Error {
