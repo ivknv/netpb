@@ -27,7 +27,7 @@ func serve(listenAddress string, port int, outputDir string) {
 	}
 
 	sessionStore := sessionstore.NewSessionStore()
-	playbookStore := sqlite.NewSQLitePlaybookStore(outputDir)
+	playbookStore := sqlite.NewSQLitePlaybookStore(outputDir, false)
 	server := httpserver.NewServer(playbookStore, sessionStore, logger)
 
 	if err := server.Serve(listener); err != nil {

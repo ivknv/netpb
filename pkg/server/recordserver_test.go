@@ -4,13 +4,12 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"path/filepath"
 	"testing"
 
 	"github.com/ivknv/netpb/internal/testplaybooks"
 	recordclient "github.com/ivknv/netpb/pkg/client/record"
 	httprecordclient "github.com/ivknv/netpb/pkg/client/record/http"
-	"github.com/ivknv/netpb/pkg/database"
+	"github.com/ivknv/netpb/pkg/playbookstore/sqlite"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
@@ -18,7 +17,8 @@ func TestRecordServer(t *testing.T) {
 	t.Parallel()
 
 	tmpDir := t.TempDir()
-	transport := setupTestServer(t, tmpDir)
+	playbooks := sqlite.NewSQLitePlaybookStore(tmpDir, false)
+	transport := setupTestServer(t, playbooks, tmpDir)
 	httpClient := http.Client{Transport: &transport}
 	addr := "http://localhost"
 
@@ -48,23 +48,14 @@ func TestRecordServer(t *testing.T) {
 			runRecordTest(t, ctx, playbook, recordClient, sessionKey)
 
 			// Now check the database contents
-			dbPath := filepath.Join(tmpDir, dbName)
-			db, err := database.OpenPlaybook(context.Background(), dbPath, chunkSize, false, false)
+			pb, err := playbooks.OpenForReplay(context.Background(), types.PlaybookName(dbName))
 			if err != nil {
-				t.Fatalf("OpenPlaybook(): %v", err)
+				t.Fatalf("playbooks.OpenForReplay(): %v", err)
 			}
-			defer func() { _ = db.Close() }()
+			defer func() { _ = pb.Close() }()
 
-			tx, err := db.Begin()
-			if err != nil {
-				t.Fatalf("db.Begin(): %v", err)
-			}
-			defer func() { _ = tx.Rollback() }()
-
-			ch := tx.GetAllChunks(context.Background())
 			chunkCount := 0
-
-			for storedChunk, err := range ch {
+			for storedChunk, err := range pb.GetAllChunks(context.Background()) {
 				if err != nil {
 					t.Fatalf("GetAllChunks(): %v", err)
 				}

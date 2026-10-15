@@ -6,8 +6,6 @@ import (
 	"io"
 	"math/rand/v2"
 	"net/http"
-	"net/url"
-	"path"
 	"slices"
 	"sync"
 	"testing"
@@ -19,6 +17,8 @@ import (
 	replayclient "github.com/ivknv/netpb/pkg/client/replay"
 	httpreplayclient "github.com/ivknv/netpb/pkg/client/replay/http"
 	"github.com/ivknv/netpb/pkg/common"
+	"github.com/ivknv/netpb/pkg/playbookstore"
+	"github.com/ivknv/netpb/pkg/playbookstore/sqlite"
 	replay "github.com/ivknv/netpb/pkg/replay"
 	"github.com/ivknv/netpb/pkg/types"
 )
@@ -27,7 +27,8 @@ func TestReplayServer(t *testing.T) {
 	t.Parallel()
 
 	tmpDir := t.TempDir()
-	transport := setupTestServer(t, tmpDir)
+	playbooks := sqlite.NewSQLitePlaybookStore(tmpDir, false)
+	transport := setupTestServer(t, playbooks, tmpDir)
 
 	t.Run("handmade_playbooks", func(t *testing.T) {
 		t.Parallel()
@@ -73,13 +74,13 @@ func TestReplayServer(t *testing.T) {
 				t.Parallel()
 
 				config := replayConfig{
-					transport:    &transport,
-					dbDir:        tmpDir,
-					sessionKey:   types.ReplaySessionKey(fmt.Sprintf("test-session-%d", i)),
-					playbook:     test.playbook,
-					agentRoles:   test.agentRoles,
-					playbookName: types.PlaybookName(fmt.Sprintf("test-session-%d.db", i)),
-					queryDelay:   0 * time.Millisecond,
+					transport:     &transport,
+					playbookStore: playbooks,
+					sessionKey:    types.ReplaySessionKey(fmt.Sprintf("test-session-%d", i)),
+					playbook:      test.playbook,
+					agentRoles:    test.agentRoles,
+					playbookName:  types.PlaybookName(fmt.Sprintf("test-session-%d.db", i)),
+					queryDelay:    0 * time.Millisecond,
 				}
 
 				runReplay(config, t)
@@ -170,13 +171,13 @@ func TestReplayServer(t *testing.T) {
 							sessionName := fmt.Sprintf("generated-half-duplex-test-session-%d-%d_%d", i, seed[0], seed[1])
 
 							config := replayConfig{
-								transport:    &transport,
-								dbDir:        tmpDir,
-								sessionKey:   types.ReplaySessionKey(sessionName),
-								playbook:     playbook,
-								agentRoles:   agentRoles,
-								playbookName: types.PlaybookName(fmt.Sprintf("%s.db", sessionName)),
-								queryDelay:   100 * time.Millisecond,
+								transport:     &transport,
+								playbookStore: playbooks,
+								sessionKey:    types.ReplaySessionKey(sessionName),
+								playbook:      playbook,
+								agentRoles:    agentRoles,
+								playbookName:  types.PlaybookName(fmt.Sprintf("%s.db", sessionName)),
+								queryDelay:    100 * time.Millisecond,
 							}
 
 							runReplay(config, t)
@@ -269,13 +270,13 @@ func TestReplayServer(t *testing.T) {
 							sessionName := fmt.Sprintf("generated-full-duplex-test-session-%d-%d_%d", i, seed[0], seed[1])
 
 							config := replayConfig{
-								transport:    &transport,
-								dbDir:        tmpDir,
-								sessionKey:   types.ReplaySessionKey(sessionName),
-								playbook:     playbook,
-								agentRoles:   agentRoles,
-								playbookName: types.PlaybookName(fmt.Sprintf("%s.db", sessionName)),
-								queryDelay:   100 * time.Millisecond,
+								transport:     &transport,
+								playbookStore: playbooks,
+								sessionKey:    types.ReplaySessionKey(sessionName),
+								playbook:      playbook,
+								agentRoles:    agentRoles,
+								playbookName:  types.PlaybookName(fmt.Sprintf("%s.db", sessionName)),
+								queryDelay:    100 * time.Millisecond,
 							}
 
 							runReplay(config, t)
@@ -290,30 +291,42 @@ func TestReplayServer(t *testing.T) {
 }
 
 type replayConfig struct {
-	transport    *http.Transport
-	dbDir        string
-	sessionKey   types.ReplaySessionKey
-	playbook     []types.Chunk
-	agentRoles   []types.PeerName
-	playbookName types.PlaybookName
-	queryDelay   time.Duration
+	transport     *http.Transport
+	sessionKey    types.ReplaySessionKey
+	playbook      []types.Chunk
+	agentRoles    []types.PeerName
+	playbookStore playbookstore.PlaybookStore
+	playbookName  types.PlaybookName
+	queryDelay    time.Duration
 }
 
 func runReplay(config replayConfig, t *testing.T) {
-	dsn := fmt.Sprintf(
-		"file:%s?mode=rwc&_pragma=journal_mode(WAL)&_pragma=synchronous(normal)",
-		url.QueryEscape(path.Join(config.dbDir, string(config.playbookName))),
-	)
-
 	chunkSize := getMaxPlaybookChunkSize(config.playbook)
 
-	if err := createSessionDB(dsn, chunkSize, config.playbook); err != nil {
-		t.Fatalf("createSessionDB: %v", err)
+	output, err := config.playbookStore.OpenForRecording(
+		context.Background(),
+		config.playbookName,
+		chunkSize,
+	)
+	if err != nil {
+		t.Fatalf("playbookStore.OpenForRecording: %v", err)
+	}
+
+	defer func() { _ = output.Close() }()
+
+	for _, chunk := range config.playbook {
+		if err := output.WriteChunk(context.Background(), chunk); err != nil {
+			t.Fatalf("output.WriteChunk: %v", err)
+		}
+	}
+
+	if err := output.Save(); err != nil {
+		t.Fatalf("output.Save: %v", err)
 	}
 
 	httpClient := http.Client{Transport: config.transport}
 	replayClient := httpreplayclient.NewHTTPReplayClient("http://localhost", &httpClient)
-	err := replayClient.StartSession(
+	err = replayClient.StartSession(
 		context.Background(),
 		config.sessionKey,
 		config.playbookName,

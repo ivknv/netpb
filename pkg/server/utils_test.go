@@ -8,39 +8,14 @@ import (
 	"os"
 	"testing"
 
-	"github.com/ivknv/netpb/pkg/database"
-	"github.com/ivknv/netpb/pkg/playbookstore/sqlite"
+	"github.com/ivknv/netpb/pkg/playbookstore"
 	httpserver "github.com/ivknv/netpb/pkg/server/http"
 	"github.com/ivknv/netpb/pkg/sessionstore"
 	"github.com/ivknv/netpb/pkg/types"
 	"github.com/lmittmann/tint"
 )
 
-func createSessionDB(dsn string, chunkSize int, chunks []types.Chunk) error {
-	ctx := context.Background()
-
-	db, err := database.OpenPlaybook(ctx, dsn, chunkSize, true, false)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = db.Close() }()
-
-	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
-
-	for _, chunk := range chunks {
-		if err := tx.AddChunk(ctx, chunk); err != nil {
-			_ = tx.Rollback()
-			return err
-		}
-	}
-
-	return tx.Commit()
-}
-
-func setupTestServer(t *testing.T, tmpDir string) http.Transport {
+func setupTestServer(t *testing.T, playbookStore playbookstore.PlaybookStore, tmpDir string) http.Transport {
 	t.Helper()
 
 	logger := slog.New(
@@ -50,7 +25,6 @@ func setupTestServer(t *testing.T, tmpDir string) http.Transport {
 		),
 	)
 
-	playbookStore := sqlite.NewSQLitePlaybookStore(tmpDir)
 	sessionStore := sessionstore.NewSessionStore()
 	server := httpserver.NewServer(playbookStore, sessionStore, logger)
 

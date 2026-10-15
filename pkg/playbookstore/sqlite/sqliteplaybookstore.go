@@ -17,13 +17,15 @@ var _ playbookstore.PlaybookStore = (*SQLitePlaybookStore)(nil)
 // access for SQLite-backed playbooks stored in a filesystem directory.
 type SQLitePlaybookStore struct {
 	baseDirectory string
+	inMemory      bool
 }
 
 // NewSQLitePlaybookStore creates a new [SQLitePlaybookStore] instance with
 // baseDirectory as the base directory where playbooks will be stored/loaded
-// from.
-func NewSQLitePlaybookStore(baseDirectory string) *SQLitePlaybookStore {
-	return &SQLitePlaybookStore{baseDirectory: baseDirectory}
+// from. If inMemory is set to true, all databases will be open in-memory with
+// shared cache enabled.
+func NewSQLitePlaybookStore(baseDirectory string, inMemory bool) *SQLitePlaybookStore {
+	return &SQLitePlaybookStore{baseDirectory: baseDirectory, inMemory: inMemory}
 }
 
 func (s *SQLitePlaybookStore) OpenForReplay(ctx context.Context, name types.PlaybookName) (playbookstore.ReplayInput, error) {
@@ -32,9 +34,22 @@ func (s *SQLitePlaybookStore) OpenForReplay(ctx context.Context, name types.Play
 	}
 
 	dbPath := path.Join(s.baseDirectory, string(name))
+	var mode string
+	var cacheMode string
+
+	if s.inMemory {
+		mode = "memory"
+		cacheMode = "shared"
+	} else {
+		mode = "ro"
+		cacheMode = "private"
+	}
+
 	dbUri := fmt.Sprintf(
-		"file:%s?mode=ro&_pragma=journal_mode(WAL)&_pragma=synchronous(normal)",
+		"file:%s?mode=%s&cache=%s&_pragma=journal_mode(WAL)&_pragma=synchronous(normal)",
 		url.QueryEscape(dbPath),
+		mode,
+		cacheMode,
 	)
 
 	return NewSQLiteReplayInput(ctx, dbUri)
@@ -49,10 +64,23 @@ func (s *SQLitePlaybookStore) OpenForRecording(
 		return nil, playbookstore.ErrInvalidPlaybookName
 	}
 
+	var mode string
+	var cacheMode string
+
+	if s.inMemory {
+		mode = "memory"
+		cacheMode = "shared"
+	} else {
+		mode = "rwc"
+		cacheMode = "private"
+	}
+
 	dbPath := path.Join(s.baseDirectory, string(name))
 	dbUri := fmt.Sprintf(
-		"file:%s?mode=rwc&_pragma=journal_mode(WAL)&_pragma=synchronous(normal)",
+		"file:%s?mode=%s&cache=%s&_pragma=journal_mode(WAL)&_pragma=synchronous(normal)",
 		url.QueryEscape(dbPath),
+		mode,
+		cacheMode,
 	)
 
 	return NewSQLiteRecordOutput(ctx, dbUri, chunkSize)
