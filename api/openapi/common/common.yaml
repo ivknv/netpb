@@ -62,63 +62,66 @@ components:
           type: string
           enum:
             - ErrBadRequest
-            - ErrInvalidPlaybookFilename
-            - ErrSessionExists
-            - ErrSessionNotFound
-            - ErrSessionNotDone
-            - ErrSessionDone
-            - ErrChunkMismatch
-            - ErrStall
-            - ErrCanceled
-            - ErrFailed
-            - ErrCannotOpenPlaybook
             - ErrCannotCreatePlaybook
-            - ErrConversationNotFound
-            - ErrStreamNotFound
-            - ErrConflict
-            - ErrUnfinishedMessage
-            - ErrUnfinishedStreams
-            - ErrUnfinishedConversations
-            - ErrStreamFinalized
-            - ErrConversationFinalized
-            - ErrConversationNotEmpty
+            - ErrCannotOpenPlaybook
+            - ErrInvalidPlaybookName
+            - ErrRecordConversationFinalized
+            - ErrRecordConversationNotEmpty
+            - ErrRecordConversationNotFound
+            - ErrRecordSessionExists
+            - ErrRecordSessionNotFound
+            - ErrRecordStreamExists
+            - ErrRecordStreamFinalized
+            - ErrRecordUnfinishedConversations
+            - ErrRecordUnfinishedMessage
+            - ErrRecordUnfinishedStreams
+            - ErrReplayCanceled
+            - ErrReplayChunkMismatch
+            - ErrReplayConversationNotFound
+            - ErrReplayDone
+            - ErrReplayFailed
+            - ErrReplayNotDone
+            - ErrReplaySessionExists
+            - ErrReplaySessionNotFound
+            - ErrReplayStalled
+            - ErrReplayStreamNotFound
         replay_id:
-          description: Affected conversation replay ID, only for ErrChunkMismatch.
+          description: Affected conversation replay ID, only for ErrReplayChunkMismatch.
           type: integer
           format: int64
         slot:
-          description: Affected stream's slot number, only for ErrChunkMismatch.
+          description: Affected stream's slot number, only for ErrReplayChunkMismatch.
           $ref: "#/components/schemas/Slot"
         sender:
-          description: Affected message's sender peer name, only for ErrChunkMismatch.
+          description: Affected message's sender peer name, only for ErrReplayChunkMismatch.
           $ref: "#/components/schemas/PeerName"
         receiver:
-          description: Affected message's receiver peer name, only for ErrChunkMismatch.
+          description: Affected message's receiver peer name, only for ErrReplayChunkMismatch.
           $ref: "#/components/schemas/PeerName"
         previous_hash:
-          description: Hash held by the slot that preceded the error, only for ErrChunkMismatch.
+          description: Hash held by the slot that preceded the error, only for ErrReplayChunkMismatch.
           type: string
         min_sequence_number:
-          description: Minimum sequence number that was required for the chunk, only for ErrChunkMismatch.
+          description: Minimum sequence number that was required for the chunk, only for ErrReplayChunkMismatch.
           type: integer
           format: int64
         data:
-          description: Chunk's data that caused the error, only for ErrChunkMismatch.
+          description: Chunk's data that caused the error, only for ErrReplayChunkMismatch.
           type: string
           format: byte
         hash:
-          description: Offending chunk's hash, only for ErrChunkMismatch.
+          description: Offending chunk's hash, only for ErrReplayChunkMismatch.
           type: string
         end_of_message:
-          description: Offending chunk's end of message flag, only for ErrChunkMismatch.
+          description: Offending chunk's end of message flag, only for ErrReplayChunkMismatch.
           type: boolean
         end_of_stream:
-          description: Offending chunk's end of stream flag, only for ErrChunkMismatch.
+          description: Offending chunk's end of stream flag, only for ErrReplayChunkMismatch.
           type: boolean
         end_of_conversation:
-          description: Offending chunk's end of conversation flag, only for ErrChunkMismatch.
+          description: Offending chunk's end of conversation flag, only for ErrReplayChunkMismatch.
           type: boolean
 
       example:
         message: Invalid playbook filename
-        code: ErrInvalidPlaybookFilename
+        code: ErrInvalidPlaybookName

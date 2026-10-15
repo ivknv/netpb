@@ -12,7 +12,7 @@ import (
 
 	commonapi "github.com/ivknv/netpb/pkg/api/openapi/common"
 	recordapi "github.com/ivknv/netpb/pkg/api/openapi/record/client"
-	"github.com/ivknv/netpb/pkg/client/record"
+	"github.com/ivknv/netpb/pkg/client"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
@@ -33,17 +33,17 @@ type HTTPMessageRecorderClient struct {
 	endOfConversation bool
 }
 
-func (client *HTTPMessageRecorderClient) Write(buf []byte) (int, error) {
-	if client.pipeWriter == nil {
-		client.startUpload(client.ctx)
+func (c *HTTPMessageRecorderClient) Write(buf []byte) (int, error) {
+	if c.pipeWriter == nil {
+		c.startUpload(c.ctx)
 	}
 
-	n, err := client.pipeWriter.Write(buf)
+	n, err := c.pipeWriter.Write(buf)
 	if err != nil {
 		return n, fmt.Errorf("MessageRecorderClient.Write: %w", err)
 	}
 
-	if result := client.result.Load(); result != nil {
+	if result := c.result.Load(); result != nil {
 		if result.Err != nil {
 			return n, fmt.Errorf("MessageRecorderClient.Write: %w", result.Err)
 		}
@@ -63,7 +63,7 @@ func (client *HTTPMessageRecorderClient) Write(buf []byte) (int, error) {
 		if result.Response.StatusCode() != http.StatusCreated {
 			return n, fmt.Errorf(
 				"MessageRecorderClient.Write: %w",
-				&record.UnexpectedStatusError{StatusCode: result.Response.StatusCode()},
+				&client.UnexpectedStatusError{StatusCode: result.Response.StatusCode()},
 			)
 		}
 	}
@@ -71,13 +71,13 @@ func (client *HTTPMessageRecorderClient) Write(buf []byte) (int, error) {
 	return n, nil
 }
 
-func (client *HTTPMessageRecorderClient) Close() error {
-	closeErr := client.pipeWriter.Close()
-	client.wg.Wait()
+func (c *HTTPMessageRecorderClient) Close() error {
+	closeErr := c.pipeWriter.Close()
+	c.wg.Wait()
 
-	defer client.result.Store(nil)
+	defer c.result.Store(nil)
 
-	if result := client.result.Load(); result != nil {
+	if result := c.result.Load(); result != nil {
 		if result.Err != nil {
 			return fmt.Errorf("MessageRecorderClient.Close: %w", result.Err)
 		}
@@ -97,7 +97,7 @@ func (client *HTTPMessageRecorderClient) Close() error {
 		if result.Response.StatusCode() != http.StatusCreated {
 			return fmt.Errorf(
 				"MessageRecorderClient.Close: %w",
-				&record.UnexpectedStatusError{StatusCode: result.Response.StatusCode()},
+				&client.UnexpectedStatusError{StatusCode: result.Response.StatusCode()},
 			)
 		}
 	}
@@ -105,42 +105,42 @@ func (client *HTTPMessageRecorderClient) Close() error {
 	return closeErr
 }
 
-func (client *HTTPMessageRecorderClient) startUpload(ctx context.Context) {
-	if client.pipeWriter != nil {
+func (c *HTTPMessageRecorderClient) startUpload(ctx context.Context) {
+	if c.pipeWriter != nil {
 		panic(errors.New("attempt to call MessageRecorderClient.startUpload() while a previous upload did not finish"))
 	}
 
-	client.ctx = ctx
+	c.ctx = ctx
 
 	pipeReader, pipeWriter := io.Pipe()
 
-	client.wg.Go(func() {
+	c.wg.Go(func() {
 		defer func() {
 			if err := recover(); err != nil {
-				client.result.Store(&recordMessageResult{Err: fmt.Errorf("panic: %v\n%s", err, debug.Stack())})
+				c.result.Store(&recordMessageResult{Err: fmt.Errorf("panic: %v\n%s", err, debug.Stack())})
 			}
 		}()
 
 		defer func() { _ = pipeReader.Close() }()
 
-		resp, err := client.httpClient.RecordMessageWithBodyWithResponse(
+		resp, err := c.httpClient.RecordMessageWithBodyWithResponse(
 			ctx,
-			client.sessionKey,
-			client.conversationID,
-			client.slot,
+			c.sessionKey,
+			c.conversationID,
+			c.slot,
 			&recordapi.RecordMessageParams{
-				Sender:            commonapi.PeerName(client.sender),
-				Receiver:          commonapi.PeerName(client.receiver),
-				EndOfStream:       &client.endOfStream,
-				EndOfConversation: &client.endOfConversation,
+				Sender:            commonapi.PeerName(c.sender),
+				Receiver:          commonapi.PeerName(c.receiver),
+				EndOfStream:       &c.endOfStream,
+				EndOfConversation: &c.endOfConversation,
 			},
 			"application/octet-stream",
 			pipeReader,
 		)
-		client.result.Store(&recordMessageResult{Response: resp, Err: err})
+		c.result.Store(&recordMessageResult{Response: resp, Err: err})
 	})
 
-	client.pipeWriter = pipeWriter
+	c.pipeWriter = pipeWriter
 }
 
 type recordMessageResult struct {

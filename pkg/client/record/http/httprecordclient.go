@@ -7,6 +7,7 @@ import (
 
 	commonapi "github.com/ivknv/netpb/pkg/api/openapi/common"
 	recordapi "github.com/ivknv/netpb/pkg/api/openapi/record/client"
+	"github.com/ivknv/netpb/pkg/client"
 	"github.com/ivknv/netpb/pkg/client/record"
 	"github.com/ivknv/netpb/pkg/types"
 )
@@ -36,19 +37,18 @@ func NewHTTPRecordClient(baseURL string, httpClient *http.Client) *HTTPRecordCli
 	return &HTTPRecordClient{baseURL: baseURL, httpClient: client}
 }
 
-func (client *HTTPRecordClient) StartSession(
+func (c *HTTPRecordClient) StartSession(
 	ctx context.Context,
 	sessionKey types.RecordSessionKey,
-	config record.RecordSessionConfig,
+	playbookName types.PlaybookName,
+	chunkSize int,
 ) error {
-	chunkSize := int64(config.ChunkSize)
-
-	resp, err := client.httpClient.StartRecordSessionWithResponse(
+	resp, err := c.httpClient.StartRecordSessionWithResponse(
 		ctx,
 		commonapi.SessionKey(sessionKey),
 		&recordapi.StartRecordSessionParams{
-			PlaybookName: config.PlaybookName,
-			ChunkSize:    &chunkSize,
+			PlaybookName: string(playbookName),
+			ChunkSize:    new(int64(chunkSize)),
 		},
 	)
 
@@ -65,13 +65,13 @@ func (client *HTTPRecordClient) StartSession(
 	} else {
 		return fmt.Errorf(
 			"StartRecordSession: %w",
-			&record.UnexpectedStatusError{StatusCode: resp.StatusCode()},
+			&client.UnexpectedStatusError{StatusCode: resp.StatusCode()},
 		)
 	}
 }
 
-func (client *HTTPRecordClient) SavePlaybook(ctx context.Context, sessionKey types.RecordSessionKey) error {
-	resp, err := client.httpClient.SavePlaybookWithResponse(ctx, commonapi.SessionKey(sessionKey))
+func (c *HTTPRecordClient) SavePlaybook(ctx context.Context, sessionKey types.RecordSessionKey) error {
+	resp, err := c.httpClient.SavePlaybookWithResponse(ctx, commonapi.SessionKey(sessionKey))
 	if err != nil {
 		return fmt.Errorf("RecordClient.Save: %w", err)
 	}
@@ -87,15 +87,15 @@ func (client *HTTPRecordClient) SavePlaybook(ctx context.Context, sessionKey typ
 	if resp.StatusCode() != http.StatusNoContent {
 		return fmt.Errorf(
 			"RecordClient.Save: %w",
-			&record.UnexpectedStatusError{StatusCode: resp.StatusCode()},
+			&client.UnexpectedStatusError{StatusCode: resp.StatusCode()},
 		)
 	}
 
 	return nil
 }
 
-func (client *HTTPRecordClient) CancelSession(ctx context.Context, sessionKey types.RecordSessionKey) error {
-	resp, err := client.httpClient.DeleteRecordSessionWithResponse(ctx, commonapi.SessionKey(sessionKey))
+func (c *HTTPRecordClient) CancelSession(ctx context.Context, sessionKey types.RecordSessionKey) error {
+	resp, err := c.httpClient.DeleteRecordSessionWithResponse(ctx, commonapi.SessionKey(sessionKey))
 	if err != nil {
 		return fmt.Errorf("RecordClient.Cancel: %w", err)
 	}
@@ -107,15 +107,15 @@ func (client *HTTPRecordClient) CancelSession(ctx context.Context, sessionKey ty
 	if resp.StatusCode() != http.StatusNoContent {
 		return fmt.Errorf(
 			"RecordClient.Cancel %w",
-			&record.UnexpectedStatusError{StatusCode: resp.StatusCode()},
+			&client.UnexpectedStatusError{StatusCode: resp.StatusCode()},
 		)
 	}
 
 	return nil
 }
 
-func (client *HTTPRecordClient) StartNewConversation(ctx context.Context, sessionKey types.RecordSessionKey) (types.ConversationID, error) {
-	resp, err := client.httpClient.StartConversationWithResponse(ctx, commonapi.SessionKey(sessionKey))
+func (c *HTTPRecordClient) StartNewConversation(ctx context.Context, sessionKey types.RecordSessionKey) (types.ConversationID, error) {
+	resp, err := c.httpClient.StartConversationWithResponse(ctx, commonapi.SessionKey(sessionKey))
 	if err != nil {
 		return 0, fmt.Errorf("RecordClient.NewConversation: %w", err)
 	}
@@ -134,16 +134,16 @@ func (client *HTTPRecordClient) StartNewConversation(ctx context.Context, sessio
 
 	return 0, fmt.Errorf(
 		"RecordClient.StartNewConversation: %w",
-		&record.UnexpectedStatusError{StatusCode: resp.StatusCode()},
+		&client.UnexpectedStatusError{StatusCode: resp.StatusCode()},
 	)
 }
 
-func (client *HTTPRecordClient) DiscardConversation(
+func (c *HTTPRecordClient) DiscardConversation(
 	ctx context.Context,
 	sessionKey types.RecordSessionKey,
 	conversationID types.ConversationID,
 ) error {
-	resp, err := client.httpClient.DiscardRecordedConversationWithResponse(
+	resp, err := c.httpClient.DiscardRecordedConversationWithResponse(
 		ctx,
 		commonapi.SessionKey(sessionKey),
 		commonapi.ConversationID(conversationID),
@@ -170,22 +170,22 @@ func (client *HTTPRecordClient) DiscardConversation(
 
 	return fmt.Errorf(
 		"RecordClient.DiscardConversation: %w",
-		&record.UnexpectedStatusError{StatusCode: resp.StatusCode()},
+		&client.UnexpectedStatusError{StatusCode: resp.StatusCode()},
 	)
 }
 
-func (client *HTTPRecordClient) RecordMessage(
+func (c *HTTPRecordClient) RecordMessage(
 	ctx context.Context,
 	sessionKey types.RecordSessionKey,
 	conversationID types.ConversationID,
 	slot types.Slot,
 	params record.RecordMessageParams,
-) record.MessageRecorderClient {
+) (record.MessageRecorderClient, error) {
 	msgRecorderClient := HTTPMessageRecorderClient{
-		httpClient:        client.httpClient,
+		httpClient:        c.httpClient,
 		sender:            params.Sender,
 		receiver:          params.Receiver,
-		sessionKey:         commonapi.SessionKey(sessionKey),
+		sessionKey:        commonapi.SessionKey(sessionKey),
 		conversationID:    commonapi.ConversationID(conversationID),
 		slot:              commonapi.Slot(slot),
 		endOfStream:       params.EndOfStream,
@@ -193,6 +193,5 @@ func (client *HTTPRecordClient) RecordMessage(
 	}
 
 	msgRecorderClient.startUpload(ctx)
-
-	return &msgRecorderClient
+	return &msgRecorderClient, nil
 }

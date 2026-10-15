@@ -2,6 +2,7 @@ package http
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,7 +13,7 @@ import (
 
 	commonapi "github.com/ivknv/netpb/pkg/api/openapi/common"
 	replayapi "github.com/ivknv/netpb/pkg/api/openapi/replay/client"
-	"github.com/ivknv/netpb/pkg/client/replay"
+	"github.com/ivknv/netpb/pkg/client"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
@@ -26,6 +27,7 @@ type HTTPMessageReplayWriterClient struct {
 	slot                 types.Slot
 	queryDelay           *time.Duration
 
+	closed            bool
 	sendResult        atomic.Pointer[sendMessageResult]
 	endOfStream       bool
 	endOfConversation bool
@@ -34,77 +36,31 @@ type HTTPMessageReplayWriterClient struct {
 	wg     sync.WaitGroup
 }
 
-// Write writes data into an internal buffer and send it to the replay server.
-//
-// Possible error codes:
-//   - [ErrChunkMismatch] if sent chunks did not match the server's expectation.
-//   - [ErrReplayStalled] if the replay session stalls while waiting for the next chunk.
-//   - [ErrSessionNotFound] if replay session is not found.
-//   - [ErrConversationNotFound] if the conversation replay is not found.
-func (client *HTTPMessageReplayWriterClient) Write(buf []byte) (int, error) {
-	if err := client.checkSendResult(); err != nil {
+func (c *HTTPMessageReplayWriterClient) Write(buf []byte) (int, error) {
+	if c.closed {
+		return 0, errors.New("attempt to write into a closed writer")
+	}
+
+	if err := c.checkSendResult(); err != nil {
 		return 0, err
 	}
 
-	if client.writer == nil {
-		pipeReader, pipeWriter := io.Pipe()
-
-		client.writer = pipeWriter
-
-		client.wg.Go(func() {
-			defer func() {
-				if err := recover(); err != nil {
-					client.sendResult.Store(&sendMessageResult{
-						Err: fmt.Errorf("panic: %v\n%s", err, debug.Stack()),
-					})
-				}
-			}()
-
-			defer func() { _ = pipeReader.Close() }()
-
-			var queryDelayMs *int64
-			if client.queryDelay != nil {
-				queryDelayMs = new(client.queryDelay.Milliseconds())
-			}
-
-			resp, err := client.httpClient.SendMessageWithBodyWithResponse(
-				client.ctx,
-				commonapi.SessionKey(client.sessionKey),
-				replayapi.ConversationReplayID(client.conversationReplayID),
-				commonapi.Slot(client.slot),
-				&replayapi.SendMessageParams{
-					EndOfStream:       new(client.endOfStream),
-					EndOfConversation: new(client.endOfConversation),
-					QueryDelayMs:      queryDelayMs,
-				},
-				"application/octet-stream",
-				pipeReader,
-			)
-			client.sendResult.Store(&sendMessageResult{Response: resp, Err: err})
-		})
-	}
-
-	return client.writer.Write(buf)
+	return c.writer.Write(buf)
 }
 
-// Close ends the current outgoing message and wait for the server's response.
-//
-// Possible error codes:
-//   - [ErrChunkMismatch] if sent chunks did not match the server's expectation.
-//   - [ErrReplayStalled] if the replay session stalls while waiting for the next chunk.
-//   - [ErrSessionNotFound] if replay session is not found.
-//   - [ErrConversationNotFound] if the conversation replay is not found.
-func (client *HTTPMessageReplayWriterClient) Close() error {
-	if client.writer != nil {
-		if err := client.writer.Close(); err != nil {
+func (c *HTTPMessageReplayWriterClient) Close() error {
+	if c.writer != nil {
+		if err := c.writer.Close(); err != nil {
 			return err
 		}
 
-		client.writer = nil
+		c.writer = nil
 	}
 
-	client.wg.Wait()
-	err := client.checkSendResult()
+	c.wg.Wait()
+	c.closed = true
+
+	err := c.checkSendResult()
 	if err != nil {
 		return err
 	}
@@ -112,29 +68,26 @@ func (client *HTTPMessageReplayWriterClient) Close() error {
 	return nil
 }
 
-// EndOfStream returns true if the message marks end of the stream.
-func (client *HTTPMessageReplayWriterClient) EndOfStream() bool {
-	return client.endOfStream
+func (c *HTTPMessageReplayWriterClient) EndOfStream() bool {
+	return c.endOfStream
 }
 
-// EndOfConversation returns true if the message marks end of the
-// conversation.
-func (client *HTTPMessageReplayWriterClient) EndOfConversation() bool {
-	return client.endOfConversation
+func (c *HTTPMessageReplayWriterClient) EndOfConversation() bool {
+	return c.endOfConversation
 }
 
-func (client *HTTPMessageReplayWriterClient) checkSendResult() error {
-	result := client.sendResult.Load()
+func (c *HTTPMessageReplayWriterClient) checkSendResult() error {
+	result := c.sendResult.Load()
 	if result == nil {
 		return nil
 	}
 
-	if client.writer != nil {
-		_ = client.writer.Close()
-		client.writer = nil
+	if c.writer != nil {
+		_ = c.writer.Close()
+		c.writer = nil
 	}
 
-	client.sendResult.Store(nil)
+	c.sendResult.Store(nil)
 
 	if result.Err != nil {
 		return fmt.Errorf("MessageReplayWriterClient.checkSendResult: %w", result.Err)
@@ -155,11 +108,49 @@ func (client *HTTPMessageReplayWriterClient) checkSendResult() error {
 	if result.Response.StatusCode() != http.StatusNoContent {
 		return fmt.Errorf(
 			"MessageReplayWriterClient.checkSendResult: %w",
-			&replay.UnexpectedStatusError{StatusCode: result.Response.StatusCode()},
+			&client.UnexpectedStatusError{StatusCode: result.Response.StatusCode()},
 		)
 	}
 
 	return nil
+}
+
+func (c *HTTPMessageReplayWriterClient) start() {
+	pipeReader, pipeWriter := io.Pipe()
+
+	c.writer = pipeWriter
+
+	c.wg.Go(func() {
+		defer func() {
+			if err := recover(); err != nil {
+				c.sendResult.Store(&sendMessageResult{
+					Err: fmt.Errorf("panic: %v\n%s", err, debug.Stack()),
+				})
+			}
+		}()
+
+		defer func() { _ = pipeReader.Close() }()
+
+		var queryDelayMs *int64
+		if c.queryDelay != nil {
+			queryDelayMs = new(c.queryDelay.Milliseconds())
+		}
+
+		resp, err := c.httpClient.SendMessageWithBodyWithResponse(
+			c.ctx,
+			commonapi.SessionKey(c.sessionKey),
+			replayapi.ConversationReplayID(c.conversationReplayID),
+			commonapi.Slot(c.slot),
+			&replayapi.SendMessageParams{
+				EndOfStream:       new(c.endOfStream),
+				EndOfConversation: new(c.endOfConversation),
+				QueryDelayMs:      queryDelayMs,
+			},
+			"application/octet-stream",
+			pipeReader,
+		)
+		c.sendResult.Store(&sendMessageResult{Response: resp, Err: err})
+	})
 }
 
 type sendMessageResult struct {

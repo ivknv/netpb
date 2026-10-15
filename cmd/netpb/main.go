@@ -7,9 +7,9 @@ import (
 	"net"
 	"os"
 
-	"github.com/ivknv/netpb/internal/playbookstore"
-	httpserver "github.com/ivknv/netpb/internal/server/http"
-	"github.com/ivknv/netpb/internal/sessionstore"
+	"github.com/ivknv/netpb/pkg/playbookstore/sqlite"
+	httpserver "github.com/ivknv/netpb/pkg/server/http"
+	"github.com/ivknv/netpb/pkg/sessionstore"
 	"github.com/lmittmann/tint"
 
 	"github.com/urfave/cli/v3"
@@ -27,7 +27,7 @@ func serve(listenAddress string, port int, outputDir string) {
 	}
 
 	sessionStore := sessionstore.NewSessionStore()
-	playbookStore := playbookstore.NewSQLitePlaybookStore(outputDir)
+	playbookStore := sqlite.NewSQLitePlaybookStore(outputDir)
 	server := httpserver.NewServer(playbookStore, sessionStore, logger)
 
 	if err := server.Serve(listener); err != nil {

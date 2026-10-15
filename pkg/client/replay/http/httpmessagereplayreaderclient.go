@@ -9,7 +9,7 @@ import (
 
 	commonapi "github.com/ivknv/netpb/pkg/api/openapi/common"
 	replayapi "github.com/ivknv/netpb/pkg/api/openapi/replay/client"
-	"github.com/ivknv/netpb/pkg/client/replay"
+	"github.com/ivknv/netpb/pkg/client"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
@@ -30,85 +30,21 @@ type HTTPMessageReplayReaderClient struct {
 	position          int64
 }
 
-// Read receives data from the server. Server response is buffered, any time the
-// buffer is consumed by this method, new response is queried to populate the
-// buffer.
-//
-// Possible errors:
-//   - [io.EOF] when there's nothing to receive.
-//   - [ErrChunkMismatch] if the there was no message to read (unexpected receive).
-//   - [ErrReplayStalled] if the replay session stalls while waiting for the next chunk.
-//   - [ErrSessionNotFound] if the replay session is not found.
-//   - [ErrConversationNotFound] if the conversation replay is not found.
-func (client *HTTPMessageReplayReaderClient) Read(buf []byte) (int, error) {
-	if client.closed {
+func (c *HTTPMessageReplayReaderClient) Read(buf []byte) (int, error) {
+	if c.closed {
 		return 0, io.EOF
 	}
 
-	if client.recvResult == nil {
-		var queryDelayMs *int64
-		if client.queryDelay != nil {
-			queryDelayMs = new(client.queryDelay.Milliseconds())
-		}
-
-		resp, err := client.httpClient.ReceiveMessage(
-			client.ctx,
-			commonapi.SessionKey(client.sessionKey),
-			replayapi.ConversationReplayID(client.conversationReplayID),
-			commonapi.Slot(client.slot),
-			&replayapi.ReceiveMessageParams{QueryDelayMs: queryDelayMs},
-		)
-		if err != nil {
-			if err == io.ErrUnexpectedEOF {
-				if sessionErr := client.getSessionError(); sessionErr != nil {
-					return 0, sessionErr
-				}
-
-				return 0, err
-			}
-
-			return 0, fmt.Errorf("MessageReplayReaderClient.Read: %w", err)
-		}
-
-		if resp.StatusCode != http.StatusOK {
-			parsed, err := replayapi.ParseReceiveMessageResp(resp)
-			if err != nil {
-				return 0, fmt.Errorf("MessageReplayReaderClient.Read: %w", err)
-			}
-
-			if parsed.JSON400 != nil {
-				return 0, convertErrorObject(parsed.JSON400)
-			}
-
-			if parsed.JSON404 != nil {
-				return 0, convertErrorObject(parsed.JSON404)
-			}
-
-			if parsed.JSON409 != nil {
-				return 0, convertErrorObject(parsed.JSON409)
-			}
-
-			return 0, fmt.Errorf(
-				"MessageReplayReaderClient.Read: %w",
-				&replay.UnexpectedStatusError{StatusCode: resp.StatusCode},
-			)
-		}
-
-		client.recvResult = resp
-		client.endOfStream = resp.Header.Get("X-End-Of-Stream") == "true"
-		client.endOfConversation = resp.Header.Get("X-End-Of-Conversation") == "true"
-	}
-
-	n, err := client.recvResult.Body.Read(buf)
-	client.position += int64(n)
+	n, err := c.recvResult.Body.Read(buf)
+	c.position += int64(n)
 
 	switch err {
 	case io.EOF:
-		_ = client.recvResult.Body.Close()
-		client.recvResult = nil
-		client.closed = true
+		_ = c.recvResult.Body.Close()
+		c.recvResult = nil
+		c.closed = true
 	case io.ErrUnexpectedEOF:
-		if sessionErr := client.getSessionError(); sessionErr != nil {
+		if sessionErr := c.getSessionError(); sessionErr != nil {
 			return n, sessionErr
 		}
 	}
@@ -116,35 +52,17 @@ func (client *HTTPMessageReplayReaderClient) Read(buf []byte) (int, error) {
 	return n, err
 }
 
-// CheckEOF safely checks if the client has fully read the message without
-// consuming the data or otherwise affecting the replay in any way.
-//
-// This method is intended primarily for testing purposes, it should not be
-// needed for normal uses.
-//
-// Note that there is no practical reason to call this method after
-// [HTTPMessageReplayReaderClient.Read] has already returned [io.EOF] or the stream replay
-// has been closed.
-//
-// If the current message has been fully read, returns [io.EOF]. Otherwise,
-// returns nil.
-//
-// Possible errors:
-//   - [io.EOF] if the current message has been fully read.
-//   - [ErrSessionNotFound] if the replay session is not found.
-//   - [ErrConversationNotFound] if the conversation does not exist.
-//   - [ErrStreamNotFound] if the stream does not exist.
-func (client *HTTPMessageReplayReaderClient) CheckEOF() error {
-	if client.closed {
+func (c *HTTPMessageReplayReaderClient) CheckEOF() error {
+	if c.closed {
 		return io.EOF
 	}
 
-	if client.recvResult != nil {
-		resp, err := client.httpClient.GetStreamReaderStatusWithResponse(
-			client.ctx,
-			commonapi.SessionKey(client.sessionKey),
-			replayapi.ConversationReplayID(client.conversationReplayID),
-			commonapi.Slot(client.slot),
+	if c.recvResult != nil {
+		resp, err := c.httpClient.GetStreamReaderStatusWithResponse(
+			c.ctx,
+			commonapi.SessionKey(c.sessionKey),
+			replayapi.ConversationReplayID(c.conversationReplayID),
+			commonapi.Slot(c.slot),
 		)
 		if err != nil {
 			return fmt.Errorf("MessageReplayReaderClient.CheckEOF: %w", err)
@@ -159,7 +77,7 @@ func (client *HTTPMessageReplayReaderClient) CheckEOF() error {
 		}
 
 		if resp.JSON200 != nil {
-			if resp.JSON200.EndOfMessage && resp.JSON200.Position <= client.position {
+			if resp.JSON200.EndOfMessage && resp.JSON200.Position <= c.position {
 				return io.EOF
 			}
 
@@ -168,7 +86,7 @@ func (client *HTTPMessageReplayReaderClient) CheckEOF() error {
 
 		return fmt.Errorf(
 			"MessageReplayReaderClient.CheckEOF: %w",
-			&replay.UnexpectedStatusError{StatusCode: resp.StatusCode()},
+			&client.UnexpectedStatusError{StatusCode: resp.StatusCode()},
 		)
 	}
 
@@ -177,34 +95,27 @@ func (client *HTTPMessageReplayReaderClient) CheckEOF() error {
 
 // EndOfStream returns true if the current/last read message marks end of the
 // stream.
-func (client *HTTPMessageReplayReaderClient) EndOfStream() bool {
-	return client.endOfStream
+func (c *HTTPMessageReplayReaderClient) EndOfStream() bool {
+	return c.endOfStream
 }
 
-// EndOfConversation returns true if the current/last read message marks end of
-// the conversation.
-func (client *HTTPMessageReplayReaderClient) EndOfConversation() bool {
-	return client.endOfConversation
+func (c *HTTPMessageReplayReaderClient) EndOfConversation() bool {
+	return c.endOfConversation
 }
 
-// Close closes the current incoming message's request body. This method
-// must be used to cleanly wait for the server to finish handling the request
-// after fully reading the message.
-//
-// If the message data was not fully read, returns [io.ErrUnexpectedEOF].
-func (client *HTTPMessageReplayReaderClient) Close() error {
-	defer func() { client.closed = true }()
+func (c *HTTPMessageReplayReaderClient) Close() error {
+	defer func() { c.closed = true }()
 
-	if client.recvResult != nil {
+	if c.recvResult != nil {
 		defer func() {
-			_ = client.recvResult.Body.Close()
-			client.recvResult = nil
+			_ = c.recvResult.Body.Close()
+			c.recvResult = nil
 		}()
 
 		// Make sure to wait until the server finishes writing the response.
 		// At this point we expect an EOF with no data. Without doing this we
 		// may get some nasty race conditions.
-		n, err := io.Copy(io.Discard, client.recvResult.Body)
+		n, err := io.Copy(io.Discard, c.recvResult.Body)
 		if err != io.EOF && err != nil {
 			return err
 		} else if n > 0 {
@@ -215,10 +126,10 @@ func (client *HTTPMessageReplayReaderClient) Close() error {
 	return nil
 }
 
-func (client *HTTPMessageReplayReaderClient) getSessionError() error {
-	resp, err := client.httpClient.GetReplaySessionStatusWithResponse(
-		client.ctx,
-		commonapi.SessionKey(client.sessionKey),
+func (c *HTTPMessageReplayReaderClient) getSessionError() error {
+	resp, err := c.httpClient.GetReplaySessionStatusWithResponse(
+		c.ctx,
+		commonapi.SessionKey(c.sessionKey),
 	)
 	if err != nil {
 		return fmt.Errorf("MessageReplayReaderClient.getSessionError: %w", err)
@@ -234,6 +145,62 @@ func (client *HTTPMessageReplayReaderClient) getSessionError() error {
 
 	return fmt.Errorf(
 		"MessageReplayReaderClient.getSessionError: %w",
-		&replay.UnexpectedStatusError{StatusCode: resp.StatusCode()},
+		&client.UnexpectedStatusError{StatusCode: resp.StatusCode()},
 	)
+}
+
+func (c *HTTPMessageReplayReaderClient) start() error {
+	var queryDelayMs *int64
+	if c.queryDelay != nil {
+		queryDelayMs = new(c.queryDelay.Milliseconds())
+	}
+
+	resp, err := c.httpClient.ReceiveMessage(
+		c.ctx,
+		commonapi.SessionKey(c.sessionKey),
+		replayapi.ConversationReplayID(c.conversationReplayID),
+		commonapi.Slot(c.slot),
+		&replayapi.ReceiveMessageParams{QueryDelayMs: queryDelayMs},
+	)
+	if err != nil {
+		if err == io.ErrUnexpectedEOF {
+			if sessionErr := c.getSessionError(); sessionErr != nil {
+				return sessionErr
+			}
+
+			return err
+		}
+
+		return fmt.Errorf("MessageReplayReaderClient.Read: %w", err)
+	}
+
+	if resp.StatusCode != http.StatusOK {
+		parsed, err := replayapi.ParseReceiveMessageResp(resp)
+		if err != nil {
+			return fmt.Errorf("MessageReplayReaderClient.Read: %w", err)
+		}
+
+		if parsed.JSON400 != nil {
+			return convertErrorObject(parsed.JSON400)
+		}
+
+		if parsed.JSON404 != nil {
+			return convertErrorObject(parsed.JSON404)
+		}
+
+		if parsed.JSON409 != nil {
+			return convertErrorObject(parsed.JSON409)
+		}
+
+		return fmt.Errorf(
+			"MessageReplayReaderClient.Read: %w",
+			&client.UnexpectedStatusError{StatusCode: resp.StatusCode},
+		)
+	}
+
+	c.recvResult = resp
+	c.endOfStream = resp.Header.Get("X-End-Of-Stream") == "true"
+	c.endOfConversation = resp.Header.Get("X-End-Of-Conversation") == "true"
+
+	return nil
 }

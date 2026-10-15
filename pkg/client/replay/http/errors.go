@@ -4,7 +4,9 @@ import (
 	"fmt"
 
 	commonapi "github.com/ivknv/netpb/pkg/api/openapi/common"
-	"github.com/ivknv/netpb/pkg/client/replay"
+	"github.com/ivknv/netpb/pkg/client"
+	"github.com/ivknv/netpb/pkg/playbookstore"
+	"github.com/ivknv/netpb/pkg/replay"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
@@ -14,7 +16,7 @@ func convertErrorObject(errobj *commonapi.Error) error {
 	}
 
 	switch errobj.Code {
-	case commonapi.ErrChunkMismatch:
+	case commonapi.ErrReplayChunkMismatch:
 		err := &replay.ChunkMismatchError{}
 		if errobj.ReplayId != nil {
 			err.ReplayID = types.ConversationReplayID(*errobj.ReplayId)
@@ -62,29 +64,29 @@ func convertErrorObject(errobj *commonapi.Error) error {
 		}
 
 		return fmt.Errorf("%w: %v", err, errobj.Message)
-	case commonapi.ErrSessionExists:
-		return fmt.Errorf("%w: %v", replay.ErrSessionExists, errobj.Message)
-	case commonapi.ErrSessionNotFound:
-		return fmt.Errorf("%w: %v", replay.ErrSessionNotFound, errobj.Message)
-	case commonapi.ErrConversationNotFound:
-		return fmt.Errorf("%w: %v", replay.ErrConversationNotFound, errobj.Message)
-	case commonapi.ErrStreamNotFound:
-		return fmt.Errorf("%w: %v", replay.ErrStreamNotFound, errobj.Message)
-	case commonapi.ErrSessionNotDone:
+	case commonapi.ErrReplaySessionExists:
+		return fmt.Errorf("%w: %v", replay.ErrReplaySessionExists, errobj.Message)
+	case commonapi.ErrReplaySessionNotFound:
+		return fmt.Errorf("%w: %v", replay.ErrReplaySessionNotFound, errobj.Message)
+	case commonapi.ErrReplayConversationNotFound:
+		return fmt.Errorf("%w: %v", replay.ErrReplayConversationNotFound, errobj.Message)
+	case commonapi.ErrReplayStreamNotFound:
+		return fmt.Errorf("%w: %v", replay.ErrReplayStreamNotFound, errobj.Message)
+	case commonapi.ErrReplayNotDone:
 		return fmt.Errorf("%w: %v", replay.ErrReplayNotDone, errobj.Message)
-	case commonapi.ErrSessionDone:
+	case commonapi.ErrReplayDone:
 		return fmt.Errorf("%w: %v", replay.ErrReplayDone, errobj.Message)
-	case commonapi.ErrStall:
+	case commonapi.ErrReplayStalled:
 		return fmt.Errorf("%w: %v", replay.ErrReplayStalled, errobj.Message)
-	case commonapi.ErrCanceled:
+	case commonapi.ErrReplayCanceled:
 		return fmt.Errorf("%w: %v", replay.ErrReplayCanceled, errobj.Message)
-	case commonapi.ErrFailed:
+	case commonapi.ErrReplayFailed:
 		return fmt.Errorf("%w: %v", replay.ErrReplayFailed, errobj.Message)
-	case commonapi.ErrInvalidPlaybookFilename:
-		return fmt.Errorf("%w: %v", replay.ErrInvalidPlaybookFilename, errobj.Message)
+	case commonapi.ErrInvalidPlaybookName:
+		return fmt.Errorf("%w: %v", playbookstore.ErrInvalidPlaybookName, errobj.Message)
 	case commonapi.ErrCannotOpenPlaybook:
-		return fmt.Errorf("%w: %v", replay.ErrCannotOpenPlaybook, errobj.Message)
+		return fmt.Errorf("%w: %v", playbookstore.ErrCannotOpenPlaybook, errobj.Message)
 	default:
-		return fmt.Errorf("%w: %v", replay.ErrUnknown, errobj.Message)
+		return fmt.Errorf("%w: %v", client.ErrUnknown, errobj.Message)
 	}
 }

@@ -5,27 +5,30 @@ package common
 
 // Defines values for ErrorCode.
 const (
-	ErrBadRequest              ErrorCode = "ErrBadRequest"
-	ErrCanceled                ErrorCode = "ErrCanceled"
-	ErrCannotCreatePlaybook    ErrorCode = "ErrCannotCreatePlaybook"
-	ErrCannotOpenPlaybook      ErrorCode = "ErrCannotOpenPlaybook"
-	ErrChunkMismatch           ErrorCode = "ErrChunkMismatch"
-	ErrConflict                ErrorCode = "ErrConflict"
-	ErrConversationFinalized   ErrorCode = "ErrConversationFinalized"
-	ErrConversationNotEmpty    ErrorCode = "ErrConversationNotEmpty"
-	ErrConversationNotFound    ErrorCode = "ErrConversationNotFound"
-	ErrFailed                  ErrorCode = "ErrFailed"
-	ErrInvalidPlaybookFilename ErrorCode = "ErrInvalidPlaybookFilename"
-	ErrSessionDone             ErrorCode = "ErrSessionDone"
-	ErrSessionExists           ErrorCode = "ErrSessionExists"
-	ErrSessionNotDone          ErrorCode = "ErrSessionNotDone"
-	ErrSessionNotFound         ErrorCode = "ErrSessionNotFound"
-	ErrStall                   ErrorCode = "ErrStall"
-	ErrStreamFinalized         ErrorCode = "ErrStreamFinalized"
-	ErrStreamNotFound          ErrorCode = "ErrStreamNotFound"
-	ErrUnfinishedConversations ErrorCode = "ErrUnfinishedConversations"
-	ErrUnfinishedMessage       ErrorCode = "ErrUnfinishedMessage"
-	ErrUnfinishedStreams       ErrorCode = "ErrUnfinishedStreams"
+	ErrBadRequest                    ErrorCode = "ErrBadRequest"
+	ErrCannotCreatePlaybook          ErrorCode = "ErrCannotCreatePlaybook"
+	ErrCannotOpenPlaybook            ErrorCode = "ErrCannotOpenPlaybook"
+	ErrInvalidPlaybookName           ErrorCode = "ErrInvalidPlaybookName"
+	ErrRecordConversationFinalized   ErrorCode = "ErrRecordConversationFinalized"
+	ErrRecordConversationNotEmpty    ErrorCode = "ErrRecordConversationNotEmpty"
+	ErrRecordConversationNotFound    ErrorCode = "ErrRecordConversationNotFound"
+	ErrRecordSessionExists           ErrorCode = "ErrRecordSessionExists"
+	ErrRecordSessionNotFound         ErrorCode = "ErrRecordSessionNotFound"
+	ErrRecordStreamExists            ErrorCode = "ErrRecordStreamExists"
+	ErrRecordStreamFinalized         ErrorCode = "ErrRecordStreamFinalized"
+	ErrRecordUnfinishedConversations ErrorCode = "ErrRecordUnfinishedConversations"
+	ErrRecordUnfinishedMessage       ErrorCode = "ErrRecordUnfinishedMessage"
+	ErrRecordUnfinishedStreams       ErrorCode = "ErrRecordUnfinishedStreams"
+	ErrReplayCanceled                ErrorCode = "ErrReplayCanceled"
+	ErrReplayChunkMismatch           ErrorCode = "ErrReplayChunkMismatch"
+	ErrReplayConversationNotFound    ErrorCode = "ErrReplayConversationNotFound"
+	ErrReplayDone                    ErrorCode = "ErrReplayDone"
+	ErrReplayFailed                  ErrorCode = "ErrReplayFailed"
+	ErrReplayNotDone                 ErrorCode = "ErrReplayNotDone"
+	ErrReplaySessionExists           ErrorCode = "ErrReplaySessionExists"
+	ErrReplaySessionNotFound         ErrorCode = "ErrReplaySessionNotFound"
+	ErrReplayStalled                 ErrorCode = "ErrReplayStalled"
+	ErrReplayStreamNotFound          ErrorCode = "ErrReplayStreamNotFound"
 )
 
 // Valid indicates whether the value is a known member of the ErrorCode enum.
@@ -33,45 +36,51 @@ func (e ErrorCode) Valid() bool {
 	switch e {
 	case ErrBadRequest:
 		return true
-	case ErrCanceled:
-		return true
 	case ErrCannotCreatePlaybook:
 		return true
 	case ErrCannotOpenPlaybook:
 		return true
-	case ErrChunkMismatch:
+	case ErrInvalidPlaybookName:
 		return true
-	case ErrConflict:
+	case ErrRecordConversationFinalized:
 		return true
-	case ErrConversationFinalized:
+	case ErrRecordConversationNotEmpty:
 		return true
-	case ErrConversationNotEmpty:
+	case ErrRecordConversationNotFound:
 		return true
-	case ErrConversationNotFound:
+	case ErrRecordSessionExists:
 		return true
-	case ErrFailed:
+	case ErrRecordSessionNotFound:
 		return true
-	case ErrInvalidPlaybookFilename:
+	case ErrRecordStreamExists:
 		return true
-	case ErrSessionDone:
+	case ErrRecordStreamFinalized:
 		return true
-	case ErrSessionExists:
+	case ErrRecordUnfinishedConversations:
 		return true
-	case ErrSessionNotDone:
+	case ErrRecordUnfinishedMessage:
 		return true
-	case ErrSessionNotFound:
+	case ErrRecordUnfinishedStreams:
 		return true
-	case ErrStall:
+	case ErrReplayCanceled:
 		return true
-	case ErrStreamFinalized:
+	case ErrReplayChunkMismatch:
 		return true
-	case ErrStreamNotFound:
+	case ErrReplayConversationNotFound:
 		return true
-	case ErrUnfinishedConversations:
+	case ErrReplayDone:
 		return true
-	case ErrUnfinishedMessage:
+	case ErrReplayFailed:
 		return true
-	case ErrUnfinishedStreams:
+	case ErrReplayNotDone:
+		return true
+	case ErrReplaySessionExists:
+		return true
+	case ErrReplaySessionNotFound:
+		return true
+	case ErrReplayStalled:
+		return true
+	case ErrReplayStreamNotFound:
 		return true
 	default:
 		return false
@@ -85,26 +94,26 @@ type ConversationID = int64
 type Error struct {
 	Code ErrorCode `json:"code"`
 
-	// Data Chunk's data that caused the error, only for ErrChunkMismatch.
+	// Data Chunk's data that caused the error, only for ErrReplayChunkMismatch.
 	Data *[]byte `json:"data,omitempty"`
 
-	// EndOfConversation Offending chunk's end of conversation flag, only for ErrChunkMismatch.
+	// EndOfConversation Offending chunk's end of conversation flag, only for ErrReplayChunkMismatch.
 	EndOfConversation *bool `json:"end_of_conversation,omitempty"`
 
-	// EndOfMessage Offending chunk's end of message flag, only for ErrChunkMismatch.
+	// EndOfMessage Offending chunk's end of message flag, only for ErrReplayChunkMismatch.
 	EndOfMessage *bool `json:"end_of_message,omitempty"`
 
-	// EndOfStream Offending chunk's end of stream flag, only for ErrChunkMismatch.
+	// EndOfStream Offending chunk's end of stream flag, only for ErrReplayChunkMismatch.
 	EndOfStream *bool `json:"end_of_stream,omitempty"`
 
-	// Hash Offending chunk's hash, only for ErrChunkMismatch.
+	// Hash Offending chunk's hash, only for ErrReplayChunkMismatch.
 	Hash    *string `json:"hash,omitempty"`
 	Message string  `json:"message"`
 
-	// MinSequenceNumber Minimum sequence number that was required for the chunk, only for ErrChunkMismatch.
+	// MinSequenceNumber Minimum sequence number that was required for the chunk, only for ErrReplayChunkMismatch.
 	MinSequenceNumber *int64 `json:"min_sequence_number,omitempty"`
 
-	// PreviousHash Hash held by the slot that preceded the error, only for ErrChunkMismatch.
+	// PreviousHash Hash held by the slot that preceded the error, only for ErrReplayChunkMismatch.
 	PreviousHash *string `json:"previous_hash,omitempty"`
 
 	// Receiver An arbitrary string that identifies the peer. It's often useful to
@@ -112,7 +121,7 @@ type Error struct {
 	// shared by many hosts/users/agents.
 	Receiver *PeerName `json:"receiver,omitempty"`
 
-	// ReplayId Affected conversation replay ID, only for ErrChunkMismatch.
+	// ReplayId Affected conversation replay ID, only for ErrReplayChunkMismatch.
 	ReplayId *int64 `json:"replay_id,omitempty"`
 
 	// Sender An arbitrary string that identifies the peer. It's often useful to

@@ -4,34 +4,38 @@ import (
 	"context"
 	"time"
 
+	"github.com/ivknv/netpb/pkg/replay"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
 // ReplayClient is a high-level client for running replay sessions.
 type ReplayClient interface {
 	// StartSession starts the replay session with parameters specified by the
-	// passed config. Passed context can be used to cancel the request.
+	// passed config. playbookName specifies the name of the previously
+	// recorded playbook that should be replayed. Passed context can be used to
+	// cancel the request.
 	//
 	// The session key must uniquely identify the session. If the session with the
-	// specified key already exists, the method will fail with [ErrSessionExists].
+	// specified key already exists, the method will fail with ErrReplaySessionExists.
 	//
 	// Possible errors:
-	//   - [ErrSessionExists] if the session already exists.
-	//   - [ErrInvalidPlaybookFilename] if the requested playbook filename is invalid.
-	//   - [ErrCannotOpenPlaybook] if the requested playbook cannot be open.
+	//   - ErrReplaySessionExists if the session already exists.
+	//   - ErrInvalidPlaybookName if the requested playbook filename is invalid.
+	//   - ErrCannotOpenPlaybook if the requested playbook cannot be open.
 	//   - Context errors.
 	StartSession(
 		ctx context.Context,
 		sessionKey types.ReplaySessionKey,
-		config ReplaySessionConfig,
+		playbookName types.PlaybookName,
+		config replay.ReplaySessionConfig,
 	) error
 
 	// EndSession ends the replay session. If the replay session is not finished,
 	// will fail with an error. Passed context can be used to cancel the request.
 	//
 	// Possible errors:
-	//   - [ErrSessionNotFound] if the replay session does not exist.
-	//   - [ErrReplayNotDone] if the replay session is not done yet.
+	//   - ErrReplaySessionNotFound if the replay session does not exist.
+	//   - ErrReplayNotDone if the replay session is not done yet.
 	//   - Context errors.
 	EndSession(ctx context.Context, sessionKey types.ReplaySessionKey) error
 
@@ -39,7 +43,7 @@ type ReplayClient interface {
 	// can be used to cancel the request.
 	//
 	// Possible errors:
-	//   - [ErrSessionNotFound] if the replay session is not found.
+	//   - ErrReplaySessionNotFound if the replay session is not found.
 	//   - Context errors.
 	DeleteSession(ctx context.Context, sessionKey types.ReplaySessionKey) error
 
@@ -48,7 +52,7 @@ type ReplayClient interface {
 	// 32 KiB, otherwise it may be truncated.
 	//
 	// Possible errors:
-	//   - [ErrSessionNotFound] if the replay session is not found.
+	//   - ErrReplaySessionNotFound if the replay session is not found.
 	//   - Context errors.
 	FailSession(ctx context.Context, sessionKey types.ReplaySessionKey, explanation string) error
 
@@ -61,8 +65,8 @@ type ReplayClient interface {
 	// context can be used to cancel the request.
 	//
 	// Possible errors:
-	//   - [ErrSessionNotFound] if the replay session is not found.
-	//   - [ErrReplayDone] if the replay session is already done.
+	//   - ErrReplaySessionNotFound if the replay session is not found.
+	//   - ErrReplayDone if the replay session is already done.
 	//   - Context errors.
 	//
 	// Returns the ID of a newly started conversation replay on success.
@@ -78,6 +82,15 @@ type ReplayClient interface {
 	// identify what stream the message is part of. Additional parameters are
 	// specified by [WriteMessageParams].
 	//
+	// Possible error codes:
+	//   - ErrReplayStalled if the replay session stalls while waiting for the next chunk.
+	//   - ErrReplaySessionNotFound if replay session is not found.
+	//   - ErrReplayConversationNotFound if the conversation replay is not found.
+	//   - Context errors.
+	//
+	// It's possible that the underlying operation is deferred, in which case
+	// the error may be returned by one of [MessageReplayWriterClient] methods.
+	//
 	// Provided context will be used by the returned [MessageReplayWriterClient].
 	WriteMessage(
 		ctx context.Context,
@@ -85,12 +98,22 @@ type ReplayClient interface {
 		replayID types.ConversationReplayID,
 		slot types.Slot,
 		params WriteMessageParams,
-	) MessageReplayWriterClient
+	) (MessageReplayWriterClient, error)
 
 	// ReadMessage creates a [MessageReplayReaderClient] instance, that can be
 	// read from. sessionID, replayID and stream's slot number are used to
 	// identify what stream the message is part of. For explanation of queryDelay,
-	// see [ReplaySessionConfig.QueryDelay].
+	// see [replay.ReplaySessionConfig.QueryDelay].
+	//
+	// Possible errors:
+	//   - ChunkMismatchError if the there was no message to read (unexpected receive).
+	//   - ErrReplayStalled if the replay session stalls while waiting for the next chunk.
+	//   - ErrReplaySessionNotFound if the replay session is not found.
+	//   - ErrReplayConversationNotFound if the conversation replay is not found.
+	//   - Context errors.
+	//
+	// It's possible that the underlying operation is deferred, in which case
+	// the error may be returned by one of [MessageReplayReaderClient] methods.
 	//
 	// Provided context will be used by the returned [MessageReplayReaderClient].
 	ReadMessage(
@@ -99,29 +122,7 @@ type ReplayClient interface {
 		replayID types.ConversationReplayID,
 		slot types.Slot,
 		queryDelay *time.Duration,
-	) MessageReplayReaderClient
-}
-
-// ReplaySessionConfig is a configuration for [ReplayClient].
-type ReplaySessionConfig struct {
-	// Playbook name (database filename) of the previously recorded session that
-	// should be replayed
-	PlaybookName string
-
-	// Maximum amount of time the session is allowed to stall while blocked by
-	// the dispatch loop. If zero, disables stall timeout.
-	StallTimeout time.Duration
-
-	// QueryDelay is a duration of time after which the database is queried in
-	// an attempt to detect a replay mismatch instead of waiting for the
-	// session to stall.
-	//
-	// Bigger value reduces the database overhead but may delay replay mismatch
-	// detection in some case. For most cases, a small value like 50
-	// milliseconds is recommended.
-	//
-	// If nil, a default query delay is used.
-	QueryDelay *time.Duration
+	) (MessageReplayReaderClient, error)
 }
 
 // WriteMessageParams groups parameters for [ReplayClient.WriteMessage].
@@ -137,20 +138,20 @@ type MessageReplayWriterClient interface {
 	// Write writes data into an internal buffer and send it to the replay server.
 	//
 	// Possible error codes:
-	//   - [ErrChunkMismatch] if sent chunks did not match the server's expectation.
-	//   - [ErrReplayStalled] if the replay session stalls while waiting for the next chunk.
-	//   - [ErrSessionNotFound] if replay session is not found.
-	//   - [ErrConversationNotFound] if the conversation replay is not found.
+	//   - ChunkMismatchError if sent chunks did not match the server's expectation.
+	//   - ErrReplayStalled if the replay session stalls while waiting for the next chunk.
+	//   - ErrReplaySessionNotFound if replay session is not found.
+	//   - ErrReplayConversationNotFound if the conversation replay is not found.
 	//   - Context errors.
 	Write(buf []byte) (int, error)
 
 	// Close ends the current outgoing message and wait for the server's response.
 	//
 	// Possible error codes:
-	//   - [ErrChunkMismatch] if sent chunks did not match the server's expectation.
-	//   - [ErrReplayStalled] if the replay session stalls while waiting for the next chunk.
-	//   - [ErrSessionNotFound] if replay session is not found.
-	//   - [ErrConversationNotFound] if the conversation replay is not found.
+	//   - ChunkMismatchError if sent chunks did not match the server's expectation.
+	//   - ErrReplayStalled if the replay session stalls while waiting for the next chunk.
+	//   - ErrReplaySessionNotFound if replay session is not found.
+	//   - ErrReplayConversationNotFound if the conversation replay is not found.
 	Close() error
 
 	// EndOfStream returns true if the message marks end of the stream.
@@ -170,10 +171,10 @@ type MessageReplayReaderClient interface {
 	//
 	// Possible errors:
 	//   - [io.EOF] when there's nothing to receive.
-	//   - [ErrChunkMismatch] if the there was no message to read (unexpected receive).
-	//   - [ErrReplayStalled] if the replay session stalls while waiting for the next chunk.
-	//   - [ErrSessionNotFound] if the replay session is not found.
-	//   - [ErrConversationNotFound] if the conversation replay is not found.
+	//   - ChunkMismatchError if the there was no message to read (unexpected receive).
+	//   - ErrReplayStalled if the replay session stalls while waiting for the next chunk.
+	//   - ErrReplaySessionNotFound if the replay session is not found.
+	//   - ErrReplayConversationNotFound if the conversation replay is not found.
 	//   - Context errors.
 	Read(buf []byte) (int, error)
 
@@ -199,9 +200,9 @@ type MessageReplayReaderClient interface {
 	//
 	// Possible errors:
 	//   - [io.EOF] if the current message has been fully read.
-	//   - [ErrSessionNotFound] if the replay session is not found.
-	//   - [ErrConversationNotFound] if the conversation does not exist.
-	//   - [ErrStreamNotFound] if the stream does not exist.
+	//   - ErrReplaySessionNotFound if the replay session is not found.
+	//   - ErrReplayConversationNotFound if the conversation does not exist.
+	//   - ErrReplayStreamNotFound if the stream does not exist.
 	//   - Context errors.
 	CheckEOF() error
 

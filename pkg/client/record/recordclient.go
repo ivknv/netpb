@@ -9,28 +9,34 @@ import (
 // RecordClient is a high-level client for recording playbooks.
 type RecordClient interface {
 	// StartSession starts a new record session using the provided config.
+	// playbookName specifies the output playbook name that will be created.
+	// chunkSize specifies the chunk size that will be used during recording.
+	// All recorded data will be broken down into chunks of this size (in
+	// bytes).
+	//
 	// Passed context can be used to cancel the request.
 	//
 	// The session key must uniquely identify the session. If the session with the
-	// specified key already exists, the method will fail with [ErrSessionExists].
+	// specified key already exists, the method will fail with ErrRecordSessionExists.
 	//
 	// Possible errors:
-	//   - [ErrSessionExists] if the session already exists.
-	//   - [ErrInvalidPlaybookFilename] if the config specified an invalid playbook filename.
-	//   - [ErrCannotCreatePlaybook] if the playbook cannot be created.
+	//   - ErrRecordSessionExists if the session already exists.
+	//   - ErrInvalidPlaybookName if the config specified an invalid playbook filename.
+	//   - ErrCannotCreatePlaybook if the playbook cannot be created.
 	//   - Context errors.
 	StartSession(
 		ctx context.Context,
 		sessionKey types.RecordSessionKey,
-		config RecordSessionConfig,
+		playbookName types.PlaybookName,
+		chunkSize int,
 	) error
 
 	// SavePlaybook ends and saves the recorded session. Passed context can be
 	// used to cancel the request.
 	//
 	// Possible errors:
-	//   - [ErrSessionNotFound] if the recording session is not found.
-	//   - [ErrUnfinishedConversations] if there are unfinished conversations.
+	//   - ErrRecordSessionNotFound if the recording session is not found.
+	//   - ErrRecordUnfinishedConversations if there are unfinished conversations.
 	//   - Context errors.
 	SavePlaybook(ctx context.Context, sessionKey types.RecordSessionKey) error
 
@@ -38,7 +44,7 @@ type RecordClient interface {
 	// Passed context can be used to cancel the request.
 	//
 	// Possible errors:
-	//   - [ErrSessionNotFound] if the recording session is not found.
+	//   - ErrRecordSessionNotFound if the recording session is not found.
 	//   - Context errors.
 	CancelSession(ctx context.Context, sessionKey types.RecordSessionKey) error
 
@@ -48,7 +54,7 @@ type RecordClient interface {
 	// On success, returns the ID of a newly started conversation.
 	//
 	// Possible error codes:
-	//   - [ErrSessionNotFound] if the recording session is not found.
+	//   - ErrRecordSessionNotFound if the recording session is not found.
 	//   - Context errors.
 	StartNewConversation(ctx context.Context, sessionKey types.RecordSessionKey) (types.ConversationID, error)
 
@@ -56,9 +62,9 @@ type RecordClient interface {
 	// empty. Passed context can be used to cancel the request.
 	//
 	// Possible error codes:
-	//   - [ErrSessionNotFound] if the recording session is not found.
-	//   - [ErrConversationNotFound] if the conversation is not found.
-	//   - [ErrConversationNotEmpty] if the conversation was not empty.
+	//   - ErrRecordSessionNotFound if the recording session is not found.
+	//   - ErrRecordConversationNotFound if the conversation is not found.
+	//   - ErrRecordConversationNotEmpty if the conversation was not empty.
 	//   - Context errors.
 	DiscardConversation(
 		ctx context.Context,
@@ -69,7 +75,18 @@ type RecordClient interface {
 	// RecordMessage begins recording a new message within the stream
 	// identified by the sessionID, conversationID and stream's slot number.
 	// Message's direction and flags are specified by [RecordMessageParams].
-	// Passed context will be used by the returned [MessageRecorderClient]
+	// Passed context will be used by the returned [MessageRecorderClient].
+	//
+	// Possible error codes:
+	//   - ErrRecordSessionNotFound if the recording session is not found.
+	//   - ErrRecordConversationNotFound if the conversation is not found.
+	//   - ErrRecordConversationFinalized if the conversation has already been finalized.
+	//   - ErrRecordUnfinishedMessage if there was a previous unfinished message.
+	//   - ErrRecordUnfinishedStreams if there were other unfinished streams (when
+	//     [RecordMessageParams.EndOfConversation] is set to true).
+	//
+	// It's possible that the underlying operation is deferred, in which case
+	// the error may be returned by one of [MessageRecorderClient] methods.
 	//
 	// Returns a [MessageRecorderClient] instance, it uses the passed context.
 	RecordMessage(
@@ -78,21 +95,10 @@ type RecordClient interface {
 		conversationID types.ConversationID,
 		slot types.Slot,
 		params RecordMessageParams,
-	) MessageRecorderClient
+	) (MessageRecorderClient, error)
 }
 
-// RecordSessionConfig is a configuration for [RecordClient.StartSession]
-type RecordSessionConfig struct {
-	// Output database filename
-	PlaybookName string
-
-	// Chunk size that will be used during recording. All recorded data will be
-	// broken down into chunks of this size (in bytes).
-	ChunkSize int
-}
-
-// RecordMessageParams groups together parameters for
-// [RecordClient.RecordMessage].
+// RecordMessageParams groups together parameters for [RecordClient.RecordMessage].
 type RecordMessageParams struct {
 	Sender            types.Sender   // Message's sender peer's name
 	Receiver          types.Receiver // Message's receiver peer's name
@@ -107,11 +113,11 @@ type MessageRecorderClient interface {
 	// written bytes.
 	//
 	// Possible error codes:
-	//   - [ErrSessionNotFound] if the recording session is not found.
-	//   - [ErrConversationNotFound] if the conversation is not found.
-	//   - [ErrConversationFinalized] if the conversation has already been finalized.
-	//   - [ErrUnfinishedMessage] if there was a previous unfinished message.
-	//   - [ErrUnfinishedStreams] if there were other unfinished streams (when
+	//   - ErrRecordSessionNotFound if the recording session is not found.
+	//   - ErrRecordConversationNotFound if the conversation is not found.
+	//   - ErrRecordConversationFinalized if the conversation has already been finalized.
+	//   - ErrRecordUnfinishedMessage if there was a previous unfinished message.
+	//   - ErrRecordUnfinishedStreams if there were other unfinished streams (when
 	//     [RecordMessageParams.EndOfConversation] is set to true).
 	//   - Context errors.
 	Write(buf []byte) (int, error)
@@ -120,11 +126,11 @@ type MessageRecorderClient interface {
 	// message writer is closed.
 	//
 	// Possible error codes:
-	//   - [ErrSessionNotFound] if the recording session is not found.
-	//   - [ErrConversationNotFound] if the conversation is not found.
-	//   - [ErrConversationFinalized] if the conversation has already been finalized.
-	//   - [ErrUnfinishedMessage] if there was a previous unfinished message.
-	//   - [ErrUnfinishedStreams] if there were other unfinished streams (when
+	//   - ErrRecordSessionNotFound if the recording session is not found.
+	//   - ErrRecordConversationNotFound if the conversation is not found.
+	//   - ErrRecordConversationFinalized if the conversation has already been finalized.
+	//   - ErrRecordUnfinishedMessage if there was a previous unfinished message.
+	//   - ErrRecordUnfinishedStreams if there were other unfinished streams (when
 	//     [RecordMessageParams.EndOfConversation] is set to true).
 	Close() error
 }

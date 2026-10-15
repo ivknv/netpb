@@ -8,11 +8,13 @@ import (
 
 	commonapi "github.com/ivknv/netpb/pkg/api/openapi/common"
 	replayapi "github.com/ivknv/netpb/pkg/api/openapi/replay/client"
-	"github.com/ivknv/netpb/pkg/client/replay"
+	"github.com/ivknv/netpb/pkg/client"
+	replayclient "github.com/ivknv/netpb/pkg/client/replay"
+	"github.com/ivknv/netpb/pkg/replay"
 	"github.com/ivknv/netpb/pkg/types"
 )
 
-var _ replay.ReplayClient = (*HTTPReplayClient)(nil)
+var _ replayclient.ReplayClient = (*HTTPReplayClient)(nil)
 
 // HTTPReplayClient is a high-level client for running replay sessions.
 type HTTPReplayClient struct {
@@ -34,23 +36,20 @@ func NewHTTPReplayClient(baseURL string, httpclient *http.Client) *HTTPReplayCli
 	return &HTTPReplayClient{httpClient: client}
 }
 
-func (client *HTTPReplayClient) StartSession(
+func (c *HTTPReplayClient) StartSession(
 	ctx context.Context,
 	sessionKey types.ReplaySessionKey,
+	playbookName types.PlaybookName,
 	config replay.ReplaySessionConfig,
 ) error {
 	stallTimeoutMs := config.StallTimeout.Milliseconds()
-	var queryDelayMs *int64
+	queryDelayMs := new(config.QueryDelay.Milliseconds())
 
-	if config.QueryDelay != nil {
-		queryDelayMs = new(config.QueryDelay.Milliseconds())
-	}
-
-	resp, err := client.httpClient.StartReplaySessionWithResponse(
+	resp, err := c.httpClient.StartReplaySessionWithResponse(
 		ctx,
 		commonapi.SessionKey(sessionKey),
 		&replayapi.StartReplaySessionParams{
-			PlaybookName:   config.PlaybookName,
+			PlaybookName:   string(playbookName),
 			StallTimeoutMs: &stallTimeoutMs,
 			QueryDelayMs:   queryDelayMs,
 		},
@@ -70,13 +69,13 @@ func (client *HTTPReplayClient) StartSession(
 	} else {
 		return fmt.Errorf(
 			"ReplayClient.StartSession: %w",
-			&replay.UnexpectedStatusError{StatusCode: resp.StatusCode()},
+			&client.UnexpectedStatusError{StatusCode: resp.StatusCode()},
 		)
 	}
 }
 
-func (client *HTTPReplayClient) EndSession(ctx context.Context, sessionKey types.ReplaySessionKey) error {
-	resp, err := client.httpClient.EndReplaySessionWithResponse(ctx, commonapi.SessionKey(sessionKey))
+func (c *HTTPReplayClient) EndSession(ctx context.Context, sessionKey types.ReplaySessionKey) error {
+	resp, err := c.httpClient.EndReplaySessionWithResponse(ctx, commonapi.SessionKey(sessionKey))
 	if err != nil {
 		return fmt.Errorf("ReplayClient.EndSession: %w", err)
 	}
@@ -92,15 +91,15 @@ func (client *HTTPReplayClient) EndSession(ctx context.Context, sessionKey types
 	if resp.StatusCode() != http.StatusNoContent {
 		return fmt.Errorf(
 			"ReplayClient.EndSession: %w",
-			&replay.UnexpectedStatusError{StatusCode: resp.StatusCode()},
+			&client.UnexpectedStatusError{StatusCode: resp.StatusCode()},
 		)
 	}
 
 	return nil
 }
 
-func (client *HTTPReplayClient) DeleteSession(ctx context.Context, sessionKey types.ReplaySessionKey) error {
-	resp, err := client.httpClient.DeleteReplaySessionWithResponse(ctx, commonapi.SessionKey(sessionKey))
+func (c *HTTPReplayClient) DeleteSession(ctx context.Context, sessionKey types.ReplaySessionKey) error {
+	resp, err := c.httpClient.DeleteReplaySessionWithResponse(ctx, commonapi.SessionKey(sessionKey))
 	if err != nil {
 		return fmt.Errorf("ReplayClient.DeleteSession: %w", err)
 	}
@@ -112,15 +111,15 @@ func (client *HTTPReplayClient) DeleteSession(ctx context.Context, sessionKey ty
 	if resp.StatusCode() != http.StatusNoContent {
 		return fmt.Errorf(
 			"ReplayClient.DeleteSession: %w",
-			&replay.UnexpectedStatusError{StatusCode: resp.StatusCode()},
+			&client.UnexpectedStatusError{StatusCode: resp.StatusCode()},
 		)
 	}
 
 	return nil
 }
 
-func (client *HTTPReplayClient) FailSession(ctx context.Context, sessionKey types.ReplaySessionKey, explanation string) error {
-	resp, err := client.httpClient.FailReplaySessionWithTextBodyWithResponse(ctx, commonapi.SessionKey(sessionKey), explanation)
+func (c *HTTPReplayClient) FailSession(ctx context.Context, sessionKey types.ReplaySessionKey, explanation string) error {
+	resp, err := c.httpClient.FailReplaySessionWithTextBodyWithResponse(ctx, commonapi.SessionKey(sessionKey), explanation)
 	if err != nil {
 		return fmt.Errorf("ReplayClient.FailSession: %w", err)
 	}
@@ -132,20 +131,20 @@ func (client *HTTPReplayClient) FailSession(ctx context.Context, sessionKey type
 	if resp.StatusCode() != http.StatusNoContent {
 		return fmt.Errorf(
 			"ReplayClient.FailSession: %w",
-			&replay.UnexpectedStatusError{StatusCode: resp.StatusCode()},
+			&client.UnexpectedStatusError{StatusCode: resp.StatusCode()},
 		)
 	}
 
 	return nil
 }
 
-func (client *HTTPReplayClient) ReplayConversation(
+func (c *HTTPReplayClient) ReplayConversation(
 	ctx context.Context,
 	sessionKey types.ReplaySessionKey,
 	agentRole types.AgentRole,
 	serverRole types.ServerRole,
 ) (types.ConversationReplayID, error) {
-	resp, err := client.httpClient.ReplayConversationWithResponse(
+	resp, err := c.httpClient.ReplayConversationWithResponse(
 		ctx,
 		commonapi.SessionKey(sessionKey),
 		&replayapi.ReplayConversationParams{
@@ -175,20 +174,20 @@ func (client *HTTPReplayClient) ReplayConversation(
 
 	return 0, fmt.Errorf(
 		"ReplayClient.ReplayConversation: %w",
-		&replay.UnexpectedStatusError{StatusCode: resp.StatusCode()},
+		&client.UnexpectedStatusError{StatusCode: resp.StatusCode()},
 	)
 }
 
-func (client *HTTPReplayClient) WriteMessage(
+func (c *HTTPReplayClient) WriteMessage(
 	ctx context.Context,
 	sessionKey types.ReplaySessionKey,
 	replayID types.ConversationReplayID,
 	slot types.Slot,
-	params replay.WriteMessageParams,
-) replay.MessageReplayWriterClient {
-	return &HTTPMessageReplayWriterClient{
+	params replayclient.WriteMessageParams,
+) (replayclient.MessageReplayWriterClient, error) {
+	writer := &HTTPMessageReplayWriterClient{
 		ctx:                  ctx,
-		httpClient:           client.httpClient,
+		httpClient:           c.httpClient,
 		sessionKey:           sessionKey,
 		conversationReplayID: replayID,
 		slot:                 slot,
@@ -196,21 +195,31 @@ func (client *HTTPReplayClient) WriteMessage(
 		endOfStream:          params.EndOfStream,
 		endOfConversation:    params.EndOfConversation,
 	}
+
+	writer.start()
+
+	return writer, nil
 }
 
-func (client *HTTPReplayClient) ReadMessage(
+func (c *HTTPReplayClient) ReadMessage(
 	ctx context.Context,
 	sessionKey types.ReplaySessionKey,
 	replayID types.ConversationReplayID,
 	slot types.Slot,
 	queryDelay *time.Duration,
-) replay.MessageReplayReaderClient {
-	return &HTTPMessageReplayReaderClient{
+) (replayclient.MessageReplayReaderClient, error) {
+	reader := &HTTPMessageReplayReaderClient{
 		ctx:                  ctx,
-		httpClient:           client.httpClient,
+		httpClient:           c.httpClient,
 		sessionKey:           sessionKey,
 		conversationReplayID: replayID,
 		slot:                 slot,
 		queryDelay:           queryDelay,
 	}
+
+	if err := reader.start(); err != nil {
+		return nil, err
+	}
+
+	return reader, nil
 }
