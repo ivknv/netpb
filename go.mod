@@ -1,6 +1,6 @@
 module github.com/ivknv/netpb
 
-go 1.26.2
+go 1.26
 
 require (
 	github.com/lmittmann/tint v1.1.3
