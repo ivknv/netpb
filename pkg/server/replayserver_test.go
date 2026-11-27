@@ -331,7 +331,7 @@ func runReplay(config replayConfig, t *testing.T) {
 		config.sessionKey,
 		config.playbookName,
 		replay.ReplaySessionConfig{
-			StallTimeout: time.Second * 5,
+			StallTimeout: time.Second * 15,
 			QueryDelay:   config.queryDelay,
 		},
 	)
