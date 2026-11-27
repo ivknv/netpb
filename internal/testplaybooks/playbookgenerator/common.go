@@ -170,9 +170,7 @@ func RepairStreamCounters(stream []types.Chunk) {
 func ConcatenateStreamsSequentially(streams [][]types.Chunk) []types.Chunk {
 	result := []types.Chunk{}
 	for _, stream := range streams {
-		for _, chunk := range stream {
-			result = append(result, chunk)
-		}
+		result = append(result, stream...)
 	}
 
 	return result

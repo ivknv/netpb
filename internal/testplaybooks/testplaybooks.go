@@ -370,13 +370,8 @@ var (
 
 	AllPlaybooks = func() [][]types.Chunk {
 		result := [][]types.Chunk{}
-		for _, playbook := range HalfDuplexPlaybooks {
-			result = append(result, playbook)
-		}
-
-		for _, playbook := range FullDuplexPlaybooks {
-			result = append(result, playbook)
-		}
+		result = append(result, HalfDuplexPlaybooks...)
+		result = append(result, FullDuplexPlaybooks...)
 
 		return result
 	}()

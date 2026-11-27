@@ -162,6 +162,12 @@ func (c *HTTPMessageReplayReaderClient) start() error {
 		commonapi.Slot(c.slot),
 		&replayapi.ReceiveMessageParams{QueryDelayMs: queryDelayMs},
 	)
+	defer func() {
+		if resp != nil {
+			_ = resp.Body.Close()
+		}
+	}()
+
 	if err != nil {
 		if err == io.ErrUnexpectedEOF {
 			if sessionErr := c.getSessionError(); sessionErr != nil {
@@ -201,6 +207,7 @@ func (c *HTTPMessageReplayReaderClient) start() error {
 	c.recvResult = resp
 	c.endOfStream = resp.Header.Get("X-End-Of-Stream") == "true"
 	c.endOfConversation = resp.Header.Get("X-End-Of-Conversation") == "true"
+	resp = nil
 
 	return nil
 }

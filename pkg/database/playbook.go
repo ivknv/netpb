@@ -276,7 +276,7 @@ func (d *Playbook) ChunkSize() int {
 // Returns a database error if a transaction cannot be started.
 func (d *Playbook) Begin() (tx *PlaybookTx, err error) {
 	tx = &PlaybookTx{pb: d}
-	tx.tx, err = d.db.Begin()
+	tx.tx, err = d.db.Begin() //nolint:noctx
 	if err != nil {
 		return nil, err
 	}

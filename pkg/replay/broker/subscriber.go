@@ -210,7 +210,7 @@ func (s *subscriptionImpl) hedgeQuery(
 
 func (s *subscriptionImpl) Accept(ctx context.Context) error {
 	if s.result == nil {
-		panic(errors.New("Attempt to call Subscription.Accept() before it succeeded"))
+		panic(errors.New("attempt to call Subscription.Accept() before it succeeded"))
 	}
 
 	s.internalSubscription.Accept()

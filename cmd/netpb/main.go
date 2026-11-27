@@ -19,7 +19,7 @@ func serve(listenAddress string, port int, outputDir string) {
 	logger := slog.New(tint.NewHandler(os.Stderr, &tint.Options{})).With("service", "http/server")
 	logger.Info("Starting the server", "host", listenAddress, "port", port, "sessionDirectory", outputDir)
 
-	listener, err := net.Listen("tcp", fmt.Sprintf("%s:%d", listenAddress, port))
+	listener, err := net.Listen("tcp", fmt.Sprintf("%s:%d", listenAddress, port)) //nolint:noctx
 	if err != nil {
 		fmt.Printf("net.Listen(): %v\n", err)
 		logger.Error(fmt.Sprintf("net.Listen(): %v\n", err))

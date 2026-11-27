@@ -162,9 +162,7 @@ func GenerateFullDuplexPlaybook(rng *rand.Rand, spec FullDuplexPlaybookSpec) []t
 
 	allStreams := [][]types.Chunk{}
 	for _, slot := range []types.Slot{spec.InputSlot, spec.OutputSlot} {
-		for _, stream := range conversations[slot] {
-			allStreams = append(allStreams, stream)
-		}
+		allStreams = append(allStreams, conversations[slot]...)
 	}
 
 	return concatenateFullDuplexStreamsRandomly(rng, spec.InputSlot, allStreams)

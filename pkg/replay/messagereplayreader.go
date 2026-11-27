@@ -88,11 +88,6 @@ func (r *MessageReplayReader) Close() error {
 	defer r.state.parent.mutex.Unlock()
 
 	if !r.state.endOfMessage {
-		chunk := r.state.currentChunk
-		if chunk != nil {
-			chunk = new(*chunk)
-		}
-
 		return fmt.Errorf(
 			"%w: attempt to close undrained reader",
 			&ChunkMismatchError{

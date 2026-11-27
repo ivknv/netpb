@@ -392,7 +392,6 @@ func runReplay(config replayConfig, t *testing.T) {
 
 			var endOfMessage bool
 			var endOfStream bool
-			var endOfConversation bool
 
 			if types.AgentRole(chunk.Sender) == agentRole {
 				if state.writer == nil {
@@ -427,7 +426,6 @@ func runReplay(config replayConfig, t *testing.T) {
 				}
 
 				endOfStream = chunk.EndOfStream
-				endOfConversation = chunk.EndOfConversation
 
 				state.hash = chunk.Hash
 			} else {
@@ -463,7 +461,7 @@ func runReplay(config replayConfig, t *testing.T) {
 				}
 
 				endOfStream = state.reader.EndOfStream()
-				endOfConversation = state.reader.EndOfConversation()
+				endOfConversation := state.reader.EndOfConversation()
 
 				err := state.reader.CheckEOF()
 				if err == io.EOF {
