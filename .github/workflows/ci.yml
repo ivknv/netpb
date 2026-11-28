@@ -31,7 +31,7 @@ jobs:
           cache: true
       - name: Run all tests
         run: |
-          go test -shuffle=on -count=1 -failfast -timeout=15m -v ./...
+          go test -shuffle=on -count=1 -failfast -timeout=10m ./...
 
   verify:
     runs-on: ${{ matrix.os }}
