@@ -3,9 +3,9 @@ package kvstore
 import "log/slog"
 
 type LoggingKVStore struct {
-	store    KVStoreService
-	counter  int
-	logger   *slog.Logger
+	store   KVStoreService
+	counter int
+	logger  *slog.Logger
 }
 
 func NewLoggingKVStore(store KVStoreService, workerID string, logger *slog.Logger) *LoggingKVStore {

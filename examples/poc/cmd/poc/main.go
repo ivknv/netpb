@@ -158,7 +158,7 @@ func runRecord(outputDir string, playbookName string, chunkSize uint, opts globa
 			int(chunkSize),
 		)
 		if errors.Is(err, syscall.ECONNREFUSED) {
-			if i + 1 == maxTries {
+			if i+1 == maxTries {
 				return err
 			}
 
@@ -242,7 +242,7 @@ func runReplay(outputDir string, playbookName string, opts globalOptions) error 
 	for i := range maxTries {
 		err := client.StartSession(context.Background(), sessionKey, types.PlaybookName(playbookName), config)
 		if errors.Is(err, syscall.ECONNREFUSED) {
-			if i + 1 == maxTries {
+			if i+1 == maxTries {
 				return err
 			}
 
