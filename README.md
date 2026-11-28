@@ -56,12 +56,14 @@ you through the demo and discusses the results.
 - [x] Core record/replay engine.
 - [x] OpenAPI spec.
 - [x] REST API implementation for recording/replaying traffic.
+- [x] Basic CLI to run the server.
 - [x] Property-based replay engine test-suite covering half-duplex and
   full-duplex protocols.
 - [x] Property-based test-suite for the record/replay REST API.
 - [x] API clients for Go.
-- [x] Basic CLI to run the server.
-- [ ] Protocol agent implementation for HTTP and WebSocket (in progress).
+- [x] Proof of concept demonstrating the tool's capabilities.
+- [ ] **Protocol agent implementation for HTTP (current goal).**
+   - [ ] Support for WebSocket.
 - [ ] Client-side ordering of recorded chunks to ensure networking and server's
   goroutine scheduling cannot reorder the sequence of events from concurrent
   API requests.
@@ -77,6 +79,9 @@ Build and start the server:
 go build ./cmd/netpb
 ./netpb serve -p 8080 -o ./sessions
 ```
+
+This will start the HTTP server at port `8080`, the playbooks will be written and
+read from the `./sessions` directory. See `--help` for more options.
 
 See `api/openapi/` for the full REST API specification.
 
