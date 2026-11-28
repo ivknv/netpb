@@ -425,7 +425,7 @@ func (b *ChunkBroker) closeSubscription(
 		},
 	)
 
-	if chunk.EndOfConversation {
+	if chunk.EndOfConversation && chunk.EndOfMessage && chunk.EndOfStream {
 		b.stateTracker.DeleteConversation(replayID)
 		b.router.DeleteRoute(replayID)
 		delete(b.conversationStates, chunk.ConversationID)
