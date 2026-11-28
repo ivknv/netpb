@@ -1,108 +1,73 @@
-# netpb
+NetPB
+=====
 
-netpb is a protocol-agnostic network traffic recording and replay tool. It is
-designed for testing applications that communicate over network protocols,
-particularly those involving concurrent request/response exchanges.
+## Table of Contents
+1. [Introduction](#introduction)
+2. [Motivation](#motivation)
+3. [Project Status](#project-status)
+   - [Proof of Concept](#proof-of-concept)
+   - [Roadmap](#roadmap)
+4. [Usage](#usage)
+5. [Core Concepts](#core-concepts)
+6. [How Recording Works](#how-recording-works)
+7. [How Replay Works](#how-replay-works)
+8. [Integration](#integration)
+
+## Introduction
+
+NetPB (**net**work **p**lay**b**ack) is a protocol-agnostic network traffic
+recording and replay tool. It is designed for testing applications that
+communicate over network protocols, particularly those involving concurrent
+request/response exchanges.
 
 ## Motivation
 
-Conventional traffic replay tools typically serialize requests — one
-request/response pair at a time in strict serial order. This breaks down when
-the application under test requires making concurrent requests, since OS
-scheduling, network timing, and other sources of non-determinism make it
-impossible to guarantee a consistent order of events.
+Conventional traffic replay tools typically work with serialized requests
+&#8212; one request/response pair at a time in strict serial order. This is
+insufficient when the application under test requires making concurrent
+requests, since OS scheduling, network timing, and other sources of
+non-determinism make it impossible to guarantee a consistent order of events.
 
-netpb addresses this with a compromise: instead of requiring requests to arrive
-in the exact recorded order, the replay engine buffers out-of-order requests
-and delivers each one only when its turn in the recorded sequence arrives. This
-gives the application tolerance for ordering non-determinism while preserving
-the deterministic content and relative sequencing of every exchange. The
-trade-off is that buffering can introduce slight behavioral differences (which
-are negligible under most circumstances), and if requests arrive in a mutually
-incompatible order (e.g., the application under test emits requests that depend
-on each other's responses but in reverse order), the replay session may
-deadlock.
+NetPB addresses this with a compromise: instead of requiring requests to arrive
+in the exact recorded order, the replay engine simply delays out-of-order
+requests and delivers each one only when its turn in the recorded sequence
+arrives. This gives the application tolerance for ordering non-determinism
+while preserving the deterministic content and relative sequencing of every
+exchange.
 
-## Core Concepts
+It's intended to run as a standalone HTTP server and interacted with through a
+REST API. It's protocol-agnostic, operates on raw data. Support for specific
+protocols is provided independently by *protocol agents*. These are independent
+implementations that interact with NetPB using it's REST API and act as bridges
+between the NetPB server and the application under test.
 
-- **Session** — An active recording or replay process. A recording session
-  captures data into a playbook; a replay session reads a playbook to reproduce
-the traffic. Each session contains one or more streams.
+## Project Status
 
-- **Stream** — A bidirectional exchange between two peers. For example,
-   an HTTP request (client → server) together with its response (server →
-   client) forms one stream. Multiple streams can happen
-   concurrently (interleave).
+### Proof of Concept
 
-- **Message** — A unidirectional sequence of data within a stream. Every
-   message has a sender and a receiver. A stream consists of one or more
-   messages.
+If you want to see a demonstration of NetPB's replay capabilities that exist
+today, check out the [examples/poc](examples/poc/) directory. It contains an
+example application that implements a toy key-value store service and uses
+NetPB to record and replay its traffic. The README inside that directory walks
+you through the demo and discusses the results.
 
-- **Peer names** — Endpoints are identified by opaque peer-name strings (e.g.,
-  `"client"` and `"server"`, or `"producer"` and `"consumer"`). The tool treats
-  them as arbitrary strings and matches streams purely by peer-name equality.
-  There are no separate protocol or label fields, so a peer name may carry
-  additional disambiguating information — much like an HTTP `User-Agent` string
-  (this is unrelated to netpb's *protocol agents*). For example, a name such as
-  `http-client` or `grpc/server-checkout` can embed the protocol and any
-  per-stream detail needed to tell concurrent streams apart. This is only an
-  example of a convention; the format is entirely up to the agent. Note that
-  concurrent streams are already distinguished by their content — outgoing
-  messages by the cumulative rolling hash, incoming messages by their position
-  in the recorded sequence — so it is generally unnecessary to explicitly give
-  each concurrent stream a unique label.
+### Roadmap
 
-- **Chunk** — Data within a message is split into fixed-size chunks. A rolling
-  hash is computed incrementally over each chunk in a message and stored alongside
-  it in the database. These hashes are used during replay to quickly identify
-  which recorded stream an incoming request belongs to.
-
-## How Recording Works
-
-A recording session is active until explicitly saved or cancelled. Within a
-session, the user creates streams and records messages by streaming raw
-binary data. The tool splits the data into chunks of a configurable size
-(default 32 KiB), computes a rolling hash for each chunk, and persists
-everything to a SQLite database. The entire recording session is committed
-atomically.
-
-## How Replay Works
-
-A replay session loads a playbook and makes all chunks available to a
-dispatcher that fans them out to individual streams. Each stream is
-then replayed through an alternating outgoing/incoming protocol.
-
-**Outgoing messages (send).** The application under test sends requests. The
-replay engine computes the rolling hash incrementally for each chunk. After
-each chunk, it queries the database for the chunk with a matching rolling hash,
-which allows to identify the message ID and stream ID. This matching
-using the rolling hash is what makes concurrent replay practical: it converges
-on the correct stream with minimal buffering and database lookups. If
-the hashes do not match any recorded message, the session fails immediately —
-the tool does not attempt to guess or recover from unexpected input.
-
-**Incoming messages (receive).** Once a stream has been identified, the
-recorded response data for that stream is streamed back to the
-application in accordance with the recorded chunk-level order of events.
-
-**Ordering.** The replay engine tracks progress through the recorded sequence.
-If a request arrives too early, it is buffered and delivered later. This allows
-the application some freedom in request ordering. However, if requests that
-depend on each other's responses arrive in a reversed order, the session may
-deadlock — a configurable stall timeout detects this and fails the session.
-
-## Integration
-
-netpb runs as a standalone HTTP server. Protocol agents (e.g., for
-HTTP, WebSockets, or custom protocols) connect to this server as separate
-processes. The server itself is protocol-agnostic — it stores and replays raw
-binary data without interpreting it.
-
-Protocol agents act as proxies or gateways for the application
-under test, during both recording and replay. Multiple agents can interact
-with the same server concurrently, each recording or replaying their own
-sessions. Users can implement custom protocol agents for any protocol using the
-HTTP API. Reference agent implementations for common protocols are planned.
+- [x] Core record/replay engine.
+- [x] OpenAPI spec.
+- [x] REST API implementation for recording/replaying traffic.
+- [x] Property-based replay engine test-suite covering half-duplex and
+  full-duplex protocols.
+- [x] Property-based test-suite for the record/replay REST API.
+- [x] API clients for Go.
+- [x] Basic CLI to run the server.
+- [ ] Protocol agent implementation for HTTP and WebSocket (in progress).
+- [ ] Client-side ordering of recorded chunks to ensure networking and server's
+  goroutine scheduling cannot reorder the sequence of events from concurrent
+  API requests.
+- [ ] Full API idempotency using idempotency keys (currently only session
+  control API is idempotent).
+- [ ] Direct in-process clients that use the package's Go API directly.
 
 ## Usage
 
@@ -113,4 +78,77 @@ go build ./cmd/netpb
 ./netpb serve -p 8080 -o ./sessions
 ```
 
-See `api/openapi/` for the full API specification.
+See `api/openapi/` for the full REST API specification.
+
+## Core Concepts
+
+- **Session** &#8212; an active recording or replay process. A recording session
+  captures data into a playbook; a replay session reads a playbook to reproduce
+  the traffic. Each session contains one or more conversations.
+
+- **Stream** &#8212; a bidirectional exchange between two peers. For example,
+  an HTTP request (client to server) together with its response (server to
+  client) forms one stream. Multiple streams can happen concurrently
+  (interleave).
+
+- **Conversation** &#8212; a group of related concurrent streams. Multiple
+  streams can be active concurrently within a conversation. Each stream within
+  the conversation is identified by its **slot** number. For example, we could
+  assign slot `0` for requests and slot `1` for responses for HTTP/2, allowing
+  full-duplex communication.
+
+- **Message** &#8212; a unidirectional sequence of data within a stream. Every
+   message has a sender and a receiver. A stream consists of one or more
+   messages.
+
+- **Peer names** &#8212; peers are identified by opaque strings (e.g.,
+  `"client"` and `"server"`, or `"producer"` and `"consumer"`). The tool treats
+  them as arbitrary strings and matches streams purely by peer-name equality.
+  There are no separate protocol or label fields, so a peer name may carry
+  additional disambiguating information &#8212; much like an HTTP `User-Agent`
+  string. For example, a name such as `http-client` or `grpc/server` can embed
+  the protocol and any additional detail needed to tell concurrent streams
+  apart. This is only an example of a convention; the format is entirely up to
+  the user. Note that concurrent streams are already distinguished by their
+  content &#8212; outgoing messages by the cumulative rolling hash, so it is
+  not generally necessary to explicitly give each concurrent stream a unique
+  label.
+
+- **Chunk** &#8212; data within a message is split into fixed-size chunks. A
+  rolling hash is computed incrementally over each chunk in a stream and stored
+  alongside it in the database. These hashes are used during replay to quickly
+  identify which recorded stream an incoming request belongs to.
+
+## How Recording Works
+
+After starting the recording session, the protocol agent creates conversations
+and records messages by streaming raw binary data. The tool splits the data
+into chunks of a configurable size (default 32 KiB), computes a rolling hash
+for each chunk, and persists everything to a SQLite database.
+
+## How Replay Works
+
+During replay, protocol agent streams raw data to and from the NetPB server.
+The server forces the original recorded order of events by delaying the
+out-of-order requests.
+
+Inputs are progressively fingerprinted by computing rolling hashes (including
+the chunk metadata) and matched against the currently dispatched chunk in the
+replay session. If the hash matches, the incoming chunk is consumed and the
+replay session advances to the next chunk. Otherwise, if the hash doesn't
+match, the input is delayed until it matches. This is an oversimplification,
+the actual implementation is more complicated, but this is the core idea behind
+this whole project.
+
+## Integration
+
+NetPB runs as a standalone HTTP server. Protocol agents (e.g., for HTTP,
+WebSocket, or custom protocols) connect to this server as separate processes
+using the REST API. The server itself is protocol-agnostic &#8212; it stores
+and replays raw binary data without interpreting it.
+
+Protocol agents act as proxies or gateways for the application under test,
+during both recording and replay. Multiple agents can interact with the same
+server concurrently, each recording or replaying their own sessions. Users can
+implement custom protocol agents for any protocol using the HTTP REST API.
+Reference agent implementations for common protocols are planned.
