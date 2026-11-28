@@ -87,6 +87,9 @@ See `api/openapi/` for the full REST API specification.
 
 ## Core Concepts
 
+- **Playbook** &#8212; a recorded traffic capture. It maintains the original
+  sequence of events. It's normally stored as a SQLite database.
+
 - **Session** &#8212; an active recording or replay process. A recording session
   captures data into a playbook; a replay session reads a playbook to reproduce
   the traffic. Each session contains one or more conversations.
