@@ -33,6 +33,11 @@ func setupTestServer(t *testing.T, playbookStore playbookstore.PlaybookStore, tm
 	if err != nil {
 		t.Fatalf("Could not create a UNIX socket at %v: %v", socket.Name(), err)
 	}
+
+	if err := socket.Close(); err != nil {
+		t.Fatalf("socket.Close(): %v", err)
+	}
+
 	if err := os.Remove(socket.Name()); err != nil {
 		t.Fatalf("os.Remove: %v", err)
 	}
