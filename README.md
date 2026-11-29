@@ -14,9 +14,9 @@ NetPB
    - [Roadmap](#roadmap)
 4. [Usage](#usage)
 5. [Core Concepts](#core-concepts)
-6. [How Recording Works](#how-recording-works)
-7. [How Replay Works](#how-replay-works)
-8. [Integration](#integration)
+6. [Integration](#integration)
+7. [How Recording Works](#how-recording-works)
+8. [How Replay Works](#how-replay-works)
 
 ## Introduction
 
@@ -132,6 +132,23 @@ See `api/openapi/` for the full REST API specification.
   alongside it in the database. These hashes are used during replay to quickly
   identify which recorded stream an incoming request belongs to.
 
+## Integration
+
+<p align="center">
+    <img alt="Integration Diagram" src="figures/integration.svg" width="500"/>
+</p>
+
+NetPB runs as a standalone HTTP server. Protocol agents (e.g., for HTTP,
+WebSocket, or custom protocols) connect to this server as separate processes
+using the REST API. The server itself is protocol-agnostic &#8212; it stores
+and replays raw binary data without interpreting it.
+
+Protocol agents act as proxies or gateways for the application under test,
+during both recording and replay. Multiple agents can interact with the same
+server concurrently, each recording or replaying their own sessions. Protocol
+agents for any protocol can be implemented independently using the HTTP REST
+API.
+
 ## How Recording Works
 
 After starting the recording session, the protocol agent creates conversations
@@ -152,16 +169,3 @@ replay session advances to the next chunk. Otherwise, if the hash doesn't
 match, the input is delayed until it matches. This is an oversimplification,
 the actual implementation is more complicated, but this is the core idea behind
 this whole project.
-
-## Integration
-
-NetPB runs as a standalone HTTP server. Protocol agents (e.g., for HTTP,
-WebSocket, or custom protocols) connect to this server as separate processes
-using the REST API. The server itself is protocol-agnostic &#8212; it stores
-and replays raw binary data without interpreting it.
-
-Protocol agents act as proxies or gateways for the application under test,
-during both recording and replay. Multiple agents can interact with the same
-server concurrently, each recording or replaying their own sessions. Users can
-implement custom protocol agents for any protocol using the HTTP REST API.
-Reference agent implementations for common protocols are planned.
