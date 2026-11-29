@@ -56,7 +56,7 @@ type PlaybookTx struct {
 type ContentSignature struct {
 	MinSequenceNumber types.SequenceNumber // Minimum sequence number to match
 	ConversationID    types.ConversationID // Conversation ID to match (ignored if set to 0)
-	Hash              string               // Hex-encoded rolling hash up to the current chunk to match
+	Hash              string               // Hex-encoded incremental hash up to the current chunk to match
 }
 
 // DirectionSignature is a signature used to match the next message based on
@@ -64,7 +64,7 @@ type ContentSignature struct {
 type DirectionSignature struct {
 	MinSequenceNumber types.SequenceNumber // Minimum sequence number to match
 	Slot              types.Slot           // Chunk's stream slot number
-	PreviousHash      string               // Hex-encoded rolling hash of the previous chunk to match
+	PreviousHash      string               // Hex-encoded incremental hash of the previous chunk to match
 	Sender            types.Sender         // Exact sender string to match
 	Receiver          types.Receiver       // Exact receiver string to match
 }
@@ -447,7 +447,7 @@ func (tx *PlaybookTx) AddChunk(ctx context.Context, chunk types.Chunk) error {
 }
 
 // MatchByContent queries the database for a recorded chunk matching the
-// specified rolling hash. It searches chunks with matching rolling hash that
+// specified incremental hash. It searches chunks with matching incremental hash that
 // represents stream state at that chunk. It also filters by minimum sequence
 // number and by conversation ID (if it's not 0). Results are sorted by
 // sequence number in ascending order.

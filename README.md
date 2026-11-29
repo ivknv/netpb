@@ -121,14 +121,10 @@ See `api/openapi/` for the full REST API specification.
   additional disambiguating information &#8212; much like an HTTP `User-Agent`
   string. For example, a name such as `http-client` or `grpc/server` can embed
   the protocol and any additional detail needed to tell concurrent streams
-  apart. This is only an example of a convention; the format is entirely up to
-  the user. Note that concurrent streams are already distinguished by their
-  content &#8212; outgoing messages by the cumulative rolling hash, so it is
-  not generally necessary to explicitly give each concurrent stream a unique
-  label.
+  apart.
 
 - **Chunk** &#8212; data within a message is split into fixed-size chunks. A
-  rolling hash is computed incrementally over each chunk in a stream and stored
+  hash is computed incrementally over each chunk in a stream and stored
   alongside it in the database. These hashes are used during replay to quickly
   identify which recorded stream an incoming request belongs to.
 
@@ -153,7 +149,7 @@ API.
 
 After starting the recording session, the protocol agent creates conversations
 and records messages by streaming raw binary data. The tool splits the data
-into chunks of a configurable size (default 32 KiB), computes a rolling hash
+into chunks of a configurable size (default 32 KiB), computes hashes
 for each chunk, and persists everything to a SQLite database.
 
 ## How Replay Works
@@ -162,10 +158,10 @@ During replay, protocol agent streams raw data to and from the NetPB server.
 The server forces the original recorded order of events by delaying the
 out-of-order requests.
 
-Inputs are progressively fingerprinted by computing rolling hashes (including
-the chunk metadata) and matched against the currently dispatched chunk in the
-replay session. If the hash matches, the incoming chunk is consumed and the
-replay session advances to the next chunk. Otherwise, if the hash doesn't
-match, the input is delayed until it matches. This is an oversimplification,
-the actual implementation is more complicated, but this is the core idea behind
-this whole project.
+Inputs are progressively fingerprinted by computing incremental hashes
+(including the chunk metadata) and matched against the currently dispatched
+chunk in the replay session. If the hash matches, the incoming chunk is
+consumed and the replay session advances to the next chunk. Otherwise, if the
+hash doesn't match, the input is delayed until it matches. This is an
+oversimplification, the actual implementation is more complicated, but this is
+the core idea behind this whole project.
