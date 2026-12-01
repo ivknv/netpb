@@ -5,6 +5,7 @@ NetPB
 [![Go Reference](https://pkg.go.dev/badge/github.com/ivknv/netpb.svg)](https://pkg.go.dev/github.com/ivknv/netpb)
 ![GitHub Release](https://img.shields.io/github/v/release/ivknv/netpb?include_prereleases)
 ![GitHub License](https://img.shields.io/github/license/ivknv/netpb)
+[![Coverage Status](https://coveralls.io/repos/github/ivknv/netpb/badge.svg?branch=main)](https://coveralls.io/github/ivknv/netpb?branch=main)
 
 ## Table of Contents
 1. [Introduction](#introduction)
