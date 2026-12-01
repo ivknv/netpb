@@ -30,9 +30,29 @@ jobs:
         with:
           go-version: ${{ matrix.go-version }}
           cache: true
+      - name: Run all tests with coverage
+        if: matrix.os == 'ubuntu-latest' && matrix.go-version == 'stable'
+        shell: bash
+        run: |
+          coverpkg=$(go list ./... \
+            | grep -vE '/examples(/|$)|/internal/replaytester(/|$)|/internal/testplaybooks(/|$)|/pkg/api/openapi(/|$)' \
+            | tr '\n' ',')
+          go test -shuffle=on -count=1 -failfast -timeout=10m \
+            -covermode=atomic \
+            -coverprofile=coverage.out \
+            -coverpkg="$coverpkg" \
+            ./...
       - name: Run all tests
+        if: matrix.os != 'ubuntu-latest' || matrix.go-version != 'stable'
         run: |
           go test -shuffle=on -count=1 -failfast -timeout=10m ./...
+      - name: Upload coverage to Coveralls
+        if: matrix.os == 'ubuntu-latest' && matrix.go-version == 'stable'
+        uses: coverallsapp/github-action@v2
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          file: coverage.out
+          format: golang
 
   verify:
     runs-on: ${{ matrix.os }}
