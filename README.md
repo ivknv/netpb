@@ -1,6 +1,6 @@
 NetPB
 =====
-![Build status](https://img.shields.io/github/actions/workflow/status/ivknv/yadisk/lint_and_test.yml)
+![Build status](https://img.shields.io/github/actions/workflow/status/ivknv/netpb/ci.yml)
 ![GitHub go.mod Go version](https://img.shields.io/github/go-mod/go-version/ivknv/netpb)
 [![Go Reference](https://pkg.go.dev/badge/github.com/ivknv/netpb.svg)](https://pkg.go.dev/github.com/ivknv/netpb)
 ![GitHub Release](https://img.shields.io/github/v/release/ivknv/netpb?include_prereleases)
