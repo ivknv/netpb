@@ -66,9 +66,10 @@ you through the demo and discusses the results.
 - [x] Property-based replay engine test-suite covering half-duplex and
   full-duplex protocols.
 - [x] Property-based test-suite for the record/replay REST API.
-- [x] API clients for Go.
+- [x] High-level API clients for Go.
 - [x] Proof of concept demonstrating the tool's capabilities.
 - [ ] **Protocol agent implementation for HTTP (current goal).**
+   - [ ] Support for middleware and scripting.
    - [ ] Support for WebSocket.
 - [ ] Client-side ordering of recorded chunks to ensure networking and server's
   goroutine scheduling cannot reorder the sequence of events from concurrent
@@ -83,11 +84,11 @@ Build and start the server:
 
 ```
 go build ./cmd/netpb
-./netpb serve -p 8080 -o ./sessions
+./netpb serve -p 8080 -o ./playbooks
 ```
 
 This will start the HTTP server at port `8080`, the playbooks will be written and
-read from the `./sessions` directory. See `--help` for more options.
+read from the `./playbooks` directory. See `--help` for more options.
 
 See `api/openapi/` for the full REST API specification.
 
@@ -99,35 +100,38 @@ See `api/openapi/` for the full REST API specification.
 - **Session** &#8212; an active recording or replay process. A recording session
   captures data into a playbook; a replay session reads a playbook to reproduce
   the traffic. Each session contains one or more conversations.
+  
+- **Chunk** &#8212; the smallest unit of traffic. Chunks are of fixed
+  configurable size (32 KiB by default). A hash is computed incrementally over
+  each chunk in a *stream* and stored alongside it in the playbook. These hashes
+  are used during replay to quickly identify which specific recorded
+  *conversation* / *stream* an incoming request belongs to.
 
-- **Stream** &#8212; a bidirectional exchange between two peers. For example,
-  an HTTP request (client to server) together with its response (server to
-  client) forms one stream. Multiple streams can happen concurrently
-  (interleave).
+- **Stream** &#8212; a bidirectional half-duplex exchange between two *peers*.
+  Multiple streams can interleave at chunk level. Streams consist of one or
+  more *messages*.
+  
+- **Message** &#8212; a unidirectional sequence of *chunks* within a *stream* that
+   forms a discrete unit of information. Every message has a *sender* and a
+   *receiver* (*peers*).
 
-- **Conversation** &#8212; a group of related concurrent streams. Multiple
-  streams can be active concurrently within a conversation. Each stream within
-  the conversation is identified by its **slot** number. For example, we could
-  assign slot `0` for requests and slot `1` for responses for HTTP/2, allowing
-  full-duplex communication.
-
-- **Message** &#8212; a unidirectional sequence of data within a stream. Every
-   message has a sender and a receiver. A stream consists of one or more
-   messages.
+- **Conversation** &#8212; a group of related concurrent *streams*. Each stream
+  within the conversation is identified by its *slot* number. For example,
+  we could assign slot `0` for requests and slot `1` for responses for HTTP/2,
+  allowing full-duplex communication.
 
 - **Peer names** &#8212; peers are identified by opaque strings (e.g.,
-  `"client"` and `"server"`, or `"producer"` and `"consumer"`). The tool treats
-  them as arbitrary strings and matches streams purely by peer-name equality.
-  There are no separate protocol or label fields, so a peer name may carry
-  additional disambiguating information &#8212; much like an HTTP `User-Agent`
-  string. For example, a name such as `http-client` or `grpc/server` can embed
-  the protocol and any additional detail needed to tell concurrent streams
-  apart.
+  `"client"` and `"server"`, or `"producer"` and `"consumer"`). They are
+  arbitrary strings and treats them as part of chunk's identity for hashing
+  purposes. Peer name may carry additional disambiguating information &#8212;
+  much like an HTTP `User-Agent` string. For example, a name such as
+  `http-client/my-application` or `grpc-server` embeds the protocol and
+  additional context needed to tell concurrent streams apart.
 
-- **Chunk** &#8212; data within a message is split into fixed-size chunks. A
-  hash is computed incrementally over each chunk in a stream and stored
-  alongside it in the database. These hashes are used during replay to quickly
-  identify which recorded stream an incoming request belongs to.
+- **Protocol agent** &#8212; a protocol-specific adapter for the applications.
+  Protocol agents use the REST API to record and replay traffic and act as bridge
+  between the NetPB server and the applications, enabling support for the target
+  protocol. Protocol agents can be implemented as proxies or gateways.
 
 ## Integration
 
@@ -136,15 +140,17 @@ See `api/openapi/` for the full REST API specification.
 </p>
 
 NetPB runs as a standalone HTTP server. Protocol agents (e.g., for HTTP,
-WebSocket, or custom protocols) connect to this server as separate processes
+WebSocket, or custom protocols) interoperate with it as separate processes
 using the REST API. The server itself is protocol-agnostic &#8212; it stores
 and replays raw binary data without interpreting it.
 
 Protocol agents act as proxies or gateways for the application under test,
 during both recording and replay. Multiple agents can interact with the same
-server concurrently, each recording or replaying their own sessions. Protocol
-agents for any protocol can be implemented independently using the HTTP REST
-API.
+server concurrently, each recording or replaying their own sessions.
+
+During recording, protocol agents forward traffic towards both real infrastructure
+and NetPB. When running in replay mode, protocol agents communicate with NetPB only,
+entirely bypassing the real infrastructure.
 
 ## How Recording Works
 
